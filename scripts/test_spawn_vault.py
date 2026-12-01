@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -192,14 +193,18 @@ class TestSpawnVault(unittest.TestCase):
             today="2026-11-12",
         )
         self.assertTrue(success, f"spawn_vault failed: {msg}")
-        for doc in ("AGENTS.md", "WORKFLOW.md"):
-            source_block = extract_managed_block((VAULT_ROOT / doc).read_text(encoding="utf-8"))
-            self.assertTrue(source_block and source_block.strip(), f"{doc}: source vault has no core block")
-            self.assertEqual(
-                extract_managed_block((target / doc).read_text(encoding="utf-8")),
-                source_block,
-                f"{doc}: spawned core block differs from source",
-            )
+        source_block = extract_managed_block((VAULT_ROOT / "WORKFLOW.md").read_text(encoding="utf-8"))
+        self.assertTrue(source_block and source_block.strip(), "WORKFLOW.md: source vault has no core block")
+        self.assertEqual(
+            extract_managed_block((target / "WORKFLOW.md").read_text(encoding="utf-8")),
+            source_block,
+            "WORKFLOW.md: spawned core block differs from source",
+        )
+
+        agents_text = (target / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIsNone(extract_managed_block(agents_text), "AGENTS.md must be self-contained without CORE_GOVERNANCE")
+        for leaked in ("CORE_GOVERNANCE", "hatta", "vault-orientation", "summary-first-gate.py", "skill-gate.py"):
+            self.assertNotIn(leaked.lower(), agents_text.lower(), f"AGENTS.md leaked forbidden string: {leaked}")
         result = subprocess.run(
             [sys.executable, "scripts/verify_activation.py", "."],
             cwd=target, capture_output=True, text=True,
@@ -319,9 +324,28 @@ class TestSpawnVault(unittest.TestCase):
         policy_data = json.loads((target / ".agents" / "policy.json").read_text(encoding="utf-8"))
         self.assertEqual(policy_data.get("evidence_bearing"), [])
 
-        # 4. AGENTS.md carries CORE_GOVERNANCE
+        # 4. AGENTS.md is self-contained with 37 local skills and 5 operational invariants
         agents_text = (target / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("CORE_GOVERNANCE", agents_text)
+        for leaked in ("CORE_GOVERNANCE", "hatta", "vault-orientation", "summary-first-gate.py", "skill-gate.py"):
+            self.assertNotIn(leaked.lower(), agents_text.lower(), f"AGENTS.md leaked forbidden string: {leaked}")
+        child_skills = {p.name for p in (target / ".agents" / "skills").iterdir() if p.is_dir()}
+        self.assertEqual(37, len(child_skills))
+        for skill_name in sorted(child_skills):
+            self.assertIn(f"`{skill_name}`", agents_text, f"AGENTS.md missing local skill: {skill_name}")
+        self.assertIn("## 7. ", agents_text, "AGENTS.md missing section 7 invariants")
+        invariants_text = agents_text.split("## 7. ", 1)[1]
+        for invariant_token in (
+            "Orientation completed",
+            "bootstrap",
+            "orient",
+            ".obsidian/core-plugins.json",
+            "CLAUDE.md",
+            "anti-prompt-injection",
+            "vault-boundary-guard.py",
+            "git-scope-guard.py",
+            "verify_activation.py",
+        ):
+            self.assertIn(invariant_token, invariants_text, f"AGENTS.md section 7 missing invariant token: {invariant_token}")
 
         # 5. Continuity store and hook activation checks pass on spawned app-build vault
         for command in ("rotate-anchors", "refresh-memory", "check", "archive-docs", "check-retention"):
@@ -340,6 +364,90 @@ class TestSpawnVault(unittest.TestCase):
             text=True,
         )
         self.assertEqual(act_res.returncode, 0, act_res.stdout + act_res.stderr)
+
+    def test_agents_skill_parity_across_root_template_and_spawned(self):
+        """Root AGENTS.md, app-build template AGENTS.md, and spawned AGENTS.md must match
+        the exact 37 local skills in .agents/skills/ (1:1) and remain free of legacy tokens."""
+        if spawn_vault is None:
+            self.skipTest("spawn_vault not yet implemented")
+
+        actual_skills = {
+            p.parent.name
+            for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
+        }
+        self.assertEqual(37, len(actual_skills))
+
+        target = self.temp_dir / "parity-vault"
+        ok, msg = spawn_vault.spawn_vault(
+            target_dir=target,
+            project_name="Parity Check",
+            vault_source=VAULT_ROOT,
+            today="2026-12-01",
+        )
+        self.assertTrue(ok, f"spawn_vault failed: {msg}")
+
+        forbidden = ("CORE_GOVERNANCE", "hatta", "vault-orientation", "summary-first-gate.py", "skill-gate.py")
+        sources = {
+            "root AGENTS.md": VAULT_ROOT / "AGENTS.md",
+            "template AGENTS.md": VAULT_ROOT / "profiles" / "app-build" / "templates" / "AGENTS.md",
+            "spawned AGENTS.md": target / "AGENTS.md",
+        }
+        for label, path in sources.items():
+            with self.subTest(label=label):
+                text = path.read_text(encoding="utf-8")
+                match = re.search(r"^## \d+\. Roster Keahlian[^\n]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+                self.assertIsNotNone(match, f"{label}: missing Roster Keahlian section")
+                roster_skills = [
+                    skill
+                    for line in match.group(1).splitlines()
+                    if line.startswith("- **") and ":**" in line
+                    for skill in re.findall(r"`([^`]+)`", line.split(":**", 1)[1])
+                ]
+                self.assertEqual(len(roster_skills), len(set(roster_skills)), f"{label}: duplicate skills in roster")
+                self.assertEqual(set(roster_skills), actual_skills, f"{label}: roster mismatch against .agents/skills/")
+                for leaked in forbidden:
+                    self.assertNotIn(leaked.lower(), text.lower(), f"{label}: leaked forbidden string {leaked}")
+
+    def test_manifest_skill_parity_source_and_spawned(self):
+        """Source and spawned .agents/skills/manifest.json must match actual local
+        skills 1:1 (37 skills) with an empty global_only list."""
+        if spawn_vault is None:
+            self.skipTest("spawn_vault not yet implemented")
+
+        actual_skills = {
+            p.parent.name
+            for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
+        }
+        self.assertEqual(37, len(actual_skills))
+
+        target = self.temp_dir / "manifest-parity-vault"
+        ok, msg = spawn_vault.spawn_vault(
+            target_dir=target,
+            project_name="Manifest Parity",
+            vault_source=VAULT_ROOT,
+            today="2026-12-01",
+        )
+        self.assertTrue(ok, f"spawn_vault failed: {msg}")
+
+        spawned_skills = {
+            p.parent.name
+            for p in (target / ".agents" / "skills").glob("*/SKILL.md")
+        }
+        self.assertEqual(spawned_skills, actual_skills)
+
+        manifests = (
+            ("source manifest.json", VAULT_ROOT / ".agents" / "skills" / "manifest.json", actual_skills),
+            ("spawned manifest.json", target / ".agents" / "skills" / "manifest.json", spawned_skills),
+        )
+        for label, path, expected_skills in manifests:
+            with self.subTest(label=label):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(
+                    set(data["harness_owned"].keys()),
+                    expected_skills,
+                    f"{label}: harness_owned mismatch against disk",
+                )
+                self.assertEqual(data.get("global_only"), [], f"{label}: global_only must be empty")
 
     def test_spawn_vault_unknown_profile_rejected(self):
         if spawn_vault is None:
