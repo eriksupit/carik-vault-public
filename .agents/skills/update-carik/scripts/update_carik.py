@@ -94,7 +94,7 @@ def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> Path:
         for info in zf.infolist():
             member_path = Path(info.filename)
             if member_path.is_absolute() or ".." in member_path.parts:
-                raise ValueError(f"Jalur tidak aman di dalam arsip ZIP: {info.filename!r}")
+                raise ValueError(f"Unsafe path inside ZIP archive: {info.filename!r}")
             target = (dest_dir / member_path).resolve()
             target.relative_to(dest_resolved)
             if info.is_dir():
@@ -115,7 +115,7 @@ def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> Path:
     for child in sorted(dest_dir.iterdir()):
         if child.is_dir() and (child / ".agents" / "carik-release.json").is_file():
             return child
-    raise FileNotFoundError("Metadata rilis .agents/carik-release.json tidak ditemukan di dalam paket sumber.")
+    raise FileNotFoundError("Release metadata .agents/carik-release.json not found in source package.")
 
 
 def _resolve_release_root(source_path: Path, tmp_dir: Path) -> Path:
@@ -125,15 +125,15 @@ def _resolve_release_root(source_path: Path, tmp_dir: Path) -> Path:
         if (source_path / ".agents" / "carik-release.json").is_file():
             return source_path
         raise FileNotFoundError(
-            f"Folder sumber tidak memuat .agents/carik-release.json: {source_path}"
+            f"Source folder does not contain .agents/carik-release.json: {source_path}"
         )
-    raise FileNotFoundError(f"Sumber paket rilis tidak ditemukan: {source_path}")
+    raise FileNotFoundError(f"Release source package not found: {source_path}")
 
 
 def _download_github_zip(url: str, tmp_dir: Path) -> Path:
     parsed = urllib.parse.urlparse(url.strip())
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise ValueError(f"URL rilis tidak valid: {url!r}")
+        raise ValueError(f"Invalid release URL: {url!r}")
     zip_out = tmp_dir / "carik-vault-release.zip"
     req = urllib.request.Request(  # noqa: S310 - scheme limited to http(s) above
         url.strip(),
@@ -181,7 +181,7 @@ def _ownership_drift(target_root: Path, rels: list[str], release_meta: dict[str,
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise ValueError(f"Metadata target {meta_path} tidak terbaca: {exc}") from exc
+        raise ValueError(f"Target metadata {meta_path} is unreadable: {exc}") from exc
     owned = list(meta.get("upstream_owned_paths", []))
     skills = set(meta.get("upstream_skills", []))
     writes = [
@@ -239,7 +239,7 @@ def _apply_writes(
 
         for rel, payload, is_exec in planned_writes:
             if _has_symlink(target_root, rel):
-                raise OSError(f"Symlink muncul setelah pemeriksaan: {rel}")
+                raise OSError(f"Symlink appeared after preflight check: {rel}")
             dst = target_root / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             mode = 0o755 if is_exec else 0o644
@@ -254,7 +254,7 @@ def _apply_writes(
         try:
             for rel in reversed(written):
                 if _has_symlink(target_root, rel):
-                    raise OSError(f"Symlink di jalur pemulihan: {rel}")
+                    raise OSError(f"Symlink in rollback path: {rel}")
                 if rel in updated:
                     shutil.copy2(backup_root / rel, target_root / rel)  # type: ignore[operator]
                 else:
@@ -265,12 +265,12 @@ def _apply_writes(
                 if d.exists() and not any(d.iterdir()):
                     d.rmdir()
         except Exception as rb_exc:  # noqa: BLE001 - report, keep the backup for manual recovery
-            bkp_rel = backup_root.relative_to(target_root).as_posix() if backup_root else "(tidak ada)"
+            bkp_rel = backup_root.relative_to(target_root).as_posix() if backup_root else "(none)"
             return bkp_rel, "rollback_failed", (
-                f"Penulisan gagal ({exc}) dan pemulihan otomatis gagal ({rb_exc}). "
-                f"Pulihkan manual: salin balik berkas dari {bkp_rel}/ dan hapus berkas yang tercantum di {bkp_rel}/added.txt."
+                f"Write failed ({exc}) and automatic rollback failed ({rb_exc}). "
+                f"Restore manually: copy files back from {bkp_rel}/ and delete files listed in {bkp_rel}/added.txt."
             )
-        return "", "rolled_back", f"Penulisan gagal dan target dipulihkan: {exc}"
+        return "", "rolled_back", f"Write failed and target was restored: {exc}"
     return backup_root.relative_to(target_root).as_posix(), "applied", None
 
 
@@ -294,7 +294,7 @@ def run_update(
 ) -> dict[str, Any]:
     target_root = target_root.resolve()
     if not target_root.is_dir():
-        raise FileNotFoundError(f"Folder vault target tidak ditemukan: {target_root}")
+        raise FileNotFoundError(f"Target vault directory not found: {target_root}")
 
     if not github_url:
         local_meta = target_root / ".agents" / "carik-release.json"
@@ -316,7 +316,7 @@ def run_update(
             source_label = str(github_url)
         else:
             if source_path is None:
-                raise ValueError("Sertakan --source <zip-atau-folder> atau --from-github.")
+                raise ValueError("Provide --source <zip-or-folder> or --from-github.")
             release_root = _resolve_release_root(source_path.resolve(), tmp_dir)
             source_label = str(source_path.resolve())
 
@@ -375,11 +375,11 @@ def run_update(
 
         base = {"source": source_label, "target": str(target_root)}
         if symlinked:
-            return {**base, "status": "rejected", "reason": "Jalur target melewati symlink: " + ", ".join(symlinked)}
+            return {**base, "status": "rejected", "reason": "Target path traverses a symlink: " + ", ".join(symlinked)}
 
         drift = _ownership_drift(target_root, [p for p, _, _ in planned_writes], release_meta)
         if drift:
-            return {**base, "status": "rejected", "reason": "Paket mengklaim jalur lokal yang sudah ada: " + ", ".join(drift)}
+            return {**base, "status": "rejected", "reason": "Release package claims existing local paths: " + ", ".join(drift)}
 
         custom_skills = _detect_user_custom_skills(target_root, upstream_skills)
         backup_dir_rel: str | None = None
@@ -433,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
                 {
                     "status": "unavailable",
                     "reason": str(exc),
-                    "fallback": "Gunakan jalur utama bebas-Python: unduh carik-vault-release.zip lalu salin hanya berkas upstream-owned setelah pratinjau dan cadangan.",
+                    "fallback": "Use the Python-free primary path: download carik-vault-release.zip and copy only upstream-owned files after preview and backup.",
                 },
                 indent=2,
                 ensure_ascii=False,

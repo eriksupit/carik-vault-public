@@ -1,7 +1,7 @@
 ---
-title: Log Pelajaran & Koreksi Sesi
+title: Session Lessons & Corrections Log
 date: 2026-11-23
-updated: 2026-11-23
+updated: 2026-12-02
 type: session-lessons
 status: active
 tags:
@@ -9,8 +9,8 @@ tags:
   - lessons
 ---
 
-# Log Pelajaran & Koreksi Sesi
+# Session Lessons & Corrections Log
 
-Catatan tambah-saja (*append-only*) untuk menyimpan koreksi pemilik dan pelajaran kerja yang tidak boleh diulang. Kelola lewat skill `session-log`.
+Append-only record of owner corrections and durable working lessons that must not be repeated. Maintain via the `session-log` skill.
 
-<!-- Entri baru ditambahkan di bagian paling bawah -->
+<!-- Append new entries at the bottom -->

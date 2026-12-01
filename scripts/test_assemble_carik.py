@@ -189,7 +189,7 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertIn(".DS_Store", ignored)
 
         law = (TARGET / "CREATIVE-LAW.md").read_text(encoding="utf-8")
-        for principle in ("Human-Sovereign, File-First, Intelligence-First", "Tiga Pilar", "Empat Pintu Tantangan", "## 3. Invarian Mutlak", "Zona Kerja Harian", "Zona Pendukung"):
+        for principle in ("Human-Sovereign, File-First, Intelligence-First", "Three Pillars", "Four Challenge Gates", "## 3. Absolute Invariants", "Daily Work Zone", "Support Zone"):
             self.assertIn(principle, law)
         for dead in ("work/build/carik", "work/WORKFLOW.md", "docs/design/", "docs/plans/", "profiles/", "work/research/", "work/implementation-plan/", "perkakas pabrik", "rekayasa pabrik"):
             self.assertNotIn(dead, law)
@@ -468,26 +468,34 @@ class TestAssembleCarik(unittest.TestCase):
                         self.assertEqual([], [p for p in target_dir.rglob("*") if is_private_owner_file(p.name)])
 
 
-class TestDistributorPersonaProtection(unittest.TestCase):
-    def test_persona_is_sovereign_under_any_spelling(self) -> None:
+class TestSpawnVaultPersonaProtection(unittest.TestCase):
+    def test_persona_is_excluded_case_insensitively(self) -> None:
         sys.path.insert(0, str(ROOT / "scripts"))
         try:
-            import distribute_governance as dg
+            import spawn_vault as sv
         finally:
             sys.path.pop(0)
+        spellings = ("PERSONA-PEMILIK.md", "persona-pemilik.md", "Persona-Pemilik.md")
+        allowed = ("AGENTS.md", "WORKFLOW.md", "SKILL.md")
         with tempfile.TemporaryDirectory() as tmp:
-            vault = Path(tmp).resolve()
-            for spelling in ("PERSONA-PEMILIK.md", "persona-pemilik.md", "Persona-Pemilik.md"):
-                for present in (False, True):
-                    with self.subTest(spelling=spelling, present=present):
-                        if present:
-                            (vault / spelling).write_text("SINTETIS-PERSONA", encoding="utf-8")
-                        with self.assertRaisesRegex(dg.SovereignViolationError, "Sovereign Canon"):
-                            dg.assert_not_sovereign(vault, vault / spelling)
-                        for p in vault.iterdir():
-                            p.unlink()
-            for allowed in ("AGENTS.md", "scripts/tool.py", ".agents/hooks/guard.py"):
-                dg.assert_not_sovereign(vault, vault / allowed)
+            src = Path(tmp) / "src"
+            dst = Path(tmp) / "dst"
+            src.mkdir()
+            for name in (*spellings, *allowed):
+                (src / name).write_text("content", encoding="utf-8")
+            ignored = sv.COPY_IGNORE(str(src), list(spellings) + list(allowed))
+            for spelling in spellings:
+                with self.subTest(spelling=spelling):
+                    self.assertIn(spelling, ignored)
+            for name in allowed:
+                with self.subTest(allowed=name):
+                    self.assertNotIn(name, ignored)
+            shutil.copytree(src, dst, ignore=sv.COPY_IGNORE)
+            copied_names = {p.name for p in dst.iterdir()}
+            for spelling in spellings:
+                self.assertNotIn(spelling, copied_names)
+            for name in allowed:
+                self.assertIn(name, copied_names)
 
 
 if __name__ == "__main__":

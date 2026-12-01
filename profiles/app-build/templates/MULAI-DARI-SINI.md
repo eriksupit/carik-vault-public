@@ -1,5 +1,5 @@
 ---
-title: Mulai dari Sini — Panduan Proyek {{PROJECT_NAME}}
+title: Start Here — {{PROJECT_NAME}} Project Guide
 date: {{DATE}}
 updated: {{DATE}}
 type: guide
@@ -7,30 +7,30 @@ status: active
 tags:
   - carik-vault
   - app-build
-  - panduan
+  - guide
 ---
 
-# Mulai dari Sini — Panduan Proyek **{{PROJECT_NAME}}**
+# Start Here — **{{PROJECT_NAME}}** Project Guide
 
-Vault ini disiapkan untuk pengembangan perangkat lunak deterministik (`app-build`) di bawah tata kelola **Carik Charter**.
+This vault is configured for deterministic software engineering (`app-build`) under **Carik Charter** governance.
 
-## Tiga Langkah Memulai
+## Three Steps to Begin
 
-1. **Rumuskan Masalah (`work/research/intake.md`):**
-   Catat masalah yang ingin diselesaikan, target pengguna, kriteria keberhasilan, dan batasan teknis di `work/research/intake.md`.
-2. **Susun & Setujui Desain (`docs/design/`):**
-   Minta agen menyusun dokumen desain di `docs/design/YYYY-MM-DD-<slug>.md` beserta alternatif dan satu rekomendasi. Setujui desain tersebut sebelum membuat rencana implementasi.
-3. **Rencanakan, Bangun, dan Verifikasi (`work/implementation-plan/` → `work/build/` → `work/verification/`):**
-   Pecah desain menjadi tugas-tugas terukur dengan verifikasi deterministik, bangun kode sumber di `work/build/`, dan catat bukti pengujian di `work/verification/`.
+1. **Frame the Problem (`work/research/intake.md`):**
+   Record the problem statement, target users, success criteria, and technical constraints in `work/research/intake.md`.
+2. **Author & Approve the Design (`docs/design/`):**
+   Have the agent write a design document in `docs/design/YYYY-MM-DD-<slug>.md` with alternatives and one recommendation. Approve the design before authoring an implementation plan.
+3. **Plan, Build, and Verify (`work/implementation-plan/` → `work/build/` → `work/verification/`):**
+   Break the design into verifiable tasks with deterministic checks, build source code in `work/build/`, and record execution evidence in `work/verification/`.
 
-## Persona Pemilik (Opsional)
+## Owner Persona (Optional)
 
-Anda boleh menyimpan latar singkat tentang diri Anda di `PERSONA-PEMILIK.md` pada akar vault supaya agen tidak perlu Anda perkenalkan ulang setiap sesi. Vault baru tidak membawa berkas ini, dan pengisiannya boleh dilewati.
+You may store brief background context about yourself in `PERSONA-PEMILIK.md` at the vault root so you do not have to re-introduce yourself each session. Fresh vaults do not ship this file, and setup is completely optional.
 
-> Jika Anda memakai layanan AI online, isi catatan ini dikirim ke penyedia aplikasi saat agen membacanya pada awal setiap sesi. Penyedia dapat menyimpannya. Jangan masukkan data rahasia.
+> If you use an online AI service, the contents of this note are sent to the app provider when the agent reads it at the start of each session. The provider may retain it. Do not include confidential data.
 
-- **Syarat aktif.** Agen hanya membaca atau menawarkan berkas ini bila `.gitignore` di akar vault memuat baris `PERSONA-PEMILIK.md` dan baris `backup-*.zip`. Vault baru sudah memuat keduanya. Bila salah satu baris hilang atau `.gitignore` tidak terbaca, agen bekerja tanpa persona dan menjelaskan alasannya bila Anda memintanya.
-- **Cara mengisi.** Katakan "Bantu saya mengisi persona pemilik." Agen menampilkan peringatan di atas sebelum bertanya, lalu menanyakan tiga hal yang boleh Anda lewati: "Anda ingin saya panggil apa?", "Pekerjaan atau kegiatan apa yang perlu saya pahami?", dan "Bagian mana yang baru Anda pelajari?" Contoh jawaban aman: "Rani", "mengajar matematika", dan "baru belajar anggaran". Agen hanya menyimpan ringkasan yang Anda setujui, paling besar 1 KiB. Bila vault memakai Git, agen atau Anda harus lebih dulu menjalankan `git check-ignore -v -- PERSONA-PEMILIK.md work/archive/backup-vault-contoh.zip` dari akar vault dan menunjukkan bahwa kedua jalur diabaikan; tanpa bukti itu agen tidak membuat berkasnya.
-- **Membuka sesi.** Bila aplikasi Anda tidak membaca aturan vault dengan sendirinya, tetap kirim kalimat pembuka biasa: "Baca AGENTS.md lalu bantu saya memulai pekerjaan hari ini." Anda tidak perlu menyebut persona.
-- **Mengubah atau menghapus.** Minta agen mengubah atau menghapus berkas ini kapan saja. Agen tidak membuat salinan baru. Penghapusan tidak menghapus isi dari cadangan lama atau riwayat yang mungkin disimpan layanan AI.
-- **Hanya untuk vault pribadi.** Profil ini dipakai di vault milik satu orang. Bila Anda menerima vault dari orang lain, pindahkan dulu `PERSONA-PEMILIK.md` yang ikut terbawa keluar dari folder vault sebelum menghubungkannya ke aplikasi AI; Carik tidak menebak asal vault. Saat membagikan vault, buat salinan tanpa `PERSONA-PEMILIK.md` dan tanpa berkas `backup-*.zip`. Cadangan pribadi di Google Drive boleh memuat profil, tetapi jangan dibagikan.
+- **Activation prerequisite.** The agent only reads or offers this file when `.gitignore` at the vault root contains both `PERSONA-PEMILIK.md` and `backup-*.zip`. Fresh vaults include both lines by default.
+- **How to create it.** Ask the agent to help set up your owner persona. The agent displays the notice above first, then asks three optional questions: your preferred name, your work context, and what area you are newly learning. The approved summary is saved as UTF-8 Markdown of at most 1 KiB. In Git-tracked vaults, `git check-ignore -v -- PERSONA-PEMILIK.md work/archive/backup-vault-contoh.zip` must prove both paths are ignored before the first write.
+- **Starting a session.** Send your normal opening prompt (`Read AGENTS.md and help me start today's work.`); you do not need to mention the persona.
+- **Editing or deleting.** Ask the agent to update or delete `PERSONA-PEMILIK.md` at any time. No copies or archives are created.
+- **Personal vault only.** Never include `PERSONA-PEMILIK.md` or `backup-*.zip` when sharing a copy of the vault with others.

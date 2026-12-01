@@ -8,50 +8,50 @@ description: >-
 
 ## Purpose
 
-Membuat cadangan Carik Vault dalam satu berkas `.zip` yang bersih tanpa menyertakan berkas rahasia, kredensial, atau cache, lalu menyimpannya ke Google Drive pemilik. Jalur utamanya bebas terminal dan bebas Python sehingga peserta awam dapat mencadangkan vault cukup lewat klik kanan di Finder atau File Explorer dan mengunggahnya ke Google Drive.
+Create a single clean `.zip` backup of Carik Vault excluding secrets, credentials, and caches, and store it in the owner's Google Drive. The primary path requires zero terminal or Python so non-technical users can back up the vault via Finder or File Explorer Compress and drag-and-drop to Google Drive.
 
 ## Procedure
 
-1. **Pastikan kebersihan isi sebelum mencadangkan.** Ingatkan pemilik agar tidak menaruh kata sandi mentah, token API, atau berkas `.env` di dalam folder vault. Bila arsip dibuat untuk disimpan juga di dalam vault, gunakan nama `backup-<nama-vault>-YYYY-MM-DD-HHMM.zip` di folder `work/archive/` agar cocok dengan pola `backup-*.zip` di `.gitignore`.
-2. **Jalur Utama (Bebas Terminal, untuk Semua Pengguna Awam):**
-   - **Langkah 1 (Kompres menjadi ZIP):**
-     - **macOS (Finder):** buka folder induk tempat Carik Vault disimpan, klik kanan pada folder vault Anda, lalu klik **Compress "<nama-folder>"** (Kompres).
-     - **Windows (File Explorer):** buka folder induk tempat Carik Vault disimpan, klik kanan pada folder vault Anda, lalu pilih **Compress to -> ZIP file** (atau **Send to -> Compressed (zipped) folder**).
-     Biarkan berkas `.zip` terbentuk di folder induk, di luar folder vault. Ubah namanya menjadi `backup-<nama-vault>-YYYY-MM-DD.zip` agar tanggal cadangannya mudah dikenali; jangan memindahkan arsip ke dalam folder vault sebelum namanya diawali `backup-`.
-   - **Langkah 2 (Unggah ke Google Drive):** buka `https://drive.google.com` di browser (atau buka folder **Google Drive** di Finder / File Explorer), masuk ke folder penyimpanan cadangan Anda, lalu seret (*drag-and-drop*) berkas `.zip` tadi ke dalamnya hingga muncul tanda unggahan selesai.
-3. **Jalur Opsional Otomatis (Lingkungan CLI / Terminal bila tersedia, *fail-open*):**
-   - Jika aplikasi AI memiliki akses terminal dan pemilik menginginkan pembuatan arsip otomatis di `work/archive/backup-<nama-vault>-YYYY-MM-DD-HHMM.zip`, jalankan dari akar vault:
+1. **Confirm vault hygiene before backing up.** Remind the owner not to store raw passwords, API tokens, or `.env` files inside the vault. If an archive will also be stored inside the vault, name it `backup-<vault-name>-YYYY-MM-DD-HHMM.zip` under `work/archive/` so it matches the `backup-*.zip` pattern in `.gitignore`.
+2. **Primary Path (Terminal-Free, for All Lay Users):**
+   - **Step 1 (Compress to ZIP):**
+     - **macOS (Finder):** open the parent folder containing Carik Vault, right-click the vault folder, and choose **Compress "<folder-name>"**.
+     - **Windows (File Explorer):** open the parent folder containing Carik Vault, right-click the vault folder, and choose **Compress to -> ZIP file** (or **Send to -> Compressed (zipped) folder**).
+     Keep the generated `.zip` in the parent folder outside the vault. Rename it `backup-<vault-name>-YYYY-MM-DD.zip`; never move an archive into the vault before its name starts with `backup-`.
+   - **Step 2 (Upload to Google Drive):** open `https://drive.google.com` in a browser (or open **Google Drive** in Finder / File Explorer), navigate to your backup folder, and drag-and-drop the `.zip` file until the upload completes.
+3. **Optional Automated Path (CLI / Terminal when available, fail-open):**
+   - If the AI runtime has terminal access and the owner wants an automated archive at `work/archive/backup-<vault-name>-YYYY-MM-DD-HHMM.zip`, run from the vault root:
      - macOS / Linux:
        ```bash
-       zip -r -q "work/archive/<arsip>.zip" . \
+       zip -r -q "work/archive/<archive>.zip" . \
          -x '.git/*' '*/.git/*' '.env*' '*/.env*' \
             '*.pem' '*.key' '*.p12' '*id_rsa*' '*credential*' '*secret*' '*token*' \
             '*/__pycache__/*' '__pycache__/*' '*/node_modules/*' 'node_modules/*' \
             '*/.venv/*' '.venv/*' '*.pyc' '*.DS_Store' 'work/archive/*'
        ```
-     - Windows (PowerShell, `tar.exe` bawaan Windows 10+):
+     - Windows (PowerShell, built-in `tar.exe` on Windows 10+):
        ```powershell
-       tar.exe -a -cf "work/archive/<arsip>.zip" --exclude=.git --exclude=".env*" `
+       tar.exe -a -cf "work/archive/<archive>.zip" --exclude=.git --exclude=".env*" `
          --exclude="*.pem" --exclude="*.key" --exclude="*.p12" --exclude="*id_rsa*" `
          --exclude="*credential*" --exclude="*secret*" --exclude="*token*" `
          --exclude=__pycache__ --exclude=node_modules --exclude=.venv `
          --exclude="*.pyc" --exclude=".DS_Store" --exclude="work/archive" .
        ```
-   - Jika pemilik memakai aplikasi Google Drive Desktop (`~/Library/CloudStorage/GoogleDrive-<email>/My Drive` di macOS atau `G:\My Drive` di Windows) dan meminta agen menyalin berkas `.zip` langsung ke sana, patuhi model izin 2-lapis pada `AGENTS.md`: **minta izin eksplisit lebih dulu di percakapan dengan menyebut jalur folder Google Drive tujuan secara lengkap**, tunggu persetujuan pemilik (serta klik *Allow* pada dialog izin aplikasi bila muncul), baru salin berkas `.zip` tersebut. Bila tidak tersedia atau izin tidak diberikan, pandu pemilik memakai langkah seret-lepas ke `https://drive.google.com`.
-4. **Catat riwayat cadangan di `.agents/Context.md`.** Tambahkan entri `## [YYYY-MM-DD HH:MM] Backup vault ke Google Drive` melalui pola `session-log` yang memuat nama berkas `.zip`, jalur yang dipakai (bebas-terminal atau otomatis), dan statusnya (`terunggah`, `tersalin ke Drive Desktop`, atau `menunggu unggahan pemilik`).
+   - If the owner uses Google Drive Desktop (`~/Library/CloudStorage/GoogleDrive-<email>/My Drive` on macOS or `G:\My Drive` on Windows) and asks the agent to copy the `.zip` directly there, follow the two-layer permission rule in `AGENTS.md`: **ask explicit permission in chat naming the exact Google Drive destination folder**, wait for owner approval, and only then copy the `.zip`. Otherwise guide the owner through drag-and-drop to `https://drive.google.com`.
+4. **Log the backup in `.agents/Context.md`.** Append an entry `## [YYYY-MM-DD HH:MM] Vault backup to Google Drive` via `session-log` recording the `.zip` filename, method used (terminal-free or automated), and status (`uploaded`, `copied to Drive Desktop`, or `awaiting owner upload`).
 
 ## Rules & Boundaries
 
-- Sesuai model izin 2-lapis, agen dilarang menyalin berkas ke folder luar vault (termasuk folder Google Drive Desktop) tanpa meminta izin eksplisit di percakapan yang menyebut lokasi folder tujuan dan menerima persetujuan pemilik.
-- Berkas rahasia dan kredensial (`.env*`, kunci privat `.pem`/`.key`/`id_rsa`, token, maupun cache `__pycache__` dan `node_modules`) dilarang masuk ke arsip otomatis.
-- Riwayat `.git/` tidak ikut dicadangkan pada jalur otomatis agar ukuran berkas tetap ringan.
-- Dilarang memakai OAuth, `rclone`, API eksternal, atau memasang perangkat lunak tambahan.
-- Dilarang mengklaim cadangan sudah tersimpan di Google Drive sebelum berkasnya terbukti tersalin di folder Drive Desktop atau pemilik mengonfirmasi unggahan manual selesai.
-- Cadangan ini bersifat pribadi. Arsip dapat memuat `PERSONA-PEMILIK.md`, jadi cadangan di Google Drive pribadi boleh menyimpannya, tetapi arsip cadangan dilarang dibagikan. Untuk salinan yang akan dibagikan, buat salinan terpisah tanpa `PERSONA-PEMILIK.md` dan tanpa berkas `backup-*.zip`.
+- Never copy files to any folder outside the vault (including Google Drive Desktop) without explicit permission in chat naming the exact destination folder and receiving owner approval.
+- Secrets and credentials (`.env*`, `.pem`/`.key`/`id_rsa` private keys, tokens, `__pycache__`, `node_modules`) must never enter automated archives.
+- Exclude `.git/` history from automated archives to keep backups lightweight.
+- Never use OAuth, `rclone`, external APIs, or install third-party software.
+- Never claim a backup is stored in Google Drive until the file is verified in Drive Desktop or the owner confirms manual upload completion.
+- Personal backups may include `PERSONA-PEMILIK.md`, so private Google Drive backups must never be shared. For a shareable copy, create a separate copy without `PERSONA-PEMILIK.md` and without `backup-*.zip`.
 
 ## Output & Verification
 
-1. Pada jalur bebas-terminal, sampaikan panduan 2 langkah kompres dan unggah secara ringkas, lalu catat status di `.agents/Context.md`.
-2. Pada jalur otomatis CLI, pastikan berkas `work/archive/<arsip>.zip` terbentuk dan perintah pemeriksaan `unzip -Z1 "work/archive/<arsip>.zip"` (atau `tar.exe -tf` di Windows) bersih dari `.git/`, `.env`, kunci privat, token, dan `__pycache__/`.
-3. Jika disalin ke Google Drive Desktop atas izin pemilik, periksa ukuran berkas di folder tujuan cocok dengan arsip di `work/archive/`.
-4. Baca ulang entri baru di bagian akhir `.agents/Context.md`, lalu laporkan nama berkas cadangan dan status penyimpanannya secara deklaratif.
+1. On the terminal-free path, deliver the concise 2-step compress-and-upload guide and record status in `.agents/Context.md`.
+2. On the automated CLI path, verify `work/archive/<archive>.zip` exists and inspect `unzip -Z1 "work/archive/<archive>.zip"` (or `tar.exe -tf` on Windows) to confirm zero `.git/`, `.env`, private keys, tokens, or `__pycache__/`.
+3. If copied to Google Drive Desktop with owner permission, verify the destination file size matches the archive in `work/archive/`.
+4. Read back the new entry at the bottom of `.agents/Context.md` and report the backup filename and storage status declaratively.

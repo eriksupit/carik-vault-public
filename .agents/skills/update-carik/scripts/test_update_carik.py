@@ -306,7 +306,7 @@ class UpdateCarikTest(unittest.TestCase):
                     write(self.target / "AGENTS.md", "AGENTS v1\n")
                     self.assertEqual(self.run_update(apply=True)["status"], "applied")
                     if present:
-                        write(self.target / "PERSONA-PEMILIK.md", "SINTETIS-PERSONA\n")
+                        write(self.target / "PERSONA-PEMILIK.md", "SYNTHETIC-PERSONA\n")
                     before = personas(self.target)
                     for apply in (False, True):
                         result = self.run_update(apply=apply, release=claim)

@@ -1,6 +1,6 @@
-Status Kerja Rekayasa Perangkat Lunak ({{PROJECT_NAME}}):
-[ ] Tahap 1: Riset masalah dan batasan di work/research/intake.md
-[ ] Tahap 2: Menyusun dan menyetujui dokumen desain di docs/design/
-[ ] Tahap 3: Menyusun rencana implementasi di work/implementation-plan/ & docs/plans/
-[ ] Tahap 4: Membangun kode sumber dan tes di work/build/
-[ ] Tahap 5: Verifikasi deterministik dan ulasan di work/verification/ & work/review/
+Software Engineering Status ({{PROJECT_NAME}}):
+[ ] Stage 1: Frame problem and constraints in work/research/intake.md
+[ ] Stage 2: Author and approve design document in docs/design/
+[ ] Stage 3: Author implementation plan in work/implementation-plan/ & docs/plans/
+[ ] Stage 4: Build source code and automated tests in work/build/
+[ ] Stage 5: Run deterministic verification and review in work/verification/ & work/review/

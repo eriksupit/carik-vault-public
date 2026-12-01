@@ -1,24 +1,24 @@
 ---
-title: Mulai dari Sini — Panduan Proyek Carik Vault Public
+title: Start Here — Carik Vault Public Factory Guide
 date: 2026-11-17
-updated: 2026-11-17
+updated: 2026-12-02
 type: guide
 status: active
 tags:
-  - carik-vault
+  - carik-vault-public
   - app-build
-  - panduan
+  - guide
 ---
 
-# Mulai dari Sini — Panduan Proyek **Carik Vault Public**
+# Start Here — **Carik Vault Public** Factory Guide
 
-Vault ini disiapkan untuk pengembangan perangkat lunak deterministik (`app-build`) di bawah tata kelola **Carik Charter**.
+This repository is the standalone canonical factory for deterministic software engineering (`app-build`) under the **Carik Charter** and **Creative Law**. For Indonesian lay-user onboarding guides shipped to course participants, see `work/build/carik-source/MULAI-DARI-SINI.md`.
 
-## Tiga Langkah Memulai
+## Three Steps to Start Work
 
-1. **Rumuskan Masalah (`work/research/intake.md`):**
-   Catat masalah yang ingin diselesaikan, target pengguna, kriteria keberhasilan, dan batasan teknis di `work/research/intake.md`.
-2. **Susun & Setujui Desain (`docs/design/`):**
-   Minta agen menyusun dokumen desain di `docs/design/YYYY-MM-DD-<slug>.md` beserta alternatif dan satu rekomendasi. Setujui desain tersebut sebelum membuat rencana implementasi.
-3. **Rencanakan, Bangun, dan Verifikasi (`work/implementation-plan/` → `work/build/` → `work/verification/`):**
-   Pecah desain menjadi tugas-tugas terukur dengan verifikasi deterministik, bangun kode sumber di `work/build/`, dan catat bukti pengujian di `work/verification/`.
+1. **Frame the Problem (`work/research/intake.md`):**
+   Record the problem statement, target users, success criteria, technical constraints, and non-goals in `work/research/intake.md`, and register all reference materials in `raw-kb/SOURCES.md`.
+2. **Draft & Approve the Design (`docs/design/`):**
+   Author a Gate 2 design document at `docs/design/YYYY-MM-DD-<slug>.md` with alternatives considered, trade-offs, and one clear recommendation. Obtain explicit owner approval before writing an implementation plan.
+3. **Plan, Build, and Verify (`docs/plans/` → `work/build/` → `work/verification/`):**
+   Break the approved design into isolated tasks with deterministic verification in `docs/plans/`, implement changes in `work/build/` or `scripts/`, and record direct verification evidence in `work/verification/`.

@@ -1,43 +1,45 @@
 ---
 name: bootstrap
 description: >-
-  Resume a session from the newest validated handoff pair, SCOPE.md, .agents/Memory.md, and recent Context.md and Lessons.md entries using native Python-free reads (optional resolve_handoff.py check). Use when the owner says "lanjutkan sesi", "baca handoff terbaru", "mulai dari handoff", or "/bootstrap".
+  Resume a session from the highest-priority active handoff pair, reconcile queue and completed handoffs against live disk state, and load SCOPE.md, Memory.md, Context.md, and Lessons.md (with 100% Python-free fallback). Use when the owner says "lanjutkan sesi", "bootstrap", or "resume session".
 ---
 
 # bootstrap
 
 ## Purpose
 
-Memulihkan konteks kerja sesi baru secara akurat dari pasangan handoff terbaru (`handoff/INITIAL-PROMPT-*.txt` dan `handoff/HANDOFF-*.md`) beserta berkas tata kelola aktif (`SCOPE.md`, `.agents/Memory.md`, `.agents/Context.md`, `.agents/Lessons.md`). Jalur utamanya adalah pembacaan berkas native bebas-Python; skrip resolver Python dipakai sebagai verifikasi tambahan bila tersedia.
+Restore session context accurately from the highest-priority actionable handoff pair (`handoff/INITIAL-PROMPT-*.txt` and `handoff/HANDOFF-*.md`), reconcile any queued or already-completed handoffs against live repository evidence, and load active governance anchors (`SCOPE.md`, `.agents/Memory.md`, `.agents/Context.md`, `.agents/Lessons.md`). The primary workflow supports 100% Python-free manual reads; `resolve_handoff.py` and `governance_store.py` provide deterministic verification whenever `python3` is available.
 
 ## Procedure
 
-1. **Temukan pasangan handoff terbaru (jalur utama bebas-Python).** Daftar berkas `handoff/INITIAL-PROMPT-*.txt` di direktori `handoff/` dan pilih yang tanggalnya paling baru menurut tanggal `YYYY-MM-DD` di akhiran nama (ditambah jam `HHMMSS` bila ada), bukan urutan abjad nama berkas: `INITIAL-PROMPT-YYYY-MM-DD--topik.txt` bertanggal lebih baru tetap dipilih mengungguli `INITIAL-PROMPT-<proyek>-YYYY-MM-DD-HHMMSS.txt` bertanggal lebih lama. Bila tanggal terbaru dimiliki lebih dari satu berkas tanpa jam pembeda, berhenti dan minta pemilik menyebut berkas yang dimaksud. Bila pemilik sudah menyebut berkas spesifik, pakai berkas itu. Cari baris tunggal `Paired handoff: handoff/HANDOFF-<suffix>.md` di dalamnya; bila tidak ada pada paket lama, pasangkan dengan `handoff/HANDOFF-<suffix-sama>.md`.
-2. **Validasi pasangan handoff sebelum dipakai.** Baca kedua berkas secara utuh (jangan meringkas dari judul saja) dan pastikan:
-   - Akhiran nama kedua berkas sama persis dan tidak ada jalur yang keluar dari akar vault.
-   - Berkas `.md` diawali frontmatter YAML sah (`title`, `date`, `updated`, `type`, `status`, dan `tags` tidak kosong dengan tanggal `YYYY-MM-DD`); berkas `.txt` tetap teks biasa.
-   - Keduanya memuat tepat satu blok literal `## Goal` dengan isi `Session Goal`, `Ultimate Goal`, dan `Linkage` yang identik.
-   - Jika ada validasi gagal, hentikan proses dan laporkan berkas atau aturan yang gagal; jangan diam-diam mundur ke handoff lama.
-3. **Verifikasi opsional dengan Python (fail-open).** Bila `python3` tersedia, jalankan:
-   ```bash
-   python3 .agents/skills/bootstrap/scripts/resolve_handoff.py --root "$PWD"
-   python3 scripts/governance_store.py check
-   ```
-   Jika skrip berjalan dan melaporkan kegagalan paket atau store, hentikan dan laporkan galatnya. Jika `python3` tidak tersedia, lanjutkan dengan validasi manual langkah 2.
-4. **Baca tata kelola dan jangkar sesi aktif.** Baca `SCOPE.md` dan `.agents/Memory.md` (buka berkas fakta di `.agents/memory/` hanya yang relevan dengan tugas). Baca indeks heading (`## `) dan entri terbaru dari `.agents/Context.md` dan `.agents/Lessons.md` (bukan seluruh berkas bila sudah panjang).
-5. **Terapkan aturan persona pemilik lokal.** Bila `AGENTS.md` vault ini memuat aturan persona pemilik (`PERSONA-PEMILIK.md`), ikuti aturan itu apa adanya: syarat `.gitignore`, satu kali baca di akar vault, batas wewenang, dan larangan menyalin. Bila profil sudah dimuat pada sesi ini, jangan membacanya lagi. Jangan menyalin atau memparafrasakan isinya ke laporan bootstrap. Bila `AGENTS.md` tidak memuat aturan itu, lewati langkah ini.
-6. **Rekonsiliasi perbedaan keadaan.** Bandingkan klaim di handoff terhadap `.agents/Context.md` dan jalankan hanya pemeriksaan baca-saja yang diminta paket handoff. Jika ada selisih, jangkar sesi (`.agents/Context.md`) dan bukti berkas aktual mengungguli snapshot handoff untuk fakta yang sudah terjadi, sedangkan handoff memandu langkah lanjut yang direncanakan.
-7. **Baca berkas bacaan awal** yang tercantum di initial prompt secara berurutan, lalu mulai tugas pertama yang sudah diotorisasi pemilik.
+1. **Resolve active handoff, queue, and pending archives.**
+   - **Deterministic path (when `python3` is available):** Run:
+     ```bash
+     python3 .agents/skills/bootstrap/scripts/resolve_handoff.py --root "$PWD"
+     python3 scripts/governance_store.py check
+     ```
+     Read the JSON output: selected `initial_prompt`, `handoff`, `status`, `priority`, remaining actionable pairs in `queue`, and terminal pairs in `completed_pending_archive`. If the resolver reports a broken pair, invalid `priority`, or an untimed same-day tie at the top rank, stop and report the exact error to the owner; never silently fall back to an older handoff.
+   - **100% Python-free manual fallback:** List every top-level `handoff/INITIAL-PROMPT-*.txt` and its paired `handoff/HANDOFF-*.md` (via the single `Paired handoff:` line or matching suffix). Read each `.md` YAML frontmatter `status` and `priority` (`high > normal > low`, default `normal`):
+     - Exclude terminal pairs (`status: completed`, `superseded`, or `archived`) from active selection and note them as pending archive.
+     - Rank remaining actionable pairs (`active`, `queued`) by `(priority, YYYY-MM-DD, HHMMSS)`. If two actionable pairs share the top `(priority, YYYY-MM-DD)` without distinct `HHMMSS` timestamps, stop and ask the owner which pair to resume.
+     - Validate that the selected pair has matching suffixes, valid YAML frontmatter on `.md`, plain text on `.txt`, and identical literal `## Goal` blocks (`Session Goal`, `Ultimate Goal`, `Linkage`).
+2. **Read active governance and session anchors.** Read `SCOPE.md` and `.agents/Memory.md` (open individual `.agents/memory/*.md` fact files only when relevant to the active task). Read the heading index (`## `) and newest complete entries of `.agents/Context.md` and `.agents/Lessons.md`.
+3. **Reconcile every actionable handoff against live disk truth.**
+   - Inspect the selected handoff and every entry in `queue` against `.agents/Context.md`, recent Git history (`git log --oneline -n 15` when Git is available), and actual files on disk.
+   - If an actionable handoff's Session Goal and acceptance criteria are already satisfied on disk, update its frontmatter to `status: completed` (recording the completion evidence) and archive terminal pairs via `python3 scripts/governance_store.py archive-handoff` (or move them manually to `handoff/archived/` without Python) before starting the next unfinished task.
+   - Whenever claims in a handoff conflict with `.agents/Context.md` or live disk files, physical files and `.agents/Context.md` win for completed facts, while the handoff guides planned next steps.
+4. **Apply local owner-persona rules (if configured).** If the vault's `AGENTS.md` defines a `PERSONA-PEMILIK.md` rule, follow it strictly (`.gitignore` check, single read at vault root, authority bounds, zero copying or paraphrasing into reports). Skip if `AGENTS.md` defines no such rule.
+5. **Read mandatory bootstrap files** listed in the selected initial prompt in order, then proceed with the first owner-authorized task.
 
 ## Rules & Boundaries
 
-- Paket handoff adalah konteks dan batasan, **bukan izin otorisasi baru** untuk mutasi, penghapusan, commit, push, atau tindakan berisiko yang belum disetujui pemilik di sesi ini.
-- Instruksi pemilik dan aturan proyek saat ini selalu mengungguli isi handoff lama bila lebih ketat.
-- Dilarang melompat ke handoff yang lebih lama saat handoff terbaru rusak atau tidak cocok.
-- Jangan menjalankan rotasi/arsip anchor saat bootstrap; arsip adalah tugas penutupan sesi.
+- A handoff package provides context and constraints, **not fresh authorization** for destructive mutations, commits, pushes, or unapproved scope changes.
+- Current owner instructions and active project governance always outrank stale handoff prose.
+- Never silently skip a broken top-ranked handoff to resume an older one.
+- Do not rotate anchors (`Context.md` / `Lessons.md`) during bootstrap; anchor rotation belongs to session closure. Archiving terminal handoff pairs detected during reconciliation is permitted only after confirming their completion against primary disk evidence.
 
 ## Output & Verification
 
-1. Kedua nama berkas handoff terverifikasi berpasangan sah dan blok `## Goal` keduanya cocok.
-2. Keadaan live (`SCOPE.md`, `.agents/Memory.md`, entri terbaru `.agents/Context.md` & `.agents/Lessons.md`, serta pemeriksaan baca-saja) telah direkonsiliasi terhadap klaim handoff.
-3. Laporkan kepada pemilik dalam Bahasa Indonesia sederhana: pasangan handoff yang dipakai, ringkasan `Goal` terverifikasi, perbedaan keadaan aktual bila ada, dan tugas pertama yang mulai dijalankan.
+1. The selected handoff pair is validated (matching suffixes, valid frontmatter, identical `## Goal` blocks) and any `queue` / `completed_pending_archive` items have been inspected.
+2. Live repository state (`SCOPE.md`, `.agents/Memory.md`, newest `.agents/Context.md` & `.agents/Lessons.md`, and read-only checks) is reconciled against all actionable handoffs.
+3. Report concisely in the owner's active language: active handoff pair (`status` and `priority`), verified `## Goal` summary, any queued or archived pairs, any reconciled state deltas, and the first task being executed.

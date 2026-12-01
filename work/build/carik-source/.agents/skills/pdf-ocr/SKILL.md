@@ -8,36 +8,36 @@ description: >-
 
 ## Purpose
 
-Mengonversi berkas PDF hasil pindai atau berbasis gambar di bawah `raw-kb/` yang sebelumnya ditolak oleh `pdf-read` dengan status `ocr_required` atau `partial_extraction` menjadi turunan Markdown berprovenansi. Proses memakai alat mesin lokal (`pdftotext`, `pdftoppm`, dan `tesseract`) secara opsional *fail-open* tanpa menjadikan alat tersebut ketergantungan wajib vault.
+Convert a scanned or image-based PDF under `raw-kb/` previously rejected by `pdf-read` with `ocr_required` or `partial_extraction` into a provenance-bearing Markdown derivative. Uses optional local tools (`pdftotext`, `pdftoppm`, `tesseract`) fail-open without making them mandatory vault dependencies.
 
 ## Procedure
 
-1. **Verifikasi prasyarat.** Pastikan `pdf-read` sudah dijalankan lebih dulu dan menolak berkas dengan `ocr_required` atau `partial_extraction`, serta PDF sumber sudah terdaftar di `raw-kb/SOURCES.md`.
-2. **Periksa ketersediaan alat OCR (opsional *fail-open*).** Jika `python3` tersedia, jalankan:
+1. **Verify prerequisites.** Confirm `pdf-read` already ran and rejected the file with `ocr_required` or `partial_extraction`, and confirm the source PDF is registered in `raw-kb/SOURCES.md`.
+2. **Check OCR tool availability (optional fail-open).** If `python3` is available, run:
    ```bash
    python3 .agents/skills/pdf-ocr/scripts/pdf_ocr.py doctor --vault "$PWD"
    ```
-   - Jika hasil `tool_unavailable` (atau `python3`/Tesseract/Poppler belum terpasang), **berhenti dan sampaikan `install_proposal` kepada pemilik untuk meminta izin eksplisit**. Dilarang memasang paket apa pun tanpa persetujuan pemilik.
-3. **Jalankan konversi OCR.** Setelah pemeriksaan alat lulus, jalankan dengan jalur eksplisit tanpa menimpa turunan yang sudah ada:
+   - If the result is `tool_unavailable` (or `python3`/Tesseract/Poppler is missing), **stop and present the `install_proposal` to the owner for explicit authorization**. Never install packages without owner approval.
+3. **Run OCR conversion.** Once tool checks pass, run with explicit paths without overwriting existing derivatives:
    ```bash
    python3 .agents/skills/pdf-ocr/scripts/pdf_ocr.py ingest \
      --vault "$PWD" \
-     --source raw-kb/<provenance>/<sumber>.pdf \
-     --output raw-kb/<provenance>/<sumber>.md \
-     --source-id <source-id-terdaftar>
+     --source raw-kb/<provenance>/<source>.pdf \
+     --output raw-kb/<provenance>/<source>.md \
+     --source-id <registered-source-id>
    ```
-   Adapter mengekstrak teks dengan `pdftotext -layout` dan merender halaman bergambar (<100 karakter non-spasi) pada 150 DPI via `pdftoppm` lalu membaca teksnya lewat `tesseract`. Hanya status `converted` yang sah untuk dicatat.
-4. **Daftarkan turunan OCR ke `raw-kb/SOURCES.md`.** Tambahkan entri pada `derived_files` dari keluaran JSON adapter (`path`, `sha256`, `kind: ocr-derivative`, `tool: pdftotext+pdftoppm+tesseract`, `source_sha256`, `page_count`, `ocr_pages`). Baca ulang entri sumber dan berkas `.md` hasil konversi.
+   The adapter extracts text via `pdftotext -layout` and renders image pages (<100 non-whitespace chars) at 150 DPI via `pdftoppm` followed by `tesseract`. Only `converted` status is valid to register.
+4. **Register the OCR derivative in `raw-kb/SOURCES.md`.** Add the `derived_files` entry from the adapter JSON output (`path`, `sha256`, `kind: ocr-derivative`, `tool: pdftotext+pdftoppm+tesseract`, `source_sha256`, `page_count`, `ocr_pages`). Read back the registry entry and output `.md` file.
 
 ## Rules & Boundaries
 
-- Skill ini **tidak pernah** menghapus, memindahkan, atau menimpa berkas PDF sumber; keberhasilan OCR tidak memberi izin penghapusan PDF.
-- Hasil OCR memiliki tingkat keyakinan lebih rendah daripada ekstraksi teks asli (ditandai `pdf_type: scanned` di frontmatter); jangan perlakukan sebagai salinan identik byte tanpa verifikasi halaman.
-- Dilarang memasang Tesseract, Poppler, atau perangkat lunak lain tanpa persetujuan eksplisit pemilik.
-- Dilarang memasukkan biner, cache paket, atau kata sandi PDF ke dalam vault.
+- Never delete, move, or overwrite the source PDF; OCR success never authorizes deleting the source PDF.
+- OCR output has lower fidelity than native text extraction (marked `pdf_type: scanned` in frontmatter); do not treat it as byte-identical without page inspection.
+- Never install Tesseract, Poppler, or other software without explicit owner authorization.
+- Never store binaries, package caches, or PDF passwords inside the vault.
 
 ## Output & Verification
 
-1. Berkas turunan `raw-kb/<provenance>/<sumber>.md` terbentuk lengkap (status `converted`), memuat penanda `pdf_type: scanned`, dan terdaftar pada `derived_files` di `raw-kb/SOURCES.md`.
-2. Berkas PDF sumber tetap utuh di lokasi semula.
-3. Laporkan kepada pemilik jalur turunan `.md`, jumlah halaman total, daftar halaman yang diproses OCR (`ocr_pages`), serta status pemeriksaan (atau `install_proposal` bila alat belum tersedia).
+1. Derivative `raw-kb/<provenance>/<source>.md` exists (`converted` status), carries `pdf_type: scanned`, and is registered under `derived_files` in `raw-kb/SOURCES.md`.
+2. Source PDF remains untouched at its original path.
+3. Report the derivative `.md` path, total page count, `ocr_pages` list, and verification status (or `install_proposal` if tools are unavailable).

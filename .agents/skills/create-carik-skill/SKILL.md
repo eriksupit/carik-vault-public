@@ -8,40 +8,40 @@ description: >-
 
 ## Purpose
 
-Membantu pemilik atau pengguna awam merancang, menulis, memverifikasi, dan menguji skill lokal baru di `.agents/skills/<nama-skill>/SKILL.md` melalui percakapan bertahap tanpa formulir kaku dan tanpa beban istilah teknis. Seluruh aturan format, template, dan daftar cek merujuk langsung ke `.agents/skills/CARIK-SKILLS-FORMAT.md` sebagai satu-satunya sumber kebenaran format.
+Guide non-technical owners through designing, authoring, verifying, and user-testing a new local skill at `.agents/skills/<skill-name>/SKILL.md` via a short turn-by-turn conversation free of rigid forms and technical jargon. All formatting rules, templates, and checklists refer directly to `.agents/skills/CARIK-SKILLS-FORMAT.md` as the sole canonical format authority.
 
 ## Procedure
 
-1. **Pindai awal secara diam-diam.** Periksa isi direktori `.agents/skills/` terlebih dahulu untuk mencegah duplikasi. Jika kebutuhan pemilik sudah tercakup oleh skill aktif yang ada, rekomendasikan memakai atau memperluas skill tersebut daripada membuat skill baru.
-2. **Jalankan wawancara bertahap — tepat satu pertanyaan per giliran pesan.** Lewati pertanyaan yang sudah terjawab eksplisit pada giliran sebelumnya, dan jangan pernah menyodorkan daftar banyak pertanyaan sekaligus:
-   - **Giliran 1 (Tujuan & konteks):** tanyakan skill baru ini untuk apa dan dalam situasi apa pemilik akan memakainya.
-   - **Giliran 2 (Masalah inti, nama, & pemicu):** tanyakan masalah utama yang paling sering mengganggu saat ini, lalu ajukan **satu rekomendasi** rumusan masalah, calon nama `kebab-case`, dan minimal 3 frasa pemicu Bahasa Indonesia yang natural (ikuti `anti-sycophancy` dan `recommend`; dilarang menu opsi).
-   - **Giliran 3 (Alur kerja masukan ke keluaran):** tanyakan apa yang biasanya diberikan pemilik dan hasil apa yang diharapkan, lalu ajukan **satu rekomendasi** alur kerja *file-first* bebas-Python beserta batasan utamanya.
-3. **Tetapkan keputusan teknis secara mandiri.** Jangan membebani pengguna awam dengan keputusan teknis. Agen memutuskan dan menjelaskan alasannya dalam Bahasa Indonesia sederhana apakah cukup satu berkas `SKILL.md` murni (bawaan `.agents/skills/CARIK-SKILLS-FORMAT.md`) atau membutuhkan skrip opsional *fail-open* / berkas `references/`, dengan tetap menjaga `0` ketergantungan global, `0` instalasi perangkat lunak otomatis, dan kepatuhan pada `.agents/hooks/vault-boundary-guard.py`.
-4. **Sajikan rekap wawancara dan tahan eksekusi.** Tampilkan satu blok rekap ringkas sebelum menulis berkas apa pun:
-   - **Nama skill:** `<nama-kebab-case>`
-   - **Tujuan & konteks:** `<ringkasan 1–2 kalimat>`
-   - **Masalah inti:** `<masalah yang diselesaikan>`
-   - **Frasa pemicu (ID):** `<minimal 3 frasa natural>`
-   - **Ringkasan alur kerja:** `<masukan → langkah utama → keluaran>`
-   - **Keputusan struktur & perkakas (oleh agen):** `<1 berkas SKILL.md murni / + skrip fail-open atau references/ beserta alasannya>`
-   - **Jalur target:** `.agents/skills/<nama-kebab-case>/SKILL.md`
-   Nyatakan secara deklaratif bahwa penulisan berkas ditahan sampai pemilik menyatakan setuju.
-5. **Tulis berkas dan verifikasi.** Setelah pemilik menyetujui eksekusi:
-   - Baca `.agents/skills/CARIK-SKILLS-FORMAT.md` dan tulis `.agents/skills/<nama-kebab-case>/SKILL.md` mengikuti seluruh 6 aturan bakunya secara ketat.
-   - Jika `.agents/skills/manifest.json` ada di vault, daftarkan entri skill baru pada `harness_owned` dengan `"publish_user": false`.
-   - Periksa seluruh butir pada Daftar Cek Verifikasi di `.agents/skills/CARIK-SKILLS-FORMAT.md` secara manual (jalur utama bebas-Python). Jika `python3` dan `scripts/sync-skills.py` tersedia, jalankan pemeriksaan opsional *fail-open* `python3 scripts/sync-skills.py --check` (`errors=0`).
-6. **Gerbang uji coba oleh pengguna.** Setelah berkas jadi dan lolos verifikasi, laporkan lokasi berkasnya lalu **minta pemilik langsung mencobanya** dengan menyertakan **satu contoh kalimat pemicu siap pakai**. Jika hasil uji coba belum sesuai harapan pemilik, revisi berkas `SKILL.md` yang sama, ulangi verifikasi, dan minta uji ulang hingga tuntas.
+1. **Scan existing skills silently first.** Inspect `.agents/skills/` to avoid duplication. If an existing active skill already covers the owner's need, recommend using or extending that skill instead of creating a new one.
+2. **Run a staged interview — strictly one question per turn.** Skip any question already answered explicitly, and never dump a list of multiple questions at once:
+   - **Turn 1 (Purpose & context):** ask what the new skill is for and in what situation the owner will use it.
+   - **Turn 2 (Core problem, name, & triggers):** ask what recurring friction it solves, then propose **one recommendation** for the problem statement, `kebab-case` name, and natural trigger phrases (per `anti-sycophancy` and `recommend`; no option menus).
+   - **Turn 3 (Input-to-output flow):** ask what inputs the owner normally provides and what output they expect, then propose **one recommendation** for the Python-free file-first workflow and core guardrails.
+3. **Make technical architecture decisions yourself.** Never burden lay users with technical plumbing choices. Decide and explain plainly whether one pure `SKILL.md` file suffices (default per `.agents/skills/CARIK-SKILLS-FORMAT.md`) or whether an optional fail-open script / `references/` file is warranted, maintaining `0` global dependencies, `0` auto-installs, and full compliance with `.agents/hooks/vault-boundary-guard.py`.
+4. **Present the interview recap and hold execution.** Display one concise recap before writing any file:
+   - **Skill name:** `<kebab-case-name>`
+   - **Purpose & context:** `<1–2 sentence summary>`
+   - **Core problem:** `<problem solved>`
+   - **Trigger phrases:** `<natural triggers>`
+   - **Workflow summary:** `<input → main steps → output>`
+   - **Structure & tooling decision (agent-decided):** `<pure SKILL.md / + fail-open script or references/ with rationale>`
+   - **Target path:** `.agents/skills/<kebab-case-name>/SKILL.md`
+   State declaratively that writing is held until the owner approves.
+5. **Write and verify after explicit owner approval:**
+   - Read `.agents/skills/CARIK-SKILLS-FORMAT.md` and write `.agents/skills/<kebab-case-name>/SKILL.md` adhering strictly to all 6 rules.
+   - If `.agents/skills/manifest.json` exists, register the new skill under `harness_owned` with `"publish_user": false`.
+   - Verify every item on the Deterministic Verification Checklist in `.agents/skills/CARIK-SKILLS-FORMAT.md` manually (Python-free primary path). If `python3` and `scripts/sync-skills.py` are available, run `python3 scripts/sync-skills.py --check` (`errors=0`).
+6. **Owner user-test gate.** Report the new file path and **invite the owner to test it immediately** with **one ready-to-paste trigger phrase**. If the live test reveals any gap, revise the same `SKILL.md`, re-verify, and re-test until clean.
 
 ## Rules & Boundaries
 
-- Merujuk langsung ke `.agents/skills/CARIK-SKILLS-FORMAT.md`; dilarang menyalin ulang seluruh aturan atau template panjangnya ke dalam percakapan maupun skill baru.
-- Dilarang mengajukan lebih dari satu pertanyaan per giliran wawancara, dan dilarang melempar menu opsi tanpa pilihan.
-- Dilarang menulis `.agents/skills/<nama>/SKILL.md` sebelum rekap wawancara disetujui secara eksplisit oleh pemilik.
-- Dilarang membuat berkas `agents/openai.yaml`, memasang perangkat lunak otomatis, bergantung pada direktori global, atau menuntut aplikasi desktop Obsidian sebagai runtime.
+- Reference `.agents/skills/CARIK-SKILLS-FORMAT.md` directly; never duplicate its full rules or template into chat or into the new skill.
+- Never ask more than one question per interview turn and never present unguided option menus.
+- Never write `.agents/skills/<name>/SKILL.md` before explicit owner approval of the recap.
+- Never create `agents/openai.yaml`, auto-install software, depend on global directories, or require Obsidian desktop as a runtime.
 
 ## Output & Verification
 
-1. Berkas `.agents/skills/<nama-kebab-case>/SKILL.md` terbit rapi dan memenuhi seluruh butir Daftar Cek Verifikasi pada `.agents/skills/CARIK-SKILLS-FORMAT.md` (serta terdaftar `publish_user: false` di `.agents/skills/manifest.json` bila manifest ada).
-2. Jika Python tersedia, `python3 scripts/sync-skills.py --check` selesai dengan `errors=0`.
-3. Laporkan kepada pemilik dalam Bahasa Indonesia sederhana lokasi berkas skill baru, ringkasan cara kerjanya, dan satu contoh kalimat pemicu siap pakai untuk uji coba langsung.
+1. `.agents/skills/<kebab-case-name>/SKILL.md` is written and passes every item in `.agents/skills/CARIK-SKILLS-FORMAT.md` (and is registered with `publish_user: false` in `.agents/skills/manifest.json` when present).
+2. When Python is available, `python3 scripts/sync-skills.py --check` exits with `errors=0`.
+3. Report the skill path, concise behavior summary, and one ready-to-use test trigger phrase in the owner's active language.

@@ -31,11 +31,6 @@ target/
 # Temporary inspection cache
 .taste-skill/
 
-# Governance distribution transaction state (scripts/distribute_governance.py)
-.agents/.dist-bak/
-.agents/.dist-journal.json
-.agents/.dist-staging-*/
-
 # Generated HTML previews and local runtime state
 .agents/previews/
 .agents/allow-external

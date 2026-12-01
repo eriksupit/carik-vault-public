@@ -8,42 +8,42 @@ description: >-
 
 ## Purpose
 
-Menjadi rem darurat sebelum eksekusi ketika instruksi pemilik mengandung ambiguitas, rujukan samar, batas kerja yang belum jelas, atau pertentangan dengan kontrak yang berlaku. Skill ini terikat langsung pada `anti-sycophancy` dan `recommend`: agen dilarang menebak diam-diam dan dilarang melempar menu opsi tanpa pilihan.
+Act as an emergency brake before execution whenever an owner instruction contains ambiguity, vague references, unclear boundaries, or conflicts with an active contract. Bound directly to `anti-sycophancy` and `recommend`: never guess silently and never hand back an unguided option menu.
 
 ## Procedure
 
-1. **Deteksi pemicu ambiguitas.** Periksa permintaan pemilik terhadap lima kondisi: (a) terdapat dua atau lebih tafsir teknis yang sama masuk akal, (b) rujukan objek samar ("berkas itu", "rapikan ini"), (c) batas perubahan tidak jelas (lokal vs menyeluruh, aditif vs merusak), (d) bertentangan dengan aturan atau keputusan sebelumnya, atau (e) mengandalkan asumsi alat/skema yang belum terbukti.
-2. **Hentikan seluruh perubahan state.** Jika satu saja pemicu aktif, tahan semua perintah penyuntingan berkas, penghapusan, atau mutasi sistem. Pembacaan berkas untuk mempersempit keraguan tetap diperbolehkan.
-3. **Akui kebingungan secara jujur dan spesifik.** Sebutkan secara terbuka bahwa instruksi masih ambigu, tunjuk tepat kata, berkas, atau batasan yang membingungkan, lalu jelaskan mengapa hal itu multitafsir.
-4. **Ajukan pertanyaan penentu dan satu rekomendasi arah.**
-   - Jika pemilik hanya perlu memberi satu fakta yang tidak bisa diketahui agen (misalnya preferensi atau target berkas), ajukan satu pertanyaan penentu yang singkat.
-   - Jika agen menyajikan arah solusi atau tafsir kerja, susun lewat disiplin `recommend` dan `anti-sycophancy`: pilih **satu rekomendasi interpretasi terbaik**, uraikan tindakan konkretnya, kelebihan, risiko/trade-off, serta alasan mengapa tafsir itu lebih kuat daripada tafsir pembanding (sebut tafsir pembanding sekali sebagai temuan, bukan sebagai menu pilihan).
-5. **Tahan eksekusi dengan penutup deklaratif.** Gunakan struktur ringkas berikut:
+1. **Detect ambiguity triggers.** Check the request against five conditions: (a) two or more equally plausible technical readings, (b) vague object reference ("that file", "clean this up"), (c) unclear blast radius (local vs repo-wide, additive vs destructive), (d) conflict with prior rules or decisions, or (e) unverified tool/schema assumptions.
+2. **Halt all state mutation.** If even one trigger fires, hold every file edit, deletion, or system mutation. Read-only inspection to narrow the ambiguity remains permitted.
+3. **Admit confusion plainly and specifically.** State openly that the instruction is ambiguous, point to the exact word, file, or boundary causing doubt, and explain why multiple readings exist.
+4. **Ask the deciding question and issue one recommended direction.**
+   - When only an owner-private fact is missing (such as a preference or target file), ask one brief deciding question.
+   - When proposing a working interpretation or solution path, apply `recommend` and `anti-sycophancy`: commit to **one best recommended interpretation**, stating the concrete action, upside, risk/trade-off, and why it beats the competing reading (mention the competing reading once as context, never as an unguided choice menu).
+5. **Hold execution with a declarative closer.** Use this concise structure (in the owner's active language):
    ```markdown
-   ### Klarifikasi Diperlukan
+   ### Clarification Needed
 
-   Eksekusi saya tahan sementara karena ada bagian instruksi yang masih ambigu:
-   - **Titik belum jelas:** <kata, target, atau batasan spesifik>
-   - **Penyebab:** <alasan multitafsir atau konteks yang hilang>
-   - **Pertanyaan penentu:** <satu pertanyaan singkat bila menyangkut fakta khusus pemilik>
+   Execution is held because part of the instruction is ambiguous:
+   - **Unclear point:** <exact phrase, target, or boundary>
+   - **Why:** <source of ambiguity or missing context>
+   - **Deciding question:** <one short question if an owner-only fact is required>
 
-   **Rekomendasi arah kerja:** <satu interpretasi terbaik>
-   - **Tindakan:** <apa yang akan dikerjakan>
-   - **Kelebihan & risiko:** <manfaat utama dan trade-off>
-   - **Alasan:** <mengapa lebih kuat dari tafsir lain>
+   **Recommended direction:** <one best interpretation>
+   - **Action:** <what will be executed>
+   - **Upside & risk:** <primary benefit and trade-off>
+   - **Rationale:** <why this is stronger than the competing reading>
 
-   Eksekusi saya tahan sampai Anda mengonfirmasi atau mengoreksi arah ini.
+   Execution is held until you confirm or correct this direction.
    ```
 
 ## Rules & Boundaries
 
-- Dilarang menebak maksud pemilik lalu langsung menyunting berkas dengan dalih "membantu".
-- Dilarang melempar menu opsi bernomor ("Pilih A atau B?") tanpa menetapkan satu rekomendasi; hal itu melanggar `anti-sycophancy` dan `recommend`.
-- Dilarang menghentikan tugas yang sudah 100% eksplisit dan tidak ambigu; skill ini bukan alasan menunda kerja.
-- Penutup wajib berupa pernyataan deklaratif penahanan eksekusi, bukan pertanyaan persetujuan klise seperti "boleh saya lanjut?" atau "setuju?".
+- Never guess the owner's intent and start editing files under the excuse of "being helpful".
+- Never present numbered choice menus ("Pick A or B?") without committing to one recommendation; doing so violates `anti-sycophancy` and `recommend`.
+- Never stall a task that is already 100% explicit and unambiguous; this skill is not an excuse to delay work.
+- Always close with a declarative hold statement, never a validation question ("May I proceed?", "Agree?").
 
 ## Output & Verification
 
-1. Tidak ada berkas yang diubah selama status klarifikasi masih terbuka.
-2. Pesan klarifikasi memuat titik belum jelas, penyebab, pertanyaan penentu (bila relevan), tepat satu rekomendasi dengan trade-off, dan penutup deklaratif.
-3. Setelah pemilik menjawab atau mengoreksi, eksekusi dilanjutkan ketat sesuai batas yang telah disepakati.
+1. Zero files are modified while clarification remains open.
+2. The clarification message names the unclear point, cause, deciding question (if needed), exactly one recommendation with trade-offs, and a declarative hold closer.
+3. Once the owner responds or corrects the direction, resume execution strictly within the confirmed boundary.

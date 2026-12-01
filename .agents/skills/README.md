@@ -5,7 +5,7 @@ updated: 2026-11-24
 type: documentation
 status: active
 tags:
-  - file-over-app-harness
+  - carik-vault
   - skills
   - portability
   - continuity
@@ -56,26 +56,26 @@ python3 scripts/sync-skills.py --update-vault /absolute/vault/path --apply
   containing content it did not create.
 - Publication and vault updates are previews unless `--apply` explicitly authorizes file writes.
 - Repeat `--skill NAME` to constrain an operation to approved skills. Cross-harness updates use `--preserve-target-metadata` so the target keeps its own `README.md` and `manifest.json`; generated-vault updates retain the default metadata replacement. A generated vault keeps the same `.agents`-only project skill layout.
-- `indonesian-logic-growth` and `konversi-bahasa-logis` exist in a film-domain variant inside `file-over-app-film`. Never run `--update-vault` against that harness with a full sweep; always pass explicit `--skill` selections. `publish_user: false` protects the user-global stores, but `--update-vault` selects on `generated`, so the universal variant would overwrite the domain one in place.
+- When updating a domain-specialized vault that carries custom variants of a skill, never run `--update-vault` with a full sweep; always pass explicit `--skill` selections so universal variants do not overwrite domain-specific ones.
 - Codex configuration remains separately gated by `--apply-codex`; the script preserves unrelated entries and backs up the previous config.
 
-## Standar Format Skill Carik (`CARIK-SKILLS-FORMAT.md`)
+## Carik Skills Format Standard (`CARIK-SKILLS-FORMAT.md`)
 
-Seluruh skill lokal di direktori ini wajib mematuhi **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FORMAT.md)** sebagai satu-satunya standar format penulisan skill khas Carik: frontmatter YAML murni 2 field (`name` dan `description <= 400` karakter), judul `# <nama-skill>`, tepat 4 bagian seragam (`## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`) dalam Bahasa Indonesia formal-sederhana lugas, prosedur utama native bebas-Python (*Progressive Enhancement*), `0` berkas `agents/openai.yaml`, dan `0` ketergantungan global.
+All local skills in this directory must conform to **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FORMAT.md)** as the sole Carik skill authoring standard: pure 2-field YAML frontmatter (`name` and `description <= 400` chars), `# <skill-name>` title, exactly 4 uniform sections (`## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`) in clear, concise English, native Python-free primary procedures (*Progressive Enhancement*), `0` `agents/openai.yaml` files, and `0` global dependencies.
 
-## Bundled set (37 skill induk aktif pasca-L0–L5, F4, Gelombang 1, & Pengukuhan *Intelligence-First*)
+## Bundled Set (37 Active Local Skills)
 
-Daftar ringkas 37 skill induk aktif di `.agents/skills/`:
+Summary of the 37 active local skills in `.agents/skills/`:
 
-- **Kerja Harian Awam (9):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`.
-- **Tuas Penalaran Inti (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
-- **Integritas & Eksekusi (4):** `anti-sycophancy`, `define-goal`, `goal`, `debate`.
-- **Kontinuitas Sesi Bebas-Python (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
-- **Bahasa Indonesia & Format Terbuka (4):** `id-prose` (rekonstruksi prosa Indonesia), `anti-translationese` (audit kalimat), `markdown`, `canvas`. Aturan gaya permanen tinggal di `writing-style/prose-writing-style.md` dan satu-satunya gerbang bahasa adalah `fact_diff.py`.
-- **Media & Dokumen (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
-- **Rekayasa Perangkat Lunak (`app-build`, 3):** `architect`, `grill-with-docs`, `to-prd`.
-- **Khusus Operasional Pabrik (3):** `pane-management`, `deepseek-runner`, `branch-scope`.
-- **Command aktif (`../commands/`, 4 berkas):** `bootstrap.md`, `buat-vault.md`, `orient.md`, `sepakat-atau-debat.md`.
+- **Daily Lay-User Workflows (9):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`.
+- **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
+- **Integrity & Execution (4):** `anti-sycophancy`, `define-goal`, `goal`, `debate`.
+- **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
+- **Indonesian Language & Open Formats (4):** `id-prose` (Indonesian prose reconstruction), `anti-translationese` (sentence audit), `markdown`, `canvas`. Permanent prose rules live in `writing-style/prose-writing-style.md` and the sole hard language gate is `fact_diff.py`.
+- **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
+- **Software Engineering (`app-build`, 3):** `architect`, `grill-with-docs`, `to-prd`.
+- **Factory Operations (3):** `pane-management`, `deepseek-runner`, `branch-scope`.
+- **Active commands (`../commands/`, 4 files):** `bootstrap.md`, `buat-vault.md`, `orient.md`, `sepakat-atau-debat.md`.
 
 Domain — declared per profile in `profiles/<name>/profile.json` `bundled_skills`; both shipped profiles currently declare `[]`.
 
@@ -88,4 +88,4 @@ Canonical source of every harness-owned skill: this `.agents/skills/` directory.
 Growth skills accumulate a living record. These are **data**, and they travel differently from skill logic:
 
 - **Per-vault records** — e.g. `Indonesian-Logic-Language.md` (from `indonesian-logic-growth`) and `Lessons.md`. The skill creates and appends them under **each vault's own `.agents/`** (not here). They are vault content, so they travel with the vault automatically; nothing to bundle.
-- **Cross-project ledger** — `craft-ledger.md` moved with `id-screenwriter-growth` to `file-over-app-film` on 2026-08-09 and is canonical there. The principle stands wherever a ledger lives: one shared append-only record, declared as live data, never forked per vault.
+- **Cross-project ledger** — where a shared ledger exists across projects, the principle stands: one shared append-only record, declared as live data, never forked per vault.

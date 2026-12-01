@@ -8,16 +8,16 @@ description: >-
 
 ## Purpose
 
-Mengubah isi vault (catatan, laporan, hasil kerja) menjadi satu berkas PDF yang rapi dicetak di kertas A4. Jalur utamanya tidak butuh Python: halaman disusun sebagai HTML lewat `show-visual`, lalu dicetak ke PDF oleh browser. Skill ini dipakai saat pemilik ingin hasil yang bisa dikirim, dicetak, atau diarsipkan sebagai dokumen tetap.
+Turn vault content (notes, reports, deliverables) into one clean A4-printable PDF. The primary path requires zero Python: build an offline HTML page via `show-visual`, obtain owner approval, and print to PDF via a browser.
 
 ## Procedure
 
-1. **Pilih sumber.** Tetapkan berkas atau bagian percakapan yang akan dijadikan PDF. Bila pemilik tidak menyebutnya, ambil artefak terakhir yang sedang dibahas dan sebutkan pilihan itu dalam satu kalimat. Isi PDF hanya boleh berasal dari berkas vault atau percakapan.
-2. **Susun artefak.** Tentukan judul, urutan bagian, dan sumber setiap angka. Jangan menambah fakta baru.
-3. **Buat HTML ramah cetak lewat `show-visual`.** Ikuti aturan `.agents/skills/show-visual/SKILL.md`: satu berkas `.html` mandiri, tanpa internet, dengan `@page { size: A4; margin: 15mm; }`. Simpan di jalur yang diminta pemilik; bila tidak ada, pakai `work/review/YYYY-MM-DD--<topik>.html`.
-4. **Minta persetujuan.** Sebutkan lokasi berkas HTML dan minta pemilik membukanya (klik dua kali). Ekspor PDF ditahan sampai pemilik menyatakan isinya sudah benar.
-5. **Ekspor PDF.** Nama keluaran sama dengan HTML, berakhiran `.pdf`.
-   - **Jalur otomatis (bila browser headless tersedia).** Cari browser:
+1. **Select the source.** Identify the vault file or conversation segment to export. If unspecified, pick the latest active artifact and state that choice in one sentence. Content must come strictly from vault files or the active conversation.
+2. **Structure the artifact.** Confirm title, section order, and source of every figure. Never invent new facts.
+3. **Build print-ready HTML via `show-visual`.** Follow `.agents/skills/show-visual/SKILL.md`: one self-contained offline `.html` file with `@page { size: A4; margin: 15mm; }`. Save to the owner-requested path, or default to `work/review/YYYY-MM-DD--<topic>.html`.
+4. **Obtain owner approval.** Share the HTML path so the owner can open it by double-clicking. Hold PDF export declaratively until the owner confirms the content is accurate.
+5. **Export to PDF.** Match the HTML basename with a `.pdf` extension:
+   - **Automated path (when a headless browser is available):** detect Chrome or Edge:
      ```bash
      for b in google-chrome chromium chromium-browser microsoft-edge \
        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
@@ -25,28 +25,28 @@ Mengubah isi vault (catatan, laporan, hasil kerja) menjadi satu berkas PDF yang 
        command -v "$b" >/dev/null 2>&1 && { echo "$b"; break; }
      done
      ```
-     Lalu cetak:
+     Then print:
      ```bash
      "<browser>" --headless --disable-gpu --no-pdf-header-footer \
-       --print-to-pdf="<keluaran>.pdf" "file://$PWD/<berkas>.html"
+       --print-to-pdf="<output>.pdf" "file://$PWD/<file>.html"
      ```
-   - **Jalur manual (pengguna awam atau browser tidak ditemukan).** Pandu pemilik dalam tiga langkah: buka berkas HTML dengan klik dua kali; tekan `Ctrl+P` (Windows/Linux) atau `Cmd+P` (Mac); pilih tujuan **Simpan sebagai PDF** / **Save as PDF**, ukuran kertas A4, lalu simpan ke folder yang sama dengan HTML.
-6. **Periksa hasil** (lihat bagian terakhir) sebelum melapor.
+   - **Manual path (lay users or no headless browser):** guide the owner in three steps: double-click the HTML file; press `Ctrl+P` (Windows/Linux) or `Cmd+P` (Mac); choose **Save as PDF**, A4 paper size, and save into the same folder as the HTML.
+6. **Verify the output** before reporting completion.
 
 ## Rules & Boundaries
 
-- Dilarang menyatakan PDF sudah tersimpan tanpa bukti berkas. Pada jalur manual, PDF baru dianggap ada setelah pemilik menyimpannya dan pemeriksaan berkas berhasil.
-- PDF dan HTML ditulis di dalam vault. Menulis ke luar vault diblokir oleh `.agents/hooks/vault-boundary-guard.py`; pemilik sendiri yang memindahkan berkas ke luar.
-- Tidak memasang perangkat lunak. Bila tidak ada browser yang bisa dipakai secara headless, gunakan jalur manual.
-- Isi yang belum disetujui pemilik tidak diekspor.
-- Satu permintaan menghasilkan satu PDF. Bila sumbernya banyak, gabungkan dulu menjadi satu HTML.
+- Never claim a PDF exists without direct file evidence. On the manual path, the PDF counts as created only after the owner saves it and the file check succeeds.
+- Keep HTML and PDF writes inside the vault; `.agents/hooks/vault-boundary-guard.py` blocks external writes.
+- Never install software; fall back to the manual path if no headless browser is present.
+- Never export unapproved content.
+- One request produces one PDF; merge multiple sources into one HTML first when combining documents.
 
 ## Output & Verification
 
-1. HTML lolos pemeriksaan `show-visual`: `grep -nE 'https?://|@import|<script|<link' <berkas>.html` tidak mengeluarkan apa pun.
-2. PDF ada dan sah:
+1. HTML passes `show-visual` offline verification: `grep -nE 'https?://|@import|<script|<link' <file>.html` produces empty output.
+2. PDF exists and is valid:
    ```bash
-   ls -l "<keluaran>.pdf" && head -c 5 "<keluaran>.pdf"
+   ls -l "<output>.pdf" && head -c 5 "<output>.pdf"
    ```
-   Ukurannya lebih dari 0 byte dan lima bait pertamanya `%PDF-`.
-3. Laporkan kepada pemilik dalam bahasa Indonesia sederhana: lokasi PDF, jumlah halaman bila diketahui, dan jalur ekspor yang dipakai. Bila pemeriksaan gagal, katakan PDF belum jadi dan sebutkan langkah berikutnya.
+   Size > 0 bytes and first five bytes equal `%PDF-`.
+3. Report PDF path, page count (if known), and export method concisely in the owner's active language; if verification fails, state plainly that the PDF is not ready and name the next step.

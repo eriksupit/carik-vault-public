@@ -8,39 +8,39 @@ description: >-
 
 ## Purpose
 
-Membuat dan merapikan berkas Markdown berformat Obsidian Flavored Markdown (OFM) — meliputi frontmatter YAML, tautan internal `[[wikilink]]`, sematan `![[embed]]`, kotak `callout`, dan tag — secara langsung sebagai berkas teks terbuka 100% bebas-Python agar terbaca rapi di Obsidian maupun editor teks biasa.
+Create and format Obsidian Flavored Markdown (OFM) notes — including YAML frontmatter, `[[wikilinks]]`, `![[embeds]]`, callouts, and tags — directly as open plain-text files 100% Python-free so they remain readable in both Obsidian and any plain-text editor.
 
 ## Procedure
 
-1. **Pasang frontmatter YAML di baris paling atas** (sesuai kontrak vault bila membuat catatan proyek: `title`, `date`, `updated`, `type`, `status`, `tags`, serta `aliases` bila perlu):
+1. **Add YAML frontmatter at the top** (following the vault's 6-field contract for project notes: `title`, `date`, `updated`, `type`, `status`, `tags`, plus `aliases` if needed):
    ```yaml
    ---
-   title: Judul Catatan
+   title: Note Title
    date: YYYY-MM-DD
    updated: YYYY-MM-DD
    type: note
    status: active
    tags:
-     - topik
+     - topic
    ---
    ```
-   Detail tipe properti tersedia di `references/PROPERTIES.md`.
-2. **Tulis struktur isi dengan Markdown standar dan sintaks khusus Obsidian:**
-   - **Tautan internal (wikilink):** `[[Nama Catatan]]`, `[[Nama Catatan|Teks Tampil]]`, `[[Nama Catatan#Heading]]`, atau `[[Nama Catatan#^id-blok]]`. Gunakan tautan Markdown standar `[teks](https://...)` khusus untuk URL eksternal.
-   - **Sematan (embed):** awali wikilink dengan tanda seru, seperti `![[Nama Catatan#Bagian]]`, `![[gambar.png|500]]`, atau `![[dokumen.pdf#page=2]]` (lihat `references/EMBEDS.md`).
-   - **Callout:** gunakan blok kutipan bertipe `> [!note]`, `> [!warning] Judul`, atau `> [!info]-` (tertutup bawaan); daftar tipe lengkap ada di `references/CALLOUTS.md`.
-   - **Tag, sorotan, dan komentar tersembunyi:** `#tag`, `#induk/anak`, `==teks disorot==`, `%%komentar tersembunyi%%`, serta blok `mermaid` atau matematika LaTeX (`$...$`, `$$...$$`) bila diperlukan.
-3. **Periksa keterbacaan berkas mentah.** Pastikan seluruh tautan internal merujuk nama catatan yang benar dan struktur heading berjenjang rapi (`#`, `##`, `###`).
+   Property type details live in `references/PROPERTIES.md`.
+2. **Author structured content using standard Markdown plus Obsidian syntax:**
+   - **Internal links (wikilinks):** `[[Note Name]]`, `[[Note Name|Display Text]]`, `[[Note Name#Heading]]`, or `[[Note Name#^block-id]]`. Use standard Markdown links `[label](https://...)` exclusively for external URLs.
+   - **Embeds:** prefix a wikilink with `!`, such as `![[Note Name#Section]]`, `![[image.png|500]]`, or `![[document.pdf#page=2]]` (see `references/EMBEDS.md`).
+   - **Callouts:** use blockquote syntax `> [!note]`, `> [!warning] Title`, or `> [!info]-` (collapsed by default); full type list in `references/CALLOUTS.md`.
+   - **Tags, highlights, and comments:** `#tag`, `#parent/child`, `==highlighted text==`, `%%hidden comment%%`, plus `mermaid` diagrams or LaTeX math (`$...$`, `$$...$$`) when needed.
+3. **Check raw plain-text readability.** Verify every internal link targets an accurate note name and heading levels descend cleanly (`#`, `##`, `###`).
 
 ## Rules & Boundaries
 
-- Seluruh pekerjaan dilakukan dengan penyuntingan teks murni 100% bebas-Python dan tanpa mengandalkan aplikasi Obsidian sebagai runtime.
-- Gunakan `[[wikilink]]` untuk rujukan di dalam vault dan `[label](url)` hanya untuk tautan eksternal.
-- Jangan menumpuk sintaks khusus Obsidian bila Markdown standar sudah lebih jelas dibaca di editor teks biasa.
-- Untuk berkas di bawah aturan tata kelola vault, wajib memenuhi kontrak frontmatter 6 properti dasar.
+- Perform all authoring via pure Python-free text editing without depending on Obsidian desktop as a runtime.
+- Use `[[wikilink]]` for internal vault references and `[label](url)` only for external URLs.
+- Avoid piling on Obsidian-specific syntax when plain Markdown is clearer to read.
+- Notes governed by vault contracts must include all 6 required YAML frontmatter fields.
 
 ## Output & Verification
 
-1. Baca ulang berkas `.md` yang dibuat atau disunting: pastikan pembuka dan penutup `---` frontmatter YAML valid, format tanggal `YYYY-MM-DD`, serta tidak ada blok kode, callout, atau wikilink yang tidak tertutup.
-2. Pastikan setiap tautan `[[...]]` dan sematan `![[...]]` mengarah ke berkas atau heading yang benar-benar ada (atau disebut jelas bila berupa tautan rencana).
-3. Laporkan jalur berkas dan ringkasan struktur catatan kepada pemilik dalam Bahasa Indonesia sederhana.
+1. Read back the created or edited `.md` file: confirm opening/closing `---` YAML delimiters are valid, dates use `YYYY-MM-DD`, and zero code fences, callouts, or wikilinks are unclosed.
+2. Confirm every `[[...]]` link and `![[...]]` embed points to an existing file or heading (or is explicitly marked as a planned link).
+3. Report the file path and a concise structural summary in the owner's active language.

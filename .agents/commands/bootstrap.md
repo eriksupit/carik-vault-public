@@ -1,15 +1,15 @@
 ---
-description: Resume work from the newest validated handoff pair in handoff/ using the bootstrap skill (with direct SKILL.md read fallback when no Skill tool exists).
+description: Resume work from the highest-priority active handoff pair in handoff/ using the bootstrap skill (with direct SKILL.md read fallback when no Skill tool exists).
 ---
 
 # /bootstrap
 
-Jalankan skill **`bootstrap`** melalui Skill tool bila tersedia. Jika aplikasi AI Anda tidak memiliki Skill tool, baca langsung berkas `.agents/skills/bootstrap/SKILL.md` lalu ikuti seluruh langkah pada bagian `## Procedure`.
+Invoke the **`bootstrap`** skill via the Skill tool when available. If your AI runtime has no Skill tool, read `.agents/skills/bootstrap/SKILL.md` directly and follow every step under `## Procedure`.
 
-Ringkasan alur:
-1. Temukan pasangan terbaru `handoff/INITIAL-PROMPT-*.txt` dan `handoff/HANDOFF-<suffix-sama>.md` menurut tanggal `YYYY-MM-DD` (plus `HHMMSS` bila ada) di akhiran nama, bukan urutan abjad (jalur utama bebas-Python; `resolve_handoff.py` bersifat opsional *fail-open*).
-2. Validasi kesamaan blok `## Goal` pada kedua berkas dan frontmatter `.md`.
-3. Baca `SCOPE.md`, `.agents/Memory.md`, serta indeks heading dan entri terbaru `.agents/Context.md` dan `.agents/Lessons.md`.
-4. Rekonsiliasi perbedaan keadaan terhadap berkas aktual lalu mulai tugas pertama yang sudah diotorisasi pemilik.
+Workflow summary:
+1. Resolve the highest-priority actionable pair (`handoff/INITIAL-PROMPT-*.txt` and `handoff/HANDOFF-<same-suffix>.md`) ranked by `(priority, YYYY-MM-DD, HHMMSS)`, excluding terminal pairs (`completed`, `superseded`, `archived`), via `resolve_handoff.py --root "$PWD"` or the 100% Python-free manual fallback.
+2. Validate matching suffixes, valid `.md` YAML frontmatter, and identical literal `## Goal` blocks.
+3. Read `SCOPE.md`, `.agents/Memory.md`, and the heading index plus newest entries of `.agents/Context.md` and `.agents/Lessons.md`.
+4. Reconcile all actionable handoffs (`active` and `queued`) against live disk state, `.agents/Context.md`, and `git log`, then begin the first owner-authorized task.
 
 $ARGUMENTS

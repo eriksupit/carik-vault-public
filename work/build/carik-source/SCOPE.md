@@ -1,7 +1,7 @@
 ---
-title: Lingkup Kerja Aktif
+title: Active Project Scope
 date: 2026-11-23
-updated: 2026-11-23
+updated: 2026-12-02
 type: scope
 status: active
 tags:
@@ -9,23 +9,23 @@ tags:
   - carik-vault
 ---
 
-# Lingkup Kerja Aktif (`SCOPE.md`)
+# Active Project Scope (`SCOPE.md`)
 
-Isi berkas ini dengan tujuan dan batas pekerjaan proyek Anda. Setiap kali memulai sesi, agen AI akan membaca berkas ini terlebih dahulu agar pekerjaan tetap fokus.
+Fill this file with your current project goals and boundaries. At the start of every session, the AI agent reads this file first to stay focused on what matters.
 
-## Tujuan Utama
+## Primary Goal
 
-- `<Tuliskan tujuan utama proyek atau pekerjaan Anda dalam 1–2 kalimat.>`
+- `<State your main project or work objective in 1–2 clear sentences.>`
 
-## Yang Termasuk dalam Lingkup
+## In Scope
 
-- `<Sebutkan hasil akhir, dokumen, atau kegiatan yang ingin diselesaikan di vault ini.>`
+- `<List the deliverables, documents, or tasks you want to complete in this vault.>`
 
-## Di Luar Lingkup (Jangan Dikerjakan Dulu)
+## Out of Scope (Deferred for Now)
 
-- `<Sebutkan hal-hal yang sengaja ditunda agar pekerjaan tidak melebar.>`
+- `<List items intentionally deferred so work does not drift.>`
 
-## Batasan & Preferensi Pemilik
+## Owner Constraints & Preferences
 
-- Bahasa kerja: Bahasa Indonesia formal-sederhana yang lugas.
-- `<Tambahkan tenggat, format keluaran, atau aturan khusus Anda di sini.>`
+- Working language: mirror the owner's active language (Indonesian or English).
+- `<Add deadlines, output formats, or custom preferences here.>`

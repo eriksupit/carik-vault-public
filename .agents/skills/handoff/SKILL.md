@@ -1,51 +1,56 @@
 ---
 name: handoff
 description: >-
-  Write a paired session-transition package (handoff/HANDOFF-YYYY-MM-DD--<topic>.md and handoff/INITIAL-PROMPT-YYYY-MM-DD--<topic>.txt) with identical ## Goal blocks using native Python-free editing. Use when the owner says "buat handoff", "tulis serah-terima sesi", "rangkum buat sesi besok", or "buat initial prompt".
+  Write a paired session-transition package (handoff/HANDOFF-<suffix>.md and handoff/INITIAL-PROMPT-<suffix>.txt) with status/priority queue metadata, identical ## Goal blocks, default-mode collision verification, and Python-free fallback. Use when the owner says "buat handoff", "write handoff", or "create initial prompt".
 ---
 
 # handoff
 
 ## Purpose
 
-Menyusun paket serah-terima sesi yang terdiri dari **dua berkas wajib berpasangan** — dokumen referensi `handoff/HANDOFF-<suffix>.md` dan prompt siap tempel `handoff/INITIAL-PROMPT-<suffix>.txt` — agar sesi berikutnya dapat langsung melanjutkan kerja tanpa menebak konteks. Jalur utamanya adalah penyuntingan berkas teks native bebas-Python; skrip validasi Python bersifat opsional fail-open.
+Produce a paired session-transition package consisting of **two mandatory companion files** — the reference document `handoff/HANDOFF-<suffix>.md` and the paste-ready prompt `handoff/INITIAL-PROMPT-<suffix>.txt` — with explicit completion-state (`status`) and priority-queue (`priority`) metadata so the next session resumes deterministically without same-day collisions or guesswork. The primary path is native Python-free text editing; Python verification is optional and fail-open.
 
 ## Procedure
 
-1. **Lengkapi masukan wajib sekali jalan.** Pastikan empat hal sudah jelas (tanyakan sekali jika ada yang belum disebut, sertakan usulan bawaan): direktori tujuan (`handoff/`), satu akhiran bersama (`YYYY-MM-DD--<topik>` atau `<slug>-YYYY-MM-DD-HHMMSS`; bila `handoff/` sudah memuat paket bertanggal sama, pakai format ber-`HHMMSS` agar `bootstrap` dapat menentukan yang terbaru), cakupan sesi, serta `Session Goal` dan `Ultimate Goal` (tulis `not yet defined by user` jika `Ultimate Goal` belum ditetapkan).
-2. **Periksa keamanan penimpaan.** Cek apakah salah satu dari dua berkas target sudah ada. Jika salah satu atau keduanya ada, hentikan penulisan dan tunggu konfirmasi pemilik untuk menimpa, memakai akhiran baru, atau membatalkan.
-3. **Kumpulkan bukti aktual sesi.** Baca keadaan nyata dari `SCOPE.md`, `.agents/Context.md`, `.agents/Lessons.md`, dan handoff sebelumnya bila ada. Jika vault memakai Git dan perintah `git` tersedia, tambahkan `git log`, `git status`, dan `git diff --stat`; jika tidak, tulis `Git: tidak tersedia di lingkungan ini` dan susun daftar berkas berubah dari pemeriksaan berkas langsung. Jangan mengarang SHA commit, status uji, atau isi berkas dari ingatan; bila uji belum dijalankan, tulis eksplisit `belum dijalankan di sesi ini`.
-4. **Susun satu blok `## Goal` identik untuk kedua berkas:**
+1. **Confirm required inputs in one pass.** Establish four items (ask once with sensible defaults if any are missing): target directory (`handoff/`), one shared suffix (`YYYY-MM-DD--<topic>` or `<slug>-YYYY-MM-DD-HHMMSS`), session scope, and both `Session Goal` and `Ultimate Goal` (write `not yet defined by user` if `Ultimate Goal` is unset).
+2. **Check overwrite safety and same-day coexistence.**
+   - Inspect `handoff/` for existing pairs. Never overwrite an existing handoff file without explicit owner confirmation.
+   - Check every existing top-level `HANDOFF-*.md` frontmatter `status` (`active | queued | completed | superseded | archived`) and `priority` (`high | normal | low`, default `normal`):
+     - If an older pair's work is already finished, update its frontmatter to `status: completed` (or `status: superseded` if replaced by this new handoff) and archive it via `python3 scripts/governance_store.py archive-handoff` (or move both files to `handoff/archived/` manually when Python is unavailable).
+     - If multiple unfinished handoffs must coexist in `handoff/`, mark backlog items `status: queued` and differentiate them cleanly using `priority: high | normal | low` and/or distinct `HHMMSS` clock suffixes so two actionable pairs on the same date never tie at the top rank.
+3. **Gather live session evidence.** Read `SCOPE.md`, `.agents/Context.md`, `.agents/Lessons.md`, and any prior handoff. If Git is available, collect `git log`, `git status`, and `git diff --stat`; otherwise record `Git: unavailable in this environment` and list changed files from direct inspection. Never fabricate commit SHAs, test results, or file contents; state `not run in this session` explicitly for unexecuted checks.
+4. **Author one identical `## Goal` block for both files:**
    ```markdown
    ## Goal
 
-   - **Session Goal:** <kondisi selesai terukur untuk sesi berikutnya>
-   - **Ultimate Goal:** <tujuan besar proyek, atau "not yet defined by user">
-   - **Linkage:** <satu kalimat penghubung Session Goal ke Ultimate Goal>
+   - **Session Goal:** <one measurable completion condition for the next session>
+   - **Ultimate Goal:** <project-level goal, or "not yet defined by user">
+   - **Linkage:** <one sentence linking Session Goal to Ultimate Goal>
    ```
-5. **Tulis kedua berkas berpasangan (jalur utama bebas-Python).**
-   - Tulis `handoff/HANDOFF-<suffix>.md` dengan frontmatter YAML lengkap (`title`, `date`, `updated`, `type: handoff`, `status: active`, `tags`), mengacu pada `references/handoff-skeleton.md`, dan memuat blok `## Goal` secara persis.
-   - Tulis `handoff/INITIAL-PROMPT-<suffix>.txt` sebagai teks biasa tanpa YAML frontmatter, mengacu pada `references/initial-prompt-skeleton.md`, memuat blok `## Goal` yang sama persis, tepat satu baris metadata `Paired handoff: handoff/HANDOFF-<suffix>.md` di luar blok `## Goal`, serta bagian penutup agar sesi penerus membuat handoff berikutnya.
-   - Jika tidak menjalankan alat hitung hash/Python, **dilarang mengarang atau memalsukan checksum SHA-256**; tulis status jujur `checksum: manual / tidak dihitung`.
-6. **Verifikasi opsional dengan Python (fail-open).** Jika `python3` tersedia, jalankan:
-   ```bash
-   python3 .agents/skills/bootstrap/scripts/resolve_handoff.py \
-     --root "$PWD" \
-     --initial-prompt "handoff/INITIAL-PROMPT-<suffix>.txt"
-   ```
-   Pastikan keluaran memuat `"goal_match": true`. Bila `scripts/governance_store.py` tersedia, dapat pula menjalankan `rotate-anchors`, `refresh-memory`, `archive-handoff`, dan `check-retention`. Jika Python tidak tersedia, verifikasi kecocokan blok `## Goal`, nama berkas, dan baris `Paired handoff:` secara manual.
+5. **Write both paired files (primary Python-free path).**
+   - Write `handoff/HANDOFF-<suffix>.md` with valid YAML frontmatter (`title`, `date`, `updated`, `type: handoff`, `status: active` or `status: queued`, `priority: high | normal | low`, `tags`), following `references/handoff-skeleton.md` and embedding the exact `## Goal` block.
+   - Write `handoff/INITIAL-PROMPT-<suffix>.txt` as plain text with no YAML frontmatter, following `references/initial-prompt-skeleton.md`, containing the exact `## Goal` block, exactly one `Paired handoff: handoff/HANDOFF-<suffix>.md` metadata line outside `## Goal`, and a closing section requiring the successor session to produce the next handoff.
+   - Without Python/hash tooling, never invent SHA-256 checksums; record `checksum: manual / not computed`.
+6. **Run mandatory default-mode verification (fail-open when Python is absent).**
+   - If `python3` is available, run **default-mode** resolution (do **not** pass `--initial-prompt`, because explicit selection bypasses live same-day collision checks):
+     ```bash
+     python3 .agents/skills/bootstrap/scripts/resolve_handoff.py --root "$PWD"
+     ```
+     Confirm exit code `0`, `"goal_match": true`, expected `timestamp_suffix`, `status`, `priority`, and inspect `queue` and `completed_pending_archive`. If `scripts/governance_store.py` is available, run `rotate-anchors`, `refresh-memory`, `archive-handoff`, and `check-retention`.
+   - **100% Python-free manual fallback:** List all top-level `handoff/INITIAL-PROMPT-*.txt` and `handoff/HANDOFF-*.md` pairs, verify every pair has matching suffixes and identical `## Goal` blocks, verify `Paired handoff:` appears once in `.txt`, verify `status` and `priority` are valid YAML strings (`high | normal | low`), and confirm that the intended top actionable pair strictly outranks all other actionable pairs by `(priority, YYYY-MM-DD, HHMMSS)` with no untimed same-day tie.
 
 ## Rules & Boundaries
 
-- **Persona pemilik tidak disalin.** Bila `AGENTS.md` vault memuat aturan persona pemilik (`PERSONA-PEMILIK.md`), patuhi larangan menyalin di aturan itu: jangan menyalin, mengutip, atau memparafrasakan isi profil ke berkas `HANDOFF-*.md`, `INITIAL-PROMPT-*.txt`, arsip handoff, scratchpad, cermin memori aplikasi, atau keluaran yang akan dibagikan, termasuk saat membaca catatan dari sesi pengisian profil. Jangan membuat indeks, snapshot, atau log sesi untuk pengisian profil.
-- Kedua berkas (`.md` dan `.txt`) sama-sama wajib; menghasilkan satu berkas saja berarti paket belum selesai.
-- Dilarang menimpa berkas handoff yang sudah ada tanpa persetujuan eksplisit pemilik.
-- Dilarang mengarang checksum SHA-256, hash commit, atau hasil tes.
-- Baris `Paired handoff:` hanya boleh muncul satu kali di berkas `.txt` untuk menunjuk pasangan aktifnya; jalur handoff lama dalam catatan sejarah tidak boleh memakai label itu.
-- Seluruh klaim keadaan di dalam handoff harus lolos verifikasi bukti primer sesuai `confidence` dan `brave`.
+- **Never copy owner persona.** If the vault's `AGENTS.md` declares an owner-persona rule (`PERSONA-PEMILIK.md`), never copy, quote, or paraphrase its contents into `HANDOFF-*.md`, `INITIAL-PROMPT-*.txt`, archives, scratchpads, or reports.
+- Both paired files (`.md` and `.txt`) are mandatory; a single file is an incomplete package.
+- Never overwrite existing handoff files without explicit owner approval.
+- Never fabricate SHA-256 checksums, commit hashes, or test results.
+- `Paired handoff:` may appear only once in `.txt`, pointing to its active companion; historical references in prose must never use that label.
+- `priority` must be a plain string enum (`high`, `normal`, or `low`) — never a raw integer.
+- All state claims must satisfy primary-evidence verification per `confidence` and `brave`.
 
 ## Output & Verification
 
-1. Kedua berkas `handoff/HANDOFF-<suffix>.md` dan `handoff/INITIAL-PROMPT-<suffix>.txt` ada, memiliki akhiran sama persis, frontmatter `.md` valid, dan blok `## Goal` identik di keduanya.
-2. Bila `python3` dan berkas `.agents/skills/bootstrap/scripts/resolve_handoff.py` tersedia, perintah verifikasi keluar dengan kode 0 dan `"goal_match": true`; bila salah satunya tidak tersedia, laporkan `verifikasi skrip: tidak tersedia, dicek manual` beserta hasil pemeriksaan manual langkah 6.
-3. Laporkan kepada pemilik: jalur kedua berkas, jumlah baris/ukuran, status kecocokan blok `## Goal`, dan status verifikasi tanpa mengulang seluruh isi dokumen.
+1. Both `handoff/HANDOFF-<suffix>.md` and `handoff/INITIAL-PROMPT-<suffix>.txt` exist with matching suffixes, valid `.md` frontmatter (`status` and `priority`), and identical `## Goal` blocks.
+2. When `python3` and `.agents/skills/bootstrap/scripts/resolve_handoff.py` are present, default-mode verification (`resolve_handoff.py --root "$PWD"` without `--initial-prompt`) exits `0` with `"goal_match": true`; otherwise report `script verification: unavailable, verified manually` with the manual step-6 results.
+3. Report both file paths, sizes/line counts, `status`/`priority`, `## Goal` parity, queue/pending-archive summary, and verification status without dumping the full file contents.

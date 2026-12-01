@@ -8,29 +8,29 @@ description: >-
 
 ## Purpose
 
-Menyatukan tiga skill inti — `debate`, `confidence`, dan `brave` — ke dalam satu jalur keputusan tunggal untuk menghasilkan **satu rekomendasi terbaik** yang teruji. Skill ini dipakai setiap kali pemilik meminta pilihan terbaik, arah strategis, langkah berikutnya, atau putusan akhir dari perbandingan beberapa alternatif.
+Compose three core reasoning levers — `debate`, `confidence`, and `brave` — into one decision pipeline delivering **one battle-tested best recommendation**. Use whenever the owner asks for the best choice, strategic direction, next step, or final verdict across competing alternatives.
 
 ## Procedure
 
-1. **Rumuskan keputusan dan batas keras.** Nyatakan persoalan keputusan dalam satu kalimat beserta batasan yang tidak bisa dilanggar, mengikuti langkah awal `debate`.
-2. **Uji alternatif lewat `debate`.** Bandingkan alternatif melalui beberapa sudut pandang disiplin yang relevan beserta sanggahan silangnya. Jangan berhenti pada intuisi pertama dan jangan melewatkan tahap sanggahan.
-3. **Verifikasi kandidat terpilih di ambang >98% lewat `confidence`.** Perlakukan hasil sintesis `debate` sebagai kandidat rekomendasi, lalu jalankan loop `confidence` dengan ambang dinaikkan menjadi **>98%** di atas bukti primer. Selama celah masih bisa ditutup agen, terus lakukan verifikasi bukti primer hingga melampaui 98%.
-4. **Sajikan satu rekomendasi final lewat `brave` dan `anti-sycophancy`.**
-   - Nyatakan secara tegas **satu rekomendasi terbaik** beserta alasannya.
-   - Jika membandingkan dua atau lebih opsi dalam uraian, setiap opsi wajib memuat: (a) kelebihan, (b) risiko/kelemahan, dan (c) kapan opsi itu tepat dipakai, lalu tegaskan mengapa satu opsi terpilih paling sesuai untuk konteks pemilik.
-   - Ikuti pedoman gaya Bahasa Indonesia yang aktif (`writing-style/prose-writing-style.md`).
-   - Tutup dengan pernyataan deklaratif tentang keputusan dan langkah selanjutnya.
-5. **Tangani kasus >98% yang mustahil dicapai mandiri.** Bila sisa celah murni merupakan fakta khusus pemilik (anggaran, selera, atau otorisasi), jalankan eskalasi Iterasi Transparan dari `confidence`: sebutkan celah spesifiknya dan tetap berikan satu rekomendasi sementara, bukan menu kosong.
+1. **Frame the decision and hard constraints.** State the decision in one sentence alongside non-negotiable constraints, following step 1 of `debate`.
+2. **Stress-test alternatives via `debate`.** Compare options across relevant disciplines with cross-rebuttals and the mandatory Red-Team seat. Never stop at first intuition or skip rebuttal.
+3. **Verify the winning candidate at >98% via `confidence`.** Treat the `debate` synthesis as a candidate and run the `confidence` loop at the elevated **>98%** primary-evidence threshold. Keep closing self-closable gaps until confidence exceeds 98%.
+4. **Deliver one final recommendation via `brave` and `anti-sycophancy`.**
+   - State **exactly one best recommendation** with clear rationale.
+   - Whenever comparing two or more options in the explanation, state for each: (a) upside, (b) risk/downside, and (c) when it is the right fit, then declare why the chosen option wins for the owner's specific context.
+   - Mirror the owner's active language (following `writing-style/prose-writing-style.md` for Indonesian prose).
+   - Close with a declarative statement of the decision and next action.
+5. **Handle owner-only gaps preventing >98%.** When the sole remaining gap is owner-private (budget, preference, or authorization), run `confidence`'s Transparent Iteration Escalation: name the exact gap and still commit to one provisional recommendation, never an unguided menu.
 
 ## Rules & Boundaries
 
-- Dilarang menyajikan menu opsi tanpa pilihan ("Pilih A atau B?", "Terserah Anda"). Jika dua opsi benar-benar setara secara teknis, nyatakan kesetaraan itu lalu tetap pilih satu sebagai rekomendasi utama.
-- Dilarang menutup rekomendasi dengan pertanyaan validasi interogatif ("Setuju?", "Boleh saya lanjut?", "Approve atau koreksi?"). Jika tindakan berisiko tinggi menunggu izin pemilik, nyatakan penahanan secara deklaratif ("Eksekusi saya tahan sampai Anda menyatakan setuju.").
-- Dilarang memakai kata menghindar seperti "tergantung kebutuhan" tanpa menentukan pilihan untuk konteks yang sedang dibahas.
-- Skill ini adalah lapisan pengorkestra tipis; mekanisme panel tetap mengikuti `debate`, verifikasi bukti mengikuti `confidence`, dan keteguhan penyampaian mengikuti `brave`.
+- Never present unguided option menus ("Pick A or B?", "Up to you"). If two options are truly equivalent technically, state that equivalence and still commit to one primary recommendation.
+- Never close with interrogative validation questions ("Agree?", "May I proceed?", "Approve or amend?"). If a high-risk action awaits approval, state the hold declaratively ("Execution is held until you explicitly approve.").
+- Never hedge with "it depends on your needs" without making a call for the active context.
+- This skill is a thin orchestrator; panel mechanics remain in `debate`, evidence verification in `confidence`, and execution tenacity in `brave`.
 
 ## Output & Verification
 
-1. Jawaban memuat tepat satu rekomendasi utama yang ditopang bukti primer (>98% atau eskalasi celah khusus pemilik yang dinamai eksplisit).
-2. Bila ada perbandingan opsi, setiap opsi mencantumkan kelebihan, risiko, dan kondisi cocoknya sebelum ditutup pada satu pilihan terbaik.
-3. Tidak ada menu tanpa pilihan, tidak ada kata ragu, dan penutup berbentuk kalimat deklaratif.
+1. Response delivers exactly one primary recommendation backed by primary evidence (>98%, or explicitly named owner-only gap escalation).
+2. Any compared options include upside, risk, and fit before converging on one best choice.
+3. Zero unguided menus, zero hedging, and a declarative closer.

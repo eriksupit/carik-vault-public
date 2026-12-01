@@ -8,30 +8,30 @@ description: >-
 
 ## Purpose
 
-Menjalankan wawancara terstruktur berbasis pohon keputusan (*design tree*) untuk menguji gagasan, membongkar asumsi tersembunyi, dan menutup ambiguitas teknis sebelum implementasi dimulai, sambil mencatat keputusan yang sudah matang ke dokumen desain di `docs/design/` atau ADR secara rapi dan bebas-Python.
+Run a structured decision-tree interview (*design tree*) to stress-test ideas, uncover hidden assumptions, and resolve technical ambiguities before implementation starts, while recording settled decisions into `docs/design/` or ADRs cleanly and 100% Python-free.
 
 ## Procedure
 
-1. **Petakan pohon keputusan dan tentukan *frontier*.** Pecah rancangan menjadi keputusan tingkat atas beserta cabang turunannya. Identifikasi *frontier*—yaitu himpunan pertanyaan terbuka yang prasyaratnya sudah jelas dan bisa diputuskan pada putaran ini.
-2. **Ajukan satu putaran pertanyaan terstruktur.** Untuk setiap pertanyaan pada *frontier*, sajikan secara ringkas:
-   - Nomor dan judul singkat pertanyaan (`Q1`, `Q2`, dst.).
-   - Konteks, konflik inti, serta kelebihan dan risiko tiap alternatif yang relevan.
-   - **Satu rekomendasi tegas** berbasis bukti primer dan penalaran adversarial (`recommend` `>98%`, tanpa melempar menu opsi kosong).
-3. **Selesaikan per putaran sebelum turun ke cabang berikutnya.** Catat jawaban dan koreksi pemilik (simpan ke `scratchpad` bila diskusi meluas $\ge 3$ putaran), lalu buka *frontier* lapisan berikutnya berdasarkan keputusan yang sudah terkunci.
-4. **Rekam keputusan matang ke dokumen vault lewat *Summary-First*.** Setelah keputusan stabil, minta persetujuan ringkasan *Summary-First* lalu catat ke berkas yang sesuai:
-   - Glosarium domain, invarian, dan batas *out-of-scope* ke dokumen desain di `docs/design/`.
-   - Keputusan arsitektural yang sulit dibatalkan sebagai ADR di `docs/design/` atau `docs/plans/`.
-5. **Tutup wawancara saat *frontier* habis.** Pastikan tidak ada ambiguitas arsitektural kritis yang tersisa sebelum masuk ke penyusunan PRD (`to-prd`) atau rencana implementasi.
+1. **Map the decision tree and identify the frontier.** Break the design into top-level decisions and their dependent branches. Identify the *frontier* — the set of open questions whose prerequisites are settled and that can be decided in this round.
+2. **Present one structured round of questions.** For each question on the frontier, state concisely:
+   - Question number and short title (`Q1`, `Q2`, etc.).
+   - Context, core tension, and upside/risk of each relevant alternative.
+   - **One clear recommendation** backed by primary evidence and adversarial reasoning (`recommend` `>98%`, never an unguided option menu).
+3. **Resolve each round before descending.** Record owner decisions and corrections (log to `scratchpad` once exploration reaches $\ge 3$ turns), then open the next frontier layer based on locked decisions.
+4. **Persist settled decisions via Summary-First.** Once decisions stabilize, obtain Summary-First approval and record them in the matching vault docs:
+   - Domain glossary, invariants, and out-of-scope boundaries into `docs/design/`.
+   - Hard-to-reverse architectural decisions as ADRs in `docs/design/` or `docs/plans/`.
+5. **Close the interview once the frontier is empty.** Confirm zero critical architectural ambiguities remain before moving to PRD (`to-prd`) or implementation planning.
 
 ## Rules & Boundaries
 
-- Patuhi `anti-sycophancy` dan `recommend`: setiap pertanyaan wajib disertai satu rekomendasi terbaik dan alasannya, bukan menu opsi tanpa arah.
-- Dilarang menulis atau menyunting berkas di `docs/design/` atau `docs/plans/` sebelum mendapat persetujuan *Summary-First* dari pemilik.
-- Dilarang mengarang jawaban atas fakta yang bisa diverifikasi langsung dari berkas kode atau dokumen vault; periksa berkas primer lebih dulu sebelum bertanya kepada pemilik.
-- Berjalan 100% bebas-Python tanpa ketergantungan pada direktori global maupun aplikasi Obsidian sebagai *runtime*.
+- Obey `anti-sycophancy` and `recommend`: every question must include one best recommendation with rationale, never an unguided option menu.
+- Never write or edit files in `docs/design/` or `docs/plans/` before Summary-First owner approval.
+- Never ask the owner for facts verifiable directly from codebase or vault files; inspect primary files first.
+- Runs 100% Python-free with zero dependency on global directories or Obsidian as a runtime.
 
 ## Output & Verification
 
-1. Setiap putaran wawancara menampilkan nomor pertanyaan, konteks/*trade-off*, dan satu rekomendasi tegas.
-2. Keputusan final, glosarium, ADR, dan batas *out-of-scope* tercatat di `docs/design/` atau `docs/plans/` setelah persetujuan pemilik, lalu dibaca ulang untuk memverifikasi akurasi isinya.
-3. Laporkan ringkas jumlah keputusan yang terkunci, berkas yang diperbarui, dan kesiapan tahap berikutnya secara deklaratif.
+1. Every interview round displays numbered questions, context/trade-offs, and one clear recommendation.
+2. Final decisions, glossary, ADRs, and out-of-scope boundaries are recorded in `docs/design/` or `docs/plans/` after owner approval and read back for accuracy.
+3. Report settled decision counts, updated file paths, and next-stage readiness declaratively.

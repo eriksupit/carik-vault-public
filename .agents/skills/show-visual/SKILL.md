@@ -8,26 +8,26 @@ description: >-
 
 ## Purpose
 
-Menampilkan artefak vault, hasil akhir diskusi, analisa, hasil pencarian, atau proses kerja apa pun menjadi satu berkas `.html` mandiri yang enak dibaca di browser cukup dengan klik dua kali dan rapi dicetak di kertas A4. Seluruh halaman dibuat langsung sebagai teks HTML/CSS tanpa internet, tanpa CDN, dan tanpa Python.
+Render any vault artifact, discussion outcome, analysis, research result, or workflow into one self-contained `.html` file that opens cleanly in any browser via double-click and prints neatly on A4 paper. Built purely with inline HTML and CSS — zero internet, zero CDN, zero Python.
 
 ## Procedure
 
-1. **Tetapkan sumber dan tujuan lokasi.** Ambil isi hanya dari berkas vault atau percakapan berjalan. Simpan di jalur yang diminta pemilik; jika tidak disebut, gunakan `work/review/YYYY-MM-DD--<slug-topik>.html`.
-2. **Pilih satu pola tata letak yang sesuai:**
+1. **Select source and destination path.** Draw content strictly from vault files or the active conversation. Save where the owner requests; if unspecified, use `work/review/YYYY-MM-DD--<topic-slug>.html`.
+2. **Choose the best layout pattern:**
 
-   | Pola | Cocok untuk | Struktur isi |
+   | Pattern | Best for | Structure |
    | --- | --- | --- |
-   | Ringkasan | status, progres, hasil akhir diskusi | 3–6 kartu metrik diikuti paragraf pendek |
-   | Perbandingan | opsi, sebelum vs sesudah, hasil pencarian | satu tabel dengan baris rekomendasi disorot |
-   | Linimasa | riwayat, rencana, tahapan proses | daftar vertikal berurutan dengan tanggal dan status |
-   | Temuan | audit, analisa, tinjauan masalah | temuan dikelompokkan per tingkat dampak beserta bukti dan langkah lanjut |
+   | Summary | status, progress, discussion outcomes | 3–6 metric cards followed by concise paragraphs |
+   | Comparison | options, before vs after, research findings | one table with the recommended row highlighted |
+   | Timeline | history, plans, ordered workflows | vertical ordered list with dates and statuses |
+   | Findings | audits, analyses, defect reviews | findings grouped by severity with evidence and next steps |
 
-3. **Tulis satu berkas `.html` mandiri.** Semua gaya ditulis inline dalam satu blok `<style>`, grafik memakai inline SVG atau batang CSS, dan setiap angka mencantumkan sumber berkasnya di catatan kaki. Gunakan kerangka dasar berikut:
+3. **Write one self-contained `.html` file.** Place all CSS inline inside one `<style>` block, render simple charts with inline SVG or CSS bars, and cite source files in the footer:
    ```html
    <!doctype html>
-   <html lang="id"><head><meta charset="utf-8">
+   <html lang="en"><head><meta charset="utf-8">
    <meta name="viewport" content="width=device-width,initial-scale=1">
-   <title>{judul}</title>
+   <title>{title}</title>
    <style>
    body{font:16px/1.5 system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}
    .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
@@ -36,24 +36,24 @@ Menampilkan artefak vault, hasil akhir diskusi, analisa, hasil pencarian, atau p
    .src{font-size:12px;color:#555}
    @media print{@page{size:A4;margin:15mm}body{margin:0;max-width:none;color:#000}.card,table,figure,li{break-inside:avoid}}
    </style></head>
-   <body><h1>{judul}</h1><p class="src">Dibuat {tanggal} · Sumber: {sumber}</p>
-   <!-- isi pola -->
+   <body><h1>{title}</h1><p class="src">Generated {date} · Source: {source}</p>
+   <!-- pattern content -->
    </body></html>
    ```
-4. **Periksa kebersihan offline dan tata cetak** sebelum melapor kepada pemilik.
+4. **Verify offline independence and A4 print layout** before reporting to the owner.
 
 ## Rules & Boundaries
 
-- Dilarang memuat CDN, font web, gambar eksternal, `<script>`, `<link>`, `@import`, atau tautan `http://` / `https://` di markup maupun CSS.
-- Wajib menyertakan aturan `@media print` dengan `@page { size: A4; margin: 15mm; }`, teks hitam di latar putih, dan `break-inside: avoid` pada kartu, tabel, gambar, serta daftar.
-- Seluruh teks yang tampak ke pembaca menggunakan Bahasa Indonesia sederhana; jalur berkas diletakkan di catatan kaki, bukan di judul bagian.
-- Dilarang menambah angka, klaim, atau fakta yang tidak berasal dari berkas vault atau percakapan.
+- Never embed CDNs, web fonts, external images, `<script>`, `<link>`, `@import`, or `http://` / `https://` URLs in HTML or CSS.
+- Always include `@media print` with `@page { size: A4; margin: 15mm; }`, black text on white background, and `break-inside: avoid` on cards, tables, figures, and list items.
+- Write reader-facing text in the owner's active language; place file paths in the footer rather than section titles.
+- Never invent figures, claims, or facts absent from vault files or conversation.
 
 ## Output & Verification
 
-1. Pastikan halaman 100% offline dengan memeriksa bahwa perintah berikut tidak menghasilkan keluaran:
+1. Confirm 100% offline independence (must produce empty output):
    ```bash
-   grep -nE 'https?://|@import|<script|<link' "<berkas>.html"
+   grep -nE 'https?://|@import|<script|<link' "<file>.html"
    ```
-2. Pastikan berkas ada, tidak kosong, dan memuat `@page{size:A4;margin:15mm}` (atau setara).
-3. Laporkan kepada pemilik dalam Bahasa Indonesia sederhana lokasi berkas `.html`, ringkasan pola yang dipakai, dan bahwa berkas dapat dibuka langsung lewat klik dua kali tanpa internet serta siap dicetak A4.
+2. Confirm the file exists, is non-empty, and includes `@page{size:A4;margin:15mm}` (or equivalent).
+3. Report declaratively in the owner's active language: `.html` path, layout pattern used, and that the file opens offline via double-click and prints cleanly to A4.

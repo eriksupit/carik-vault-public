@@ -8,38 +8,38 @@ description: >-
 
 ## Purpose
 
-Mengubah permintaan bertahap atau multitafsir menjadi satu blok **Goal Contract** yang ringkas, tampil jelas di percakapan, dan dapat diuji benar-salahnya sebelum pekerjaan dimulai. Skill ini hanya mendefinisikan dan memublikasikan kontrak tujuan; pelaksanaan pekerjaannya diserahkan ke `goal` atau alur kerja berikutnya.
+Turn a multi-step or ambiguous request into one concise, verifiable **Goal Contract** posted visibly in chat before work begins. This skill defines and publishes the contract only; execution is handled by `goal` or the subsequent workflow.
 
 ## Procedure
 
-1. **Periksa apakah kontrak diperlukan.** Lewati untuk tugas tunggal yang sepele dan hasil akhirnya sudah jelas (membaca satu berkas, menjawab satu fakta, suntingan satu baris yang eksplisit). Jalankan bila tugas bertahap, membuat/mengubah dokumen penting, memuat kata kualitas samar ("bagus", "rapi", "lengkap"), multitafsir, atau akan dijalankan lewat `goal`.
-2. **Rumuskan ulang tujuan tanpa memperluas atau menyempitkan.** Tulis apa yang benar-benar diminta pemilik dalam satu kalimat.
-3. **Ubah kata kualitas menjadi kondisi selesai yang teramati.** Ganti penilaian subjektif dengan fakta yang dapat diperiksa langsung (misalnya berkas selesai ditulis, seluruh bagian lengkap, setiap angka merujuk sumber di `raw-kb/SOURCES.md`). Uji ketajamannya: dua orang tidak boleh berbeda pendapat soal apakah kondisi sudah terpenuhi.
-4. **Tetapkan evaluator dan batas luar cakupan.** Pilih cara pemeriksaan yang objektif (membaca ulang berkas, cek daftar syarat, atau hasil verifikasi) dan sebutkan minimal satu hal yang sengaja tidak dikerjakan agar lingkup tidak melebar. Cocokkan terhadap `SCOPE.md` bila ada.
-5. **Tutup celah informasi sebelum memublikasikan.** Jika ada detail yang sudah terjawab di berkas vault, baca berkasnya dulu. Untuk `Ultimate goal` yang belum disebutkan pemilik, isi `not yet defined by user` alih-alih mengarang.
-6. **Publikasikan blok `## Goal Contract` secara persis di percakapan** sebelum tindakan penyuntingan pertama:
+1. **Check whether a contract is needed.** Skip for trivial single-step tasks with an obvious outcome (reading one file, answering one factual lookup, an explicit one-line edit). Run whenever the task is multi-step, creates or edits important documents, uses vague quality words ("good", "clean", "complete"), is ambiguous, or will execute under `goal`.
+2. **Restate the objective accurately.** Capture what the owner actually requested in one sentence without expanding or narrowing scope.
+3. **Convert quality adjectives into observable done criteria.** Replace subjective judgment with verifiable facts (e.g., target file written, all required sections present, every number cited in `raw-kb/SOURCES.md`). Two independent readers must agree on whether the condition holds.
+4. **Name the evaluator and out-of-scope boundary.** Choose an objective verification method (file readback, checklist verification, or command output) and name at least one explicit exclusion to prevent scope drift. Cross-check against `SCOPE.md` when present.
+5. **Close factual gaps before posting.** Read relevant vault files first. If the owner has not stated an `Ultimate goal`, write `not yet defined by user` rather than inventing one.
+6. **Post the `## Goal Contract` block verbatim in chat** before the first mutating action:
    ```markdown
    ## Goal Contract
 
-   - **Objective:** <tujuan dalam satu kalimat>
-   - **Completion condition:** <pernyataan benar/salah yang dapat diperiksa langsung>
-   - **Evaluator:** <pemeriksaan berkas, daftar cek, atau pengamatan penentu>
-   - **Out of scope:** <hal yang sengaja tidak dicakup>
-   - **Ultimate goal:** <tujuan lebih besar, atau "not yet defined by user">
+   - **Objective:** <one-sentence objective>
+   - **Completion condition:** <verifiable true/false condition>
+   - **Evaluator:** <file check, checklist, or deterministic test>
+   - **Out of scope:** <explicit exclusions>
+   - **Ultimate goal:** <larger objective, or "not yet defined by user">
    ```
-7. **Serahkan ke pelaksana.** Teruskan baris `Completion condition` secara verbatim ke `goal` atau langkah kerja berikutnya. Contoh kontrak untuk berbagai jenis tugas tersedia di `references/examples.md`.
-8. **Ubah secara terbuka bila tujuan bergeser.** Jika pemilik mengubah arah di tengah pekerjaan, publikasikan blok `## Goal Contract` yang diperbarui beserta alasan perubahannya.
+7. **Hand off to execution.** Pass the `Completion condition` verbatim to `goal` or the next workflow step. Examples for common task types live in `references/examples.md`.
+8. **Revise transparently if direction changes.** If the owner shifts scope mid-task, post an updated `## Goal Contract` explaining the change.
 
 ## Rules & Boundaries
 
-- Header wajib persis `## Goal Contract` — **dilarang** memakai header `## Goal` karena header tersebut milik `handoff` dan dibaca oleh `bootstrap`.
-- Kelima label wajib tetap dalam Bahasa Inggris literal (`Objective`, `Completion condition`, `Evaluator`, `Out of scope`, `Ultimate goal`) agar seragam lintas harness; isi nilainya ditulis dalam bahasa percakapan.
-- Jaga panjang blok tetap ringkas (maksimal sekitar 10 baris) dan jangan mengubahnya menjadi daftar to-do panjang.
-- Skill ini **hanya mendefinisikan**, tidak mengeksekusi pekerjaan, dan 100% bebas-Python.
-- `Completion condition` tidak boleh dilonggarkan saat diteruskan ke `goal`.
+- The header must be literally `## Goal Contract` — **never** use `## Goal`, which belongs to `handoff` and is parsed by `bootstrap`.
+- All five labels must remain literal English (`Objective`, `Completion condition`, `Evaluator`, `Out of scope`, `Ultimate goal`) for cross-harness consistency; write their values in the conversation's active language.
+- Keep the block concise (~10 lines max); never turn it into a long to-do list.
+- This skill **defines only**, never mutates files, and is 100% Python-free.
+- Never weaken the `Completion condition` when passing it to `goal`.
 
 ## Output & Verification
 
-1. Blok `## Goal Contract` tampil jelas di percakapan sebelum berkas apa pun dibuat atau disunting.
-2. Kelima label literal Inggris lengkap, tidak memakai `## Goal`, dan `Completion condition` dapat diuji benar/salah secara objektif.
-3. Lingkup pada kontrak selaras dengan `SCOPE.md` dan tidak ada pekerjaan mutasi yang dijalankan di dalam skill ini.
+1. The `## Goal Contract` block is posted visibly in chat before any file is created or edited.
+2. All five literal English labels are present, `## Goal` is not used, and `Completion condition` is objectively testable.
+3. Contract scope aligns with `SCOPE.md` and no mutating work was executed inside this skill.

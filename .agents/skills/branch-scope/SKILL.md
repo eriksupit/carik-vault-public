@@ -8,36 +8,36 @@ description: >-
 
 ## Purpose
 
-Menjaga cabang Git (atau worktree) kerja tetap terisolasi pada lingkup tugas yang diotorisasi pemilik dan mencegah kebocoran perubahan yang tidak berkaitan. Batas kerja selalu ditentukan oleh `SCOPE.md` milik pemilik, bukan ditebak dari nama cabang semata.
+Keep the active Git branch (or worktree) strictly isolated to its owner-authorized task and prevent unrelated changes from leaking in. Scope boundaries are always defined by the owner's `SCOPE.md`, never guessed from the branch name alone.
 
 ## Procedure
 
-1. **Periksa identitas repositori, cabang aktif, dan commit terbaru:**
+1. **Inspect repository root, active branch, and latest commit:**
    ```bash
    ROOT=$(git rev-parse --show-toplevel)
    BRANCH=$(git rev-parse --abbrev-ref HEAD)
    HEAD_COMMIT=$(git rev-parse --short HEAD)
    ```
-2. **Baca `SCOPE.md` di akar repositori.**
-   - Jika `SCOPE.md` ada, baca seluruh isinya sebagai kontrak batas kerja cabang ini.
-   - Jika `SCOPE.md` tidak ada pada cabang fitur/kerja (selain `main`), perlakukan sebagai celah informasi dan tanyakan lingkup resminya kepada pemilik lewat `clarify` sebelum melakukan perubahan substantif; jangan menebak dari nama cabang.
-3. **Tinjau riwayat commit dan berkas yang berubah pada cabang ini:**
+2. **Read `SCOPE.md` at the repository root.**
+   - If `SCOPE.md` exists, read it in full as the authoritative task boundary contract for this branch.
+   - If `SCOPE.md` is missing on a feature/working branch (other than `main`), treat it as a missing-context gap and ask the owner for the official scope via `clarify` before making substantive changes; never guess from the branch name.
+3. **Inspect branch commit history and working-tree changes:**
    ```bash
    git log main..HEAD --oneline
    git status --short
    ```
-   Pastikan seluruh berkas yang dimodifikasi dan pekerjaan yang akan dijalankan berada di dalam lingkup `SCOPE.md`.
-4. **Sampaikan ringkasan lingkup cabang.** Nyatakan nama cabang, `HEAD`, isi pokok `SCOPE.md`, daftar commit sejak `main`, dan apakah ada perubahan di luar lingkup yang perlu dipisahkan.
+   Confirm every modified file and planned action falls within `SCOPE.md`.
+4. **Report the branch scope summary.** State the active branch name, `HEAD`, key boundaries from `SCOPE.md`, commits since `main`, and whether any out-of-scope edits need isolation.
 
 ## Rules & Boundaries
 
-- Dilarang menyimpulkan atau mempersempit/memperluas lingkup kerja hanya dari nama cabang; `SCOPE.md` adalah sumber otoritatif.
-- Dilarang mencampur perubahan di luar `SCOPE.md` ke dalam cabang atau commit yang sama; jika pemilik meminta tugas di luar `SCOPE.md`, angkat konflik lingkupnya lebih dulu lewat `anti-sycophancy`.
-- Jangan menganggap ketiadaan `SCOPE.md` pada cabang fitur sebagai kebebasan mengubah berkas apa saja.
-- Gunakan bersama `orient` pada sesi pertama (`orient` menjelaskan cara kerja vault, `branch-scope` memastikan batas tugas cabang saat ini).
+- Never infer, narrow, or expand task scope from the branch name alone; `SCOPE.md` is authoritative.
+- Never mix out-of-scope changes into the same branch or commit; if the owner requests out-of-scope work, surface the scope conflict first via `anti-sycophancy`.
+- Never treat an absent `SCOPE.md` on a feature branch as permission to edit arbitrary files.
+- Pair with `orient` on first contact (`orient` establishes vault governance; `branch-scope` verifies the active branch's task boundary).
 
 ## Output & Verification
 
-1. Nama cabang aktif, commit `HEAD`, isi `SCOPE.md` (atau pernyataan eksplisit bahwa `SCOPE.md` tidak ada), serta daftar commit `main..HEAD` telah dibaca langsung dari repositori.
-2. Seluruh perubahan di `git status` terverifikasi berada dalam batas tugas cabang tanpa kebocoran berkas tak terkait.
-3. Laporkan ringkasan batas cabang beserta sitasi sumber `SCOPE.md` dalam Bahasa Indonesia sederhana.
+1. Active branch name, `HEAD`, `SCOPE.md` contents (or explicit note of its absence), and `main..HEAD` commits have been read directly from the repository.
+2. All `git status` changes are verified within the branch's authorized scope with zero unrelated leaks.
+3. Deliver the branch scope summary with `SCOPE.md` citations concisely in the owner's active language.

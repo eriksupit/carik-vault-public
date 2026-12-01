@@ -8,26 +8,26 @@ description: >-
 
 ## Purpose
 
-Mengubah catatan vault, hasil diskusi, analisis, perbandingan, atau tahapan kerja menjadi satu berkas `.html` mandiri yang nyaman dibaca di browser cukup dengan klik dua kali dan rapi saat dicetak ke kertas A4. Seluruh halaman disusun langsung sebagai teks HTML dan CSS murni tanpa internet, tanpa CDN, dan tanpa Python.
+Render any vault note, discussion result, analysis, comparison, or workflow into one self-contained `.html` file that opens cleanly in any browser via double-click and prints neatly on A4 paper. Built purely with inline HTML and CSS — zero internet, zero CDN, zero Python.
 
 ## Procedure
 
-1. **Tetapkan sumber dan lokasi simpan di 5 laci kerja publik.** Ambil seluruh isi hanya dari berkas di dalam vault atau percakapan yang sedang berjalan. Simpan di lokasi yang diminta pemilik (misalnya di `notes/`, `work/drafts/`, atau `work/canon/`); jika pemilik tidak menyebut lokasi tertentu, simpan draf halaman di `work/drafts/YYYY-MM-DD--<slug-topik>.html` (dan pindahkan ke `work/canon/` bila pemilik menetapkannya sebagai hasil final).
-2. **Pilih satu pola tata letak yang paling pas dengan isi:**
+1. **Select source and save location inside the 5 public folders.** Pull all content strictly from vault files or the active conversation. Save where the owner requests (`notes/`, `work/drafts/`, or `work/canon/`); if unspecified, save drafts at `work/drafts/YYYY-MM-DD--<topic-slug>.html` (and move to `work/canon/` once approved as final).
+2. **Choose the best layout pattern for the content:**
 
-   | Pola | Cocok untuk | Struktur isi |
+   | Pattern | Best for | Structure |
    | --- | --- | --- |
-   | Ringkasan | status pekerjaan, progres, hasil akhir diskusi | 3 sampai 6 kartu ringkas diikuti paragraf penjelas |
-   | Perbandingan | pilihan keputusan, sebelum vs sesudah, hasil riset | satu tabel jelas dengan baris rekomendasi disorot |
-   | Linimasa | riwayat kegiatan, jadwal rencana, urutan proses | daftar berurutan dari atas ke bawah berisi tanggal dan status |
-   | Temuan | evaluasi, analisis masalah, pemeriksaan dokumen | butir temuan per tingkat dampak beserta bukti dan tindak lanjut |
+   | Summary | project status, progress, discussion outcomes | 3–6 concise cards followed by explanatory paragraphs |
+   | Comparison | decision options, before vs after, research findings | one clean table with the recommended row highlighted |
+   | Timeline | activity history, schedules, ordered workflows | top-to-bottom ordered list with dates and statuses |
+   | Findings | evaluations, audits, document reviews | severity-grouped items with evidence and next steps |
 
-3. **Tulis satu berkas `.html` mandiri.** Letakkan seluruh aturan tampilan di dalam satu blok `<style>`, buat bagan sederhana dengan SVG bawaan atau batang CSS, dan cantumkan berkas sumber di catatan kaki. Gunakan kerangka dasar berikut:
+3. **Write one self-contained `.html` file.** Inline all CSS inside one `<style>` block, build simple charts with inline SVG or CSS bars, and cite source files in the footer:
    ```html
    <!doctype html>
-   <html lang="id"><head><meta charset="utf-8">
+   <html lang="en"><head><meta charset="utf-8">
    <meta name="viewport" content="width=device-width,initial-scale=1">
-   <title>{judul}</title>
+   <title>{title}</title>
    <style>
    body{font:16px/1.5 system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}
    .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
@@ -36,20 +36,20 @@ Mengubah catatan vault, hasil diskusi, analisis, perbandingan, atau tahapan kerj
    .src{font-size:12px;color:#555}
    @media print{@page{size:A4;margin:15mm}body{margin:0;max-width:none;color:#000}.card,table,figure,li{break-inside:avoid}}
    </style></head>
-   <body><h1>{judul}</h1><p class="src">Dibuat {tanggal} · Sumber: {sumber}</p>
-   <!-- isi pola -->
+   <body><h1>{title}</h1><p class="src">Generated {date} · Source: {source}</p>
+   <!-- pattern content -->
    </body></html>
    ```
-4. **Periksa kemandirian *offline* dan kesiapan cetak A4** sebelum menyerahkan hasilnya kepada pemilik.
+4. **Verify offline independence and A4 print readiness** before delivering to the owner.
 
 ## Rules & Boundaries
 
-- Dilarang menyisipkan CDN, font web, gambar luar, `<script>`, `<link>`, `@import`, ataupun alamat `http://` dan `https://` di dalam kode HTML dan CSS agar halaman selalu terbuka utuh saat komputer tidak terhubung ke internet.
-- Wajib menyertakan aturan cetak `@media print` dengan `@page { size: A4; margin: 15mm; }`, teks hitam di atas latar putih, serta `break-inside: avoid` pada kartu, tabel, gambar, dan butir daftar.
-- Simpan berkas hanya pada folder kerja vault (`work/drafts/`, `work/canon/`, atau `notes/`); jangan membuat folder non-standar di luar tata ruang Carik Vault.
-- Seluruh teks pada halaman memakai Bahasa Indonesia yang mudah dipahami, dan dilarang menambahkan angka atau klaim yang tidak berasal dari berkas sumber atau percakapan.
+- Never embed CDNs, web fonts, external images, `<script>`, `<link>`, `@import`, or `http://` / `https://` URLs inside HTML or CSS so the page works 100% offline.
+- Always include `@media print` with `@page { size: A4; margin: 15mm; }`, black text on white background, and `break-inside: avoid` on cards, tables, figures, and list items.
+- Save files strictly inside vault workspace folders (`work/drafts/`, `work/canon/`, or `notes/`).
+- Write page content in the owner's active language and never invent numbers or claims absent from source files or conversation.
 
 ## Output & Verification
 
-1. Baca ulang berkas `.html` yang baru ditulis untuk memastikan berkas tidak kosong, memuat `@page{size:A4;margin:15mm}` (atau setara), serta bebas dari `<script`, `<link`, `@import`, `http://`, dan `https://`. (Opsional *fail-open* di CLI: jalankan `grep -nE 'https?://|@import|<script|<link' "<berkas>.html"` dan pastikan keluarannya kosong).
-2. Laporkan secara deklaratif lokasi berkas `.html` (misalnya di `work/drafts/` atau `work/canon/`), pola tata letak yang digunakan, dan cara membukanya cukup dengan klik dua kali di Finder atau File Explorer tanpa koneksi internet.
+1. Read back the `.html` file to confirm it is non-empty, includes `@page{size:A4;margin:15mm}` (or equivalent), and contains zero `<script`, `<link`, `@import`, `http://`, or `https://` tokens (optional fail-open CLI check: `grep -nE 'https?://|@import|<script|<link' "<file>.html"` returns empty).
+2. Report declaratively the `.html` file path, layout pattern used, and how to open it offline by double-clicking in Finder or File Explorer.

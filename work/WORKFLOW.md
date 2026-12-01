@@ -1,81 +1,77 @@
 ---
-title: Alur Kerja Rekayasa Perangkat Lunak — Carik Vault Public
+title: Software Engineering Workflow — Carik Vault Public
 date: 2026-11-17
-updated: 2026-11-24
+updated: 2026-12-02
 type: workflow
 status: active
 tags:
   - workflow
   - app-build
   - software-engineering
-  - tata-kelola
+  - governance
 ---
 
-# Alur Kerja Rekayasa Perangkat Lunak — Carik Vault Public
+# Software Engineering Workflow — Carik Vault Public
 
-Ini adalah prosedur kanonis untuk profil `app-build` pada proyek **Carik Vault Public**, beroperasi di bawah filosofi **Human-Sovereign, File-First, Intelligence-First Agentic Harness Architecture** pada [CREATIVE-LAW.md](../CREATIVE-LAW.md) (Bagian 2): kecerdasan *agent* memimpin substansi rekayasa (didahului wawancara `grill-with-docs`, PRD `to-prd`, riset preseden arsitektur nyata, dan sketsa kontrak `architect`), sedangkan fakta eksekusi perangkat lunak dinilai secara deterministik oleh *compiler*, *typecheck*, tes otomatis, *build*, dan pagar Class C. Blok `CORE_GOVERNANCE` di bawah mengatur kontrak *frontmatter*, provenans `raw-kb/`, otoritas keputusan, dan isolasi Git; bagian ini mengatur alur kerja deterministik pengembangan perangkat lunak.
+This is the canonical workflow for the `app-build` profile in **Carik Vault Public**, operating under the **Human-Sovereign, File-First, Intelligence-First Agentic Harness Architecture** codified in [CREATIVE-LAW.md](../CREATIVE-LAW.md) (Section 2): agent intelligence leads engineering substance (preceded by `grill-with-docs` interviews, `to-prd` specifications, real architectural precedent research, and `architect` contract sketches), while software execution facts are verified deterministically by compilers, typecheckers, automated tests, builds, and Class C guards. The standalone core governance sections below govern frontmatter contracts, `raw-kb/` provenance, decision authority, and isolated Git hygiene.
 
-## Urutan Kerja Wajib (8 Tahap)
+## Mandatory Development Sequence (8 Stages)
 
-Setiap pembangunan fitur atau aplikasi wajib menempuh urutan berikut. Melompati tahap adalah pelanggaran proses. Alur ini berbentuk *loop*: kegagalan pada verifikasi atau ulasan mengembalikan kerja ke tahap paling awal yang artefaknya harus diperbaiki.
+Every feature or application change must traverse this sequence. Skipping a stage is a process violation. The sequence is a loop: any verification or review failure returns work to the earliest stage whose artifact must change.
 
 ```text
-1. research / brainstorming       -> work/research/
-2. design doc                     -> docs/design/              (gerbang persetujuan pemilik)
-3. implementation plan            -> work/implementation-plan/ & docs/plans/ (goal per tugas + 1 ultimate goal)
+1. research / exploration         -> work/research/
+2. design doc                     -> docs/design/              (owner approval gate)
+3. implementation plan            -> work/implementation-plan/ & docs/plans/ (goal per task + 1 ultimate goal)
 4. execution                      -> work/build/
 5. verification / audit / resolve -> work/verification/
 6. self / agent review            -> work/review/
-7. report to user                 -> work/review/              (gerbang persetujuan pemilik)
+7. report to user                 -> work/review/              (owner approval gate)
 8. test / review by a reviewer    -> work/review/
 ```
 
-### 1. Research / Brainstorming (`work/research/`)
-- Rumuskan masalah, target pengguna, kriteria sukses, batasan teknis, dan *non-goals*.
-- Mulai dari `work/research/intake.md` (`status: research-pending`). Daftarkan seluruh bahan acuan ke `raw-kb/SOURCES.md` sebelum dipakai sebagai bukti.
+### 1. Research / Exploration (`work/research/`)
+- Define the problem, target users, success criteria, technical constraints, and non-goals.
+- Start from `work/research/intake.md` (`status: research-pending`). Register all reference materials in `raw-kb/SOURCES.md` before using them as evidence.
 
-### 2. Design Doc (`docs/design/`) — Gerbang Pemilik
-- Susun dokumen desain sesuai `docs/design/README.md`: konteks, *goals & non-goals*, desain yang diusulkan, alternatif yang dipertimbangkan (dengan tepat satu rekomendasi), *trade-offs & risks*, dampak, dan pertanyaan terbuka.
-- Dokumen ini berstatus draf kerja hingga disetujui eksplisit oleh pemilik. Tidak ada rencana implementasi yang boleh ditulis sebelum dokumen desain disetujui.
+### 2. Design Doc (`docs/design/`) — Owner Gate
+- Author a design document per `docs/design/README.md`: context, goals and non-goals, proposed design, alternatives considered (with exactly one recommendation), trade-offs and risks, impact, and open questions.
+- The document remains a working draft until explicitly approved by the owner. No implementation plan may be written before approval.
 
 ### 3. Implementation Plan (`work/implementation-plan/` & `docs/plans/`)
-- Pecah desain yang disetujui menjadi tugas-tugas terisolasi yang dapat di-*revert* mandiri.
-- Setiap tugas wajib menyatakan satu *goal* dan satu metode verifikasi deterministik; seluruh rencana wajib menyatakan satu *ultimate goal*.
-- Terapkan prinsip *deep modules*, *seams*, dan *locality*.
+- Break the approved design into isolated, independently revertible tasks.
+- Every task must state one measurable goal and one deterministic verification method; the full plan must state one ultimate goal.
+- Apply deep modules, clean interface seams, and code locality principles.
 
 ### 4. Execution (`work/build/`)
-- Kode sumber nyata dibangun tugas demi tugas sesuai rencana.
-- **Pemisahan Files-over-App:** FOA berlaku penuh untuk tata kelola, desain, rencana, dan kontinuitas (`.agents/`, `docs/`, `work/research/`, `work/verification/`, `work/review/`). Untuk `work/build/`, direktori ini boleh memuat proyek kode penuh beserta *package manager*, *build toolchain*, dan *test runner*.
-- **Otorisasi Eksekusi Kode (`lean-plan`):** Sesuai Invarian #4 `CREATIVE-LAW.md`, hook regex `summary-first-gate.py` telah diamputasi. Setelah rencana implementasi disetujui dan tercatat di `docs/plans/`, disiplin *Summary-First* dan alur `lean-plan` untuk penulisan kode di `work/build/` ditegakkan melalui penalaran agen atas kontrak teks tanpa token regex per-berkas.
-- Jaga setiap commit terisolasi per tugas sesuai aturan Git di `CORE_GOVERNANCE`.
+- Build real source code task by task per the approved plan.
+- **File-Over-App Separation:** File-Over-App (FOA) applies in full to governance, design, plans, and continuity (`.agents/`, `docs/`, `work/research/`, `work/verification/`, `work/review/`). Inside `work/build/`, full software projects may use package managers, build toolchains, and test runners as needed.
+- **Code Execution Authorization (`lean-plan`):** Per `CREATIVE-LAW.md` Invariant #4, the regex hook `summary-first-gate.py` is retired. Once an implementation plan is approved and recorded in `docs/plans/`, Summary-First discipline and the `lean-plan` flow for code under `work/build/` are enforced through agent reasoning over the written contract without per-file regex tokens.
+- Keep every commit isolated per task under the Isolated Git Commit and GitHub Push rules below.
 
 ### 5. Verification / Audit / Resolve (`work/verification/`)
-- Jalankan verifikasi deterministik yang ditetapkan pada setiap tugas (unit test, integration test, typecheck, linter, build check).
-- Setiap kegagalan adalah celah yang harus dilacak akar penyebabnya, diperbaiki, dan diuji ulang—bukan ditambal gejalanya. Audit kesesuaian hasil terhadap kontrak tugas.
+- Run the deterministic checks specified for each task (unit tests, integration tests, typecheck, linter, build checks).
+- Treat every failure as a root-cause defect: reproduce deterministically, fix at the source, and re-verify rather than patching symptoms. Audit all gaps against the task contract before claiming completion.
 
 ### 6. Self / Agent Review (`work/review/`)
-- Agen meninjau ulang hasil kerjanya terhadap dokumen desain, *goal* rencana, kesehatan arsitektur, serta kontrak harness (*frontmatter*, provenans, isolasi Git).
+- Review the completed work against the design document, plan goals, architectural simplicity, and vault contracts (frontmatter, provenance, Git isolation).
 
-### 7. Report to User (`work/review/`) — Gerbang Pemilik
-- Laporkan apa yang dibangun, bukti langsung hasil verifikasi/tes, risiko tersisa, dan satu rekomendasi langkah berikutnya.
+### 7. Report to User (`work/review/`) — Owner Gate
+- Report what was built, direct verification and test evidence, remaining risks, and one recommended next step.
 
-### 8. Test / Review by Reviewer (`work/review/`)
-- Peninjau independen (manusia atau agen peninjau terpisah) menguji dan meninjau perubahan. Temuan yang belum tuntas mengembalikan alur ke tahap terdampak paling awal.
+### 8. Test / Review by a Reviewer (`work/review/`)
+- An independent reviewer (human or separate review agent) tests and audits the changes. Unresolved findings return execution to the earliest affected stage.
 
-## Gerbang Bukti (*Evidence Gates*)
+## Evidence Gates
 
-Promosi status hanya sah bila seluruh syarat terpenuhi dan disetujui eksplisit oleh pemilik:
-- **Gate 1 (Research → Design):** Masalah, pengguna, kriteria sukses, batasan, dan *non-goals* jelas; bahan acuan terdaftar; satu rekomendasi agen; disetujui pemilik.
-- **Gate 2 (Design → Implementation Plan):** Dokumen desain ada di `docs/design/` dengan satu desain rekomendasi, alternatif, *trade-offs*, dan tanpa pertanyaan terbuka yang menggantung; **persetujuan eksplisit pemilik**.
-- **Gate 3 (Plan → Execution):** Setiap tugas memiliki *goal* dan verifikasi terukur; rencana memiliki *ultimate goal*; disetujui pemilik.
-- **Gate 4 (Execution → Report):** Implementasi sesuai desain; seluruh verifikasi lulus dengan bukti nyata; temuan *self-review* tuntas tanpa celah tertunda.
-- **Gate 5 (Report → Ship):** Persetujuan pemilik setelah laporan; ulasan peninjau independen lulus.
+Status promotion is valid only when every condition holds and the owner explicitly approves:
+- **Gate 1 (Research → Design):** Problem, users, success criteria, constraints, and non-goals are clear; reference materials are registered; one agent recommendation is issued; owner approves.
+- **Gate 2 (Design → Implementation Plan):** Design document exists in `docs/design/` with one recommended design, alternatives, trade-offs, and zero unresolved open questions; **explicit owner approval**.
+- **Gate 3 (Plan → Execution):** Every task has a goal and measurable verification; the plan has one ultimate goal; owner approves.
+- **Gate 4 (Execution → Report):** Implementation matches the design; all verification passes with direct evidence; self-review findings are closed with no deferred gaps.
+- **Gate 5 (Report → Ship):** Owner approval after report; independent review passes.
 
-## Tata Kelola Inti (Dikelola Harness)
-
-Blok di bawah ini disinkronkan dari `carik-vault` / `file-over-app-harness` saat inisialisasi. Jangan sunting isinya secara manual di sini.
-
-<!-- BEGIN HARNESS MANAGED: CORE_GOVERNANCE -->
+## Standalone Core Governance
 
 ## Universal Development Discipline
 
@@ -96,16 +92,16 @@ The discipline is a loop: a failure at verification, review, or reviewer test re
 
 Three parts of this discipline are binding across every vault:
 
-- **Design doc gate.** Before any implementation plan, produce a design document in `docs/design/` per `docs/design/README.md`: one recommended design, alternatives named, trade-offs, and open questions. It is a working draft until the user explicitly approves it. No plan is written before that approval. Stress-test designs and extract ADRs using `grill-with-docs` or `concept-architect`.
-- **Goal-anchored plan.** Every implementation plan states one goal per task and one ultimate goal for the whole plan. A task with no stated goal is not ready to execute. Apply `codebase-design` principles (deep modules, seams, locality) when planning architecture.
-- **Verify-review-report-review loop.** After execution: verify/audit and resolve every gap (using `diagnosing-bugs` for disciplined, feedback-loop first bug resolution, and `audit-patch-gaps` for contract compliance); the agent reviews its own work (using `improve-codebase-architecture` for structural health); report to the user as an approval gate; then an independent reviewer (human or a separate review agent) tests and reviews.
-- **Per-Artifact Research Loop.** Before writing any project artifact, the agent runs, in order: (1) determine the knowledge the artifact needs; (2) **browse the internet — mandatory and automatic, a standing workflow-authorized action needing no per-artifact permission** — in both cases, whether or not the user supplied raw material, with the only brake being dedup against `raw-kb/SOURCES.md` (an identical source is not registered twice); (3) register each `agent-acquired` source in `SOURCES.md` and extract findings into atomic `[[wikilinked]]` notes via the `graphify` skill, keeping raw evidence separate from synthesis; (4) only then write the artifact with correct definition and format, citing the `source_id`s and any user-provided material. A pure-synthesis artifact still runs the browse step; it may return no new source, which is valid and logged. This loop is the finest-grained instantiation of "research before designing"; it never bypasses the design-doc gate, the evidence gates, or the provenance discipline above it. Operationalized by the `artifact-research-loop` skill.
+- **Design doc gate.** Before any implementation plan, produce a design document in `docs/design/` per `docs/design/README.md`: one recommended design, alternatives named, trade-offs, and open questions. It is a working draft until the user explicitly approves it. No plan is written before that approval. Stress-test designs and extract ADRs using `grill-with-docs` and `architect`.
+- **Goal-anchored plan.** Every implementation plan states one goal per task and one ultimate goal for the whole plan. A task with no stated goal is not ready to execute. Apply deep modules, clean seams, and code locality principles when planning architecture.
+- **Verify-review-report-review loop.** After execution: verify/audit and resolve every gap by tracing root causes deterministically and checking full contract compliance; the agent reviews its own work for structural health and simplicity; report to the user as an approval gate; then an independent reviewer (human or a separate review agent) tests and reviews.
+- **Per-Artifact Research Loop.** Before writing any project artifact, the agent runs, in order: (1) determine the knowledge the artifact needs; (2) **browse the internet — mandatory and automatic, a standing workflow-authorized action needing no per-artifact permission** (using `browsing`) — in both cases, whether or not the user supplied raw material, with the only brake being dedup against `raw-kb/SOURCES.md` (an identical source is not registered twice); (3) register each `agent-acquired` source in `SOURCES.md` and extract findings into atomic `[[wikilinked]]` notes, keeping raw evidence separate from synthesis; (4) only then write the artifact with correct definition and format, citing the `source_id`s and any user-provided material. A pure-synthesis artifact still runs the browse step; it may return no new source, which is valid and logged. This loop is the finest-grained instantiation of "research before designing"; it never bypasses the design-doc gate, the evidence gates, or the provenance discipline above it.
 
 How a vault maps its pipeline stages onto this discipline is stated in its `work/WORKFLOW.md`; the stage names remain the vault's own — the discipline never flattens them.
 
 ## Summary-First Approval
 
-Before writing agent-authored semantic content, present one concise summary and obtain explicit user validation. This section is the sole complete authority for the rule. `AGENTS.md`, the vault's `work/WORKFLOW.md`, and the portable `summary-first-approval` skill point here without restating it.
+Before writing agent-authored semantic content, present one concise summary and obtain explicit user validation. This section is the sole complete authority for the rule. `AGENTS.md` and the vault's `work/WORKFLOW.md` point here without restating it.
 
 ### Approval summary
 
@@ -361,4 +357,3 @@ Before claiming a task complete, verify directly from current files:
 - the active pipeline's stage statuses match the latest explicit user decisions and their evidence gates;
 - contradictions and open questions are visible;
 - every changed artifact has been read back.
-<!-- END HARNESS MANAGED: CORE_GOVERNANCE -->

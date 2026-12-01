@@ -64,6 +64,30 @@ class ResolverOrderingTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaisesRegex(resolver.ResolutionError, "invalid date or time"):
                 resolver.suffix_stamp(bad)
 
+    def test_priority_breaks_same_day_untimed_tie_via_resolve(self) -> None:
+        goal = (
+            "## Goal\n\n"
+            "- **Session Goal:** Ship Mandate 4.\n"
+            "- **Ultimate Goal:** Reliable continuity.\n"
+            "- **Linkage:** Eliminates same-day ties.\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hdir = root / "handoff"
+            hdir.mkdir()
+            for suffix, prio in (("2026-12-02--a", "normal"), ("2026-12-02--b", "high")):
+                (hdir / f"INITIAL-PROMPT-{suffix}.txt").write_text(
+                    f"Paired handoff: handoff/HANDOFF-{suffix}.md\n\n{goal}", encoding="utf-8"
+                )
+                (hdir / f"HANDOFF-{suffix}.md").write_text(
+                    f"---\ntitle: {suffix}\ndate: 2026-12-02\nupdated: 2026-12-02\ntype: handoff\nstatus: active\npriority: {prio}\ntags:\n  - handoff\n---\n\n{goal}",
+                    encoding="utf-8",
+                )
+            resolved = resolver.resolve(root)
+            self.assertEqual(resolved["timestamp_suffix"], "2026-12-02--b")
+            self.assertEqual(resolved["priority"], "high")
+            self.assertEqual([item["suffix"] for item in resolved["queue"]], ["2026-12-02--a"])
+
 
 class ArchiveOrderingTest(unittest.TestCase):
     def setUp(self) -> None:

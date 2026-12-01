@@ -8,16 +8,16 @@ description: >-
 
 ## Purpose
 
-Mengubah catatan, notulen, laporan, atau hasil kerja di dalam Carik Vault menjadi satu berkas PDF ukuran A4 yang rapi untuk dibagikan atau dicetak. Jalur utamanya bebas Python dan bebas terminal: agen menyiapkan halaman HTML siap cetak melalui `show-visual`, meminta persetujuan pemilik, lalu memandu penyimpanan ke PDF lewat browser (atau mengekspornya otomatis bila lingkungan mendukung browser *headless*).
+Turn a note, meeting minutes, report, or deliverable in Carik Vault into one clean A4 PDF ready to share or print. The primary path is terminal-free and Python-free: build a print-ready HTML page via `show-visual`, get owner approval, and guide browser Save as PDF (or export automatically when a headless browser is available).
 
 ## Procedure
 
-1. **Tetapkan sumber isi.** Pilih berkas di vault atau bagian percakapan yang akan dijadikan PDF. Jika pemilik belum menyebut berkas tertentu, gunakan dokumen terakhir yang sedang dikerjakan dan nyatakan pilihan itu secara jelas. Seluruh isi wajib berasal dari berkas vault atau percakapan tanpa tambahan fakta karangan.
-2. **Susun halaman HTML siap cetak lewat `show-visual`.** Ikuti `.agents/skills/show-visual/SKILL.md` untuk menghasilkan satu berkas `.html` mandiri tanpa internet dengan aturan `@page { size: A4; margin: 15mm; }`. Simpan di lokasi yang diminta pemilik (di `work/drafts/`, `work/canon/`, atau `notes/`); bila tidak ditentukan, tulis draf halaman di `work/drafts/YYYY-MM-DD--<slug-topik>.html`.
-3. **Tahan ekspor PDF sampai pemilik menyetujui tampilan HTML.** Beri tahu lokasi berkas `.html` agar pemilik dapat membukanya lewat klik dua kali, dan nyatakan secara deklaratif bahwa pembuatan PDF menunggu persetujuan isi dari pemilik.
-4. **Ekspor menjadi PDF di folder kerja vault** (misalnya `work/canon/YYYY-MM-DD--<slug-topik>.pdf` untuk versi final, atau berdampingan di `work/drafts/` / `notes/` sesuai permintaan pemilik):
-   - **Jalur Utama (Bebas Terminal, untuk Semua Pengguna):** pandu pemilik dalam tiga langkah singkat: (1) klik dua kali berkas `.html` hingga terbuka di browser; (2) tekan `Cmd+P` di Mac atau `Ctrl+P` di Windows; (3) ubah tujuan cetak menjadi **Save as PDF** / **Simpan sebagai PDF** dengan ukuran kertas **A4**, lalu simpan ke `work/canon/` (atau folder yang sama dengan berkas HTML).
-   - **Jalur Opsional Otomatis (CLI bila browser *headless* tersedia, *fail-open*):** cari aplikasi Chrome atau Edge lokal tanpa menginstal apa pun:
+1. **Select the source content.** Choose the vault file or conversation section to convert. If the owner did not specify a file, use the most recent active document and state that choice explicitly. Every fact must come directly from vault files or the active conversation.
+2. **Build a print-ready HTML page via `show-visual`.** Follow `.agents/skills/show-visual/SKILL.md` to produce one offline `.html` file with `@page { size: A4; margin: 15mm; }`. Save it where the owner requests (`work/drafts/`, `work/canon/`, or `notes/`); otherwise save the draft at `work/drafts/YYYY-MM-DD--<topic-slug>.html`.
+3. **Hold PDF export until the owner approves the HTML layout.** Share the `.html` path so the owner can preview it via double-click, and state declaratively that PDF generation is held pending owner approval.
+4. **Export to PDF inside the vault workspace** (e.g., `work/canon/YYYY-MM-DD--<topic-slug>.pdf` for final output, or alongside the HTML in `work/drafts/` or `notes/`):
+   - **Primary Path (Terminal-Free, for All Users):** guide the owner in three short steps: (1) double-click the `.html` file to open it in a browser; (2) press `Cmd+P` on Mac or `Ctrl+P` on Windows; (3) choose **Save as PDF** with paper size **A4** and save into `work/canon/` (or the same folder as the HTML).
+   - **Optional Automated Path (CLI when a headless browser is available, fail-open):** detect local Chrome or Edge without installing anything:
      ```bash
      for b in google-chrome chromium chromium-browser microsoft-edge \
        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
@@ -25,23 +25,23 @@ Mengubah catatan, notulen, laporan, atau hasil kerja di dalam Carik Vault menjad
        command -v "$b" >/dev/null 2>&1 && { echo "$b"; break; }
      done
      ```
-     Bila ditemukan, cetak langsung ke jalur sasaran di dalam vault:
+     If found, print directly to the target path inside the vault:
      ```bash
      "<browser>" --headless --disable-gpu --no-pdf-header-footer \
-       --print-to-pdf="<jalur-keluaran>.pdf" "file://$PWD/<berkas>.html"
+       --print-to-pdf="<output-path>.pdf" "file://$PWD/<file>.html"
      ```
-     Jika browser tidak ditemukan atau perintah gagal, beralih bersih ke panduan Jalur Utama tanpa gagal keras.
-5. **Verifikasi keberadaan berkas PDF** sebelum menyatakan PDF selesai dibuat.
+     If no browser is found or the command fails, fall back cleanly to the Primary Path without hard failure.
+5. **Verify the PDF file exists** before declaring completion.
 
 ## Rules & Boundaries
 
-- Dilarang mengklaim berkas PDF sudah jadi tanpa bukti nyata keberadaan berkas. Pada Jalur Utama manual, sampaikan bahwa panduan cetak siap dijalankan dan berkas PDF baru berstatus tersimpan setelah pemilik menyimpannya.
-- Seluruh berkas `.html` dan `.pdf` disimpan di dalam laci kerja publik vault (`work/drafts/`, `work/canon/`, atau `notes/`). Jangan memakai folder di luar tata ruang Carik Vault, dan patuhi izin eksplisit pada `AGENTS.md` bila pemilik meminta menyalin hasil akhirnya ke luar vault.
-- Dilarang memasang perangkat lunak atau pustaka PDF tambahan tanpa izin eksplisit pemilik.
-- Dilarang mengekspor isi yang belum disetujui pemilik, dan gabungkan beberapa catatan sumber menjadi satu halaman HTML lebih dulu bila pemilik meminta satu dokumen PDF gabungan.
+- Never claim a PDF exists without direct file verification. On the manual Primary Path, state that the print guide is ready and the PDF is saved only after the owner saves it.
+- Keep all `.html` and `.pdf` files inside the vault's public workspace folders (`work/drafts/`, `work/canon/`, or `notes/`), and follow the explicit chat permission rule in `AGENTS.md` if the owner asks to copy the output outside the vault.
+- Never install additional software or PDF libraries without explicit owner authorization.
+- Never export unapproved content; merge multiple source notes into one HTML page first when a single combined PDF is requested.
 
 ## Output & Verification
 
-1. Berkas `.html` telah memenuhi syarat *offline* dan tata cetak A4 dari `show-visual`.
-2. Pada jalur otomatis CLI, pastikan berkas `<jalur-keluaran>.pdf` berukuran lebih dari 0 byte dan diawali tanda `%PDF-` (`ls -l "<jalur-keluaran>.pdf" && head -c 5 "<jalur-keluaran>.pdf"`). Pada jalur manual GUI, periksa keberadaan berkas `.pdf` di folder sasaran setelah pemilik menyimpannya.
-3. Laporkan secara deklaratif lokasi berkas `.html` dan `.pdf` serta cara yang digunakan; bila berkas `.pdf` belum disimpan pada jalur manual, sebutkan langkah simpan yang tinggal dilakukan pemilik.
+1. The `.html` file meets all offline and A4 print requirements from `show-visual`.
+2. On the automated CLI path, verify `<output-path>.pdf` is non-empty and begins with `%PDF-` (`ls -l "<output-path>.pdf" && head -c 5 "<output-path>.pdf"`). On the manual GUI path, confirm the `.pdf` exists once the owner saves it.
+3. Report declaratively the `.html` and `.pdf` paths and method used; if the PDF is awaiting manual save, state the remaining save step clearly.

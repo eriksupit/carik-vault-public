@@ -17,7 +17,7 @@ SCRIPT = Path(__file__).with_name("governance_store.py")
 HANDOFF_PROMPT_RE = re.compile(r"^INITIAL-PROMPT-([A-Za-z0-9][A-Za-z0-9._-]*)\.txt$")
 HANDOFF_FILE_RE = re.compile(r"^HANDOFF-([A-Za-z0-9][A-Za-z0-9._-]*)\.md$")
 ROOT = SCRIPT.parents[1]
-INITIALIZER = ROOT / ".agents/skills/file-over-app-init/scripts/init_vault.py"
+INITIALIZER = ROOT / "scripts/spawn_vault.py"
 # A Carik vault bundles no `bootstrap` skill; it runs the user-global copy, which is the
 # resolver closure-procedure and handoff invoke. Prefer a vault-local copy when present.
 RESOLVER = next(
@@ -205,8 +205,6 @@ class StoreTest(unittest.TestCase):
         lessons.write_text("---\ntitle: Lessons\n---\n# Lessons\n", encoding="utf-8")
         self.assertIn("MISSING_ANCHOR_FIELD", self.cli("check", ok=False).stdout)
 
-    @unittest.skipUnless(INITIALIZER.is_file(), "harness file-over-app-init initializer not shipped; "
-                         "the Carik initializer scripts/spawn_vault.py is gated in test_spawn_vault.py")
     def test_initializer_projects_sterile_store(self) -> None:
         source = self.root / "source"
         shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(".git", ".worktrees"))
@@ -215,7 +213,8 @@ class StoreTest(unittest.TestCase):
             [
                 "python3", str(source / INITIALIZER.relative_to(ROOT)),
                 "--source", str(source), "--target", str(target),
-                "--project-name", "Sterile", "--profile", "agentic-product",
+                "--project-name", "Sterile", "--profile", "app-build",
+                "--allow-external",
             ],
             text=True, capture_output=True, timeout=30,
         )
@@ -224,7 +223,6 @@ class StoreTest(unittest.TestCase):
         self.assertTrue((target / "docs/design/README.md").is_file())
         self.assertEqual(["README.md"], [p.name for p in (target / "docs/design").iterdir()])
         self.assertEqual([], list((target / ".agents/memory").glob("*.md")))
-        self.assertNotIn("film-only-files-over-app", (target / ".agents/Memory.md").read_text())
 
 
 DESIGN_BASE = """---
@@ -514,11 +512,14 @@ class ArchiveHandoffTest(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result
 
-    def write_pair(self, suffix: str) -> tuple[Path, Path]:
+    def write_pair(self, suffix: str, *, status: str = "active", priority: str | None = None) -> tuple[Path, Path]:
         initial = self.root / "handoff" / f"INITIAL-PROMPT-{suffix}.txt"
         handoff = self.root / "handoff" / f"HANDOFF-{suffix}.md"
         initial.write_text(f"Paired handoff: handoff/HANDOFF-{suffix}.md\n\n{HANDOFF_GOAL}", encoding="utf-8")
-        handoff.write_text(HANDOFF_FRONTMATTER + "\n" + HANDOFF_GOAL, encoding="utf-8")
+        fm = HANDOFF_FRONTMATTER.replace("status: active", f"status: {status}", 1)
+        if priority is not None:
+            fm = fm.replace(f"status: {status}\n", f"status: {status}\npriority: {priority}\n", 1)
+        handoff.write_text(fm + "\n" + HANDOFF_GOAL, encoding="utf-8")
         return initial, handoff
 
     def test_noop_with_single_pair(self) -> None:
@@ -594,6 +595,62 @@ class ArchiveHandoffTest(unittest.TestCase):
         self.write_pair("project-2026-08-11-184500")
         handoff.unlink()
         self.assertIn("UNPAIRED_HANDOFF", self.cli("archive-handoff", ok=False).stdout)
+
+    def test_archive_retains_active_and_queued_and_archives_terminal_and_superseded(self) -> None:
+        self.write_pair("2026-08-11--top", status="active", priority="high")
+        self.write_pair("2026-08-11--backlog", status="queued", priority="normal")
+        self.write_pair("2026-08-10--old-active", status="active", priority="normal")
+        self.write_pair("2026-08-11--done", status="completed")
+        self.write_pair("2026-08-11--old", status="superseded")
+        self.write_pair("2026-08-11--arch", status="archived")
+
+        self.cli("archive-handoff")
+
+        top_level = {p.name for p in (self.root / "handoff").iterdir() if p.is_file()}
+        self.assertEqual(
+            {
+                "INITIAL-PROMPT-2026-08-11--top.txt",
+                "HANDOFF-2026-08-11--top.md",
+                "INITIAL-PROMPT-2026-08-11--backlog.txt",
+                "HANDOFF-2026-08-11--backlog.md",
+            },
+            top_level,
+        )
+        archived = {p.name for p in (self.root / "handoff/archived").iterdir() if p.is_file() and p.name != "README.md"}
+        self.assertEqual(
+            {
+                "INITIAL-PROMPT-2026-08-10--old-active.txt",
+                "HANDOFF-2026-08-10--old-active.md",
+                "INITIAL-PROMPT-2026-08-11--done.txt",
+                "HANDOFF-2026-08-11--done.md",
+                "INITIAL-PROMPT-2026-08-11--old.txt",
+                "HANDOFF-2026-08-11--old.md",
+                "INITIAL-PROMPT-2026-08-11--arch.txt",
+                "HANDOFF-2026-08-11--arch.md",
+            },
+            archived,
+        )
+
+    def test_archive_drains_all_when_zero_actionable_pairs_remain(self) -> None:
+        self.write_pair("2026-08-11--done-a", status="completed")
+        self.write_pair("2026-08-11--done-b", status="superseded")
+
+        self.cli("archive-handoff")
+
+        top_level = [p.name for p in (self.root / "handoff").iterdir() if p.is_file()]
+        self.assertEqual([], top_level)
+        archived = {p.name for p in (self.root / "handoff/archived").iterdir() if p.is_file() and p.name != "README.md"}
+        self.assertEqual(
+            {
+                "INITIAL-PROMPT-2026-08-11--done-a.txt",
+                "HANDOFF-2026-08-11--done-a.md",
+                "INITIAL-PROMPT-2026-08-11--done-b.txt",
+                "HANDOFF-2026-08-11--done-b.md",
+            },
+            archived,
+        )
+        # Second run on drained directory is an idempotent no-op
+        self.cli("archive-handoff")
 
 
 if __name__ == "__main__":

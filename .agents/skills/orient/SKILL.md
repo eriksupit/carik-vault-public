@@ -8,44 +8,44 @@ description: >-
 
 ## Purpose
 
-Membangun pemahaman utuh atas struktur dan tata kelola vault pada **kontak pertama** (ketika belum ada penanda `Orientation completed` di `.agents/Context.md`) atau saat dipanggil lewat `/orient` setelah perubahan tata kelola besar. Skill ini bersifat **router 100% bebas-Python**: ia menunjuk berkas kanonis yang harus dibaca dan menguji pemahaman lewat sitasi `file:line`, tanpa menyimpan salinan aturan agar tidak menciptakan sumber kebenaran kedua.
+Establish complete comprehension of the vault's structure and governance on **first contact** (when no `Orientation completed` marker exists in `.agents/Context.md`) or when invoked via `/orient` after major governance changes. Operates as a **100% Python-free router**: points to canonical files and verifies comprehension via `file:line` citations without duplicating rules into a competing source of truth.
 
 ## Procedure
 
-1. **Deteksi lingkungan vault.** Periksa apakah `work/WORKFLOW.md` ada di akar vault (`generated` jika ada, `harness` jika tidak) dan catat hash pendek Git (`git rev-parse --short HEAD`) bila repositori Git tersedia (isi `no-git` jika tidak).
-2. **Baca berkas kanonis secara berurutan.** Jangan melompati urutan dan jangan menebak dari ingatan:
-   - Inti tata kelola: `SCOPE.md` → `README.md` → `WORKFLOW.md` → `AGENTS.md`.
-   - Kontinuitas sesi: `.agents/Memory.md`, serta indeks heading (`## `) dan entri terbaru `.agents/Context.md` dan `.agents/Lessons.md` (buka berkas fakta di `.agents/memory/` hanya bila relevan).
-   - Lapisan domain: `work/WORKFLOW.md` dan `docs/design/README.md` (untuk `generated`) atau berkas `profiles/*/profile.json` (untuk `harness`).
-   - Jika melanjutkan sesi sebelumnya, baca juga pasangan terbaru di `handoff/`.
-3. **Jawab cek pemahaman bersitasi `file:line` (gerbang wajib).** Buktikan hasil bacaan langsung dari berkas hidup untuk seluruh butir berikut — bila ada satu butir tanpa sitasi `file:line` yang valid, kembali baca berkasnya sebelum lanjut:
-   1. Sumber instruksi kanonis lintas-agen dan larangan sumber kebenaran kedua.
-   2. Urutan pembacaan bootstrap sebelum kerja substantif.
-   3. Berkas identitas `.obsidian` wajib yang harus sah sebagai JSON.
-   4. Aturan isolasi Git, aturan staging yang dilarang, dan hook penjaganya.
-   5. Properti frontmatter wajib untuk catatan buatan agen.
-   6. Gerbang wajib berpersetujuan pemilik antara riset dan rencana implementasi.
-   7. Tempat pendaftaran sumber mentah (`raw-kb/SOURCES.md`) dan pemisahan bukti mentah dari sintesis.
-   8. Peran masing-masing `.agents/Context.md`, `.agents/Lessons.md`, dan `.agents/Memory.md`.
-   9. Jenis lingkungan aktif (`generated` vs `harness`) beserta tahap pipeline atau profilnya.
-   10. Kebijakan bahasa percakapan dan lokasi pedoman gaya prosa.
-   11. Tujuan toko skill portabel `.agents/skills/` dan urutan hierarki otoritas antarberkas tata kelola.
-4. **Catat penanda selesai di `.agents/Context.md`.** Setelah seluruh butir terjawab dengan sitasi sah, tambahkan satu entri ringkas di bagian paling bawah `.agents/Context.md`:
+1. **Detect vault environment.** Check whether `work/WORKFLOW.md` exists at the vault root (`generated` if present, `harness` if absent) and capture short Git HEAD (`git rev-parse --short HEAD`) when Git is available (or `no-git` otherwise).
+2. **Read canonical files in order.** Never skip files or guess from model recall:
+   - Core governance: `SCOPE.md` → `README.md` → `WORKFLOW.md` → `AGENTS.md`.
+   - Session continuity: `.agents/Memory.md`, plus heading index (`## `) and newest entries of `.agents/Context.md` and `.agents/Lessons.md` (open `.agents/memory/*.md` fact files only when relevant).
+   - Domain layer: `work/WORKFLOW.md` and `docs/design/README.md` (for `generated`) or `profiles/*/profile.json` (for `harness`).
+   - If resuming a prior session, also read the highest-priority active pair in `handoff/`.
+3. **Pass the `file:line`-cited comprehension check (mandatory gate).** Prove direct reading of live files for all 11 items — if any item lacks a valid `file:line` citation, re-read the source file before continuing:
+   1. Canonical cross-agent instruction source and ban on competing sources of truth.
+   2. Bootstrap reading order before substantive work.
+   3. Required `.obsidian` identity files that must remain valid JSON.
+   4. Isolated Git rules, banned staging forms, and their enforcing hook.
+   5. Required YAML frontmatter properties for agent-created Markdown notes.
+   6. Mandatory owner-approved gate between research and implementation planning.
+   7. Raw source registry location (`raw-kb/SOURCES.md`) and separation of raw evidence from synthesis.
+   8. Distinct roles of `.agents/Context.md`, `.agents/Lessons.md`, and `.agents/Memory.md`.
+   9. Active environment type (`generated` vs `harness`) plus its pipeline stages or profiles.
+   10. Three-tier language policy and prose style guide location.
+   11. Purpose of the portable `.agents/skills/` store and authority hierarchy across governance files.
+4. **Log the completion marker in `.agents/Context.md`.** Once all 11 items pass with valid citations, append one concise entry at the bottom of `.agents/Context.md`:
    ```markdown
    ## [YYYY-MM-DD] Orientation completed
    - orient passed for env=<harness|generated>, HEAD <sha>.
    ```
-   Jika `.agents/Context.md` tidak ada di vault non-standar, laporkan hal itu daripada membuat berkas liar.
+   If `.agents/Context.md` is absent in a non-standard vault, report it rather than creating an unmanaged file.
 
 ## Rules & Boundaries
 
-- Dilarang menjawab cek pemahaman dari ingatan model atau dari isi skill ini; setiap jawaban wajib merujuk `file:line` berkas aktual di vault.
-- Dilarang menyalin ulang aturan tata kelola ke catatan terpisah seolah-olah menjadi kebenaran baru.
-- Lewati orientasi penuh untuk re-grounding rutin di tengah sesi bila penanda `Orientation completed` sudah ada; gunakan pembacaan ringan `bootstrap` atau `session-log`.
-- Seluruh prosedur 100% bebas-Python dan dapat dijalankan di semua harness maupun editor teks.
+- Never answer the comprehension check from model memory or from this skill's own prose; every answer must cite live `file:line` locations.
+- Never duplicate governance rules into a separate note as a competing authority.
+- Skip full orientation for routine mid-session re-grounding when `Orientation completed` already exists; use `bootstrap` or `session-log` instead.
+- Entire procedure is 100% Python-free and works across all harnesses and plain-text editors.
 
 ## Output & Verification
 
-1. Seluruh 11 butir cek pemahaman terjawab dengan sitasi `file:line` yang sesuai isi berkas terkini.
-2. Baris `## [YYYY-MM-DD] Orientation completed` tercatat di bagian bawah `.agents/Context.md` (terverifikasi dengan membaca ekor berkas).
-3. Laporkan kepada pemilik bahwa orientasi selesai, sebutkan jenis lingkungan aktif, dan nyatakan kesiapan memulai tugas sesuai `SCOPE.md`.
+1. All 11 comprehension items are answered with verified `file:line` citations matching current disk files.
+2. `## [YYYY-MM-DD] Orientation completed` is recorded at the bottom of `.agents/Context.md` (verified by reading back the tail of the file).
+3. Report orientation completion, active environment type, and readiness to proceed per `SCOPE.md` declaratively in the owner's active language.

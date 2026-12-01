@@ -31,7 +31,7 @@ Paired handoff: handoff/HANDOFF-<same-suffix>.md
 
 ## Bootstrap Reading (mandatory order)
 
-<Numbered list. Item 0 is always "Read this prompt in full (anticipate truncation)". Bold the critical docs. Include `.agents/Context.md` and `.agents/Lessons.md` directly after item 0, plus `SCOPE.md` (repo root or `docs/<branch-name>/`) when it exists. End with an optional "Lazy-on-demand:" tail listing docs to read only when needed.>
+<Numbered list. Item 0 is always "Read this prompt in full (anticipate truncation)". Bold the critical docs. Include `.agents/Context.md` and `.agents/Lessons.md` directly after item 0, plus `SCOPE.md` (repo root or `docs/<branch-name>/`) when it exists. Note that bootstrap must also inspect any remaining `queue` and `completed_pending_archive` handoffs returned by `resolve_handoff.py` (or manual frontmatter scan without Python) and reconcile them against `.agents/Context.md`, `git log`, and live disk files. End with an optional "Lazy-on-demand:" tail listing docs to read only when needed.>
 
 ## Verify State via Grep
 

@@ -1,5 +1,5 @@
 ---
-title: {{PROJECT_NAME}} — Ruang Kerja Rekayasa Perangkat Lunak
+title: "{{PROJECT_NAME}} — Software Engineering Workspace"
 date: {{DATE}}
 updated: {{DATE}}
 type: documentation
@@ -8,36 +8,36 @@ tags:
   - carik-vault
   - app-build
   - software-engineering
-  - dokumentasi
+  - documentation
 ---
 
-# {{PROJECT_NAME}} — Ruang Kerja Rekayasa Perangkat Lunak
+# {{PROJECT_NAME}} — Software Engineering Workspace
 
-Selamat datang di **{{PROJECT_NAME}}**, proyek rekayasa perangkat lunak berbasis tata kelola terbuka (*File-Over-App*) dengan alur kerja deterministik (`app-build`).
+Welcome to **{{PROJECT_NAME}}**, a software engineering workspace built on open plain-text governance (*File-Over-App*) and the deterministic `app-build` workflow.
 
-## Struktur Direktori
+## Directory Structure
 
 ```text
 .
-├── CARIK-CHARTER.md     ── Konstitusi tertinggi kedaulatan berpikir manusia
-├── AGENTS.md            ── Instruksi kerja agen rekayasa perangkat lunak
-├── WORKFLOW.md          ── Prosedur 8 tahap pengembangan perangkat lunak
-├── MULAI-DARI-SINI.md   ── Panduan cepat memulai proyek coding
-├── SCOPE.md             ── Batasan ruang lingkup teknis proyek aktif
+├── CARIK-CHARTER.md         ── Supreme constitution of human thinking sovereignty
+├── AGENTS.md                ── Software engineering agent instructions
+├── WORKFLOW.md              ── Mandatory 8-stage software engineering pipeline
+├── MULAI-DARI-SINI.md       ── Quick-start project guide
+├── SCOPE.md                 ── Active technical project boundaries
 ├── docs/
-│   ├── design/          ── Dokumen desain (gerbang persetujuan sebelum coding)
-│   └── plans/           ── Rencana implementasi terotorisasi (lean-plan)
-├── work/                ── Pipeline rekayasa perangkat lunak
-│   ├── research/        ── Masalah, batasan, dan intake.md
-│   ├── implementation-plan/ ── Pemecahan tugas & kriteria verifikasi
-│   ├── build/           ── Kode sumber aplikasi & test suite
-│   ├── verification/    ── Bukti tes, audit, dan investigasi bug
-│   ├── review/          ── Ulasan agen, laporan pemilik, dan review independen
-│   └── TODO.txt         ── Pelacak progres langkah kerja
-├── raw-kb/              ── Sumber acuan mentah & registri SOURCES.md
-└── .agents/             ── Keahlian agen, hook keselamatan, dan kontinuitas sesi
+│   ├── design/              ── Design documents (mandatory approval gate before coding)
+│   └── plans/               ── Authorized implementation plans (lean-plan)
+├── work/                    ── Software engineering pipeline
+│   ├── research/            ── Problem framing, constraints, and intake.md
+│   ├── implementation-plan/ ── Task breakdown & verification criteria
+│   ├── build/               ── Application source code & automated test suites
+│   ├── verification/        ── Test evidence, audits, and root-cause reports
+│   ├── review/              ── Agent self-review, owner reports, and independent reviews
+│   └── TODO.txt             ── Active task progress tracker
+├── raw-kb/                  ── Raw reference sources & SOURCES.md registry
+└── .agents/                 ── Agent skills, safety hooks, and session continuity
 ```
 
-## Cara Memulai
+## Getting Started
 
-Buka [MULAI-DARI-SINI.md](MULAI-DARI-SINI.md) atau mulai dengan mengisi masalah proyek di `work/research/intake.md`.
+Open [MULAI-DARI-SINI.md](MULAI-DARI-SINI.md) or begin by documenting the project problem in `work/research/intake.md`.

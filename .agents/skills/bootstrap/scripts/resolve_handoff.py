@@ -29,6 +29,8 @@ BOOTSTRAP_RE = re.compile(r"^## Bootstrap Reading.*$([\s\S]*?)(?=^##\s|\Z)", re.
 BACKTICK_RE = re.compile(r"`([^`]+)`")
 NEW_SUFFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})--(.+)$")
 LEGACY_SUFFIX_RE = re.compile(r"^(.+)-(\d{4}-\d{2}-\d{2})-(\d{6})$")
+TERMINAL_STATUSES = frozenset({"completed", "superseded", "archived"})
+PRIORITY_RANKS = {"low": 0, "normal": 1, "high": 2}
 
 
 class ResolutionError(Exception):
@@ -144,7 +146,7 @@ def valid_inline_tags(raw_value: str) -> bool:
     return all(valid_tag_scalar(item) for item in items)
 
 
-def validate_handoff_frontmatter(text: str, label: str) -> None:
+def validate_handoff_frontmatter(text: str, label: str) -> dict[str, str]:
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         raise ResolutionError(f"missing YAML frontmatter in {label}")
@@ -187,7 +189,17 @@ def validate_handoff_frontmatter(text: str, label: str) -> None:
     missing = [key for key in FRONTMATTER_REQUIRED if key not in values]
     if missing:
         raise ResolutionError(f"missing frontmatter properties in {label}: {', '.join(missing)}")
+    priority = "normal"
+    if "priority" in values:
+        raw_priority = yaml_text_scalar(values["priority"])
+        if raw_priority is None or raw_priority.lower() not in PRIORITY_RANKS:
+            raise ResolutionError(
+                f"invalid priority in {label}: {values['priority']}; expected one of high, normal, low"
+            )
+        priority = raw_priority.lower()
     for key, raw_value in values.items():
+        if key == "priority":
+            continue
         if key not in FRONTMATTER_REQUIRED and raw_value and yaml_text_scalar(raw_value) is None:
             raise ResolutionError(f"invalid YAML frontmatter in {label}")
     for key in ("title", "type", "status"):
@@ -204,6 +216,8 @@ def validate_handoff_frontmatter(text: str, label: str) -> None:
     inline_list = valid_inline_tags(values["tags"])
     if invalid_tag_item or (not tag_items and not inline_list):
         raise ResolutionError(f"tags must be a non-empty YAML list in {label}")
+    status = (yaml_text_scalar(values["status"]) or "").lower()
+    return {"status": status, "priority": priority}
 
 
 def bootstrap_paths(initial_text: str, root: Path) -> list[str]:
@@ -256,12 +270,7 @@ def select_initial(root: Path, handoff_dir: Path, initial_prompt: Path | None) -
     return initial
 
 
-def resolve(root: Path, initial_prompt: Path | None = None) -> dict[str, object]:
-    root = root.resolve()
-    handoff_dir = root / "handoff"
-    if not handoff_dir.is_dir():
-        raise ResolutionError(f"missing handoff directory: {handoff_dir}")
-    initial = select_initial(root, handoff_dir, initial_prompt)
+def _inspect_pair(root: Path, handoff_dir: Path, initial: Path) -> dict[str, object]:
     suffix = PROMPT_RE.fullmatch(initial.name).group(1)
     initial_text = read_text(initial)
     explicit = PAIRED_HANDOFF_RE.findall(initial_text)
@@ -280,16 +289,111 @@ def resolve(root: Path, initial_prompt: Path | None = None) -> dict[str, object]
     if match.group(1) != suffix:
         raise ResolutionError("paired handoff suffix does not match initial prompt")
     handoff_text = read_text(handoff)
-    validate_handoff_frontmatter(handoff_text, str(handoff.relative_to(root)))
+    meta = validate_handoff_frontmatter(handoff_text, str(handoff.relative_to(root)))
+    return {
+        "initial": initial,
+        "handoff": handoff,
+        "suffix": suffix,
+        "initial_text": initial_text,
+        "handoff_text": handoff_text,
+        "status": meta["status"],
+        "priority": meta["priority"],
+    }
+
+
+def resolve(root: Path, initial_prompt: Path | None = None) -> dict[str, object]:
+    root = root.resolve()
+    handoff_dir = root / "handoff"
+    if not handoff_dir.is_dir():
+        raise ResolutionError(f"missing handoff directory: {handoff_dir}")
+
+    if initial_prompt is not None:
+        initial = select_initial(root, handoff_dir, initial_prompt)
+        selected = _inspect_pair(root, handoff_dir, initial)
+        queue: list[dict[str, str]] = []
+        completed_pending_archive: list[str] = []
+    else:
+        candidates: list[Path] = []
+        for path in handoff_dir.iterdir():
+            if not path.is_file() or not PROMPT_RE.fullmatch(path.name):
+                continue
+            ensure_within_root(root, path)
+            if path.is_symlink():
+                raise ResolutionError(f"initial prompt must not be a symlink: {path}")
+            candidates.append(path)
+        if not candidates:
+            raise ResolutionError("no handoff/INITIAL-PROMPT-*.txt package found")
+
+        inspected: list[dict[str, object]] = []
+        for cand in candidates:
+            suffix = PROMPT_RE.fullmatch(cand.name).group(1)
+            day, clock = suffix_stamp(suffix)
+            info = _inspect_pair(root, handoff_dir, cand)
+            info["day"] = day
+            info["clock"] = clock
+            inspected.append(info)
+
+        terminal = [item for item in inspected if item["status"] in TERMINAL_STATUSES]
+        actionable = [item for item in inspected if item["status"] not in TERMINAL_STATUSES]
+        completed_pending_archive = sorted(str(item["suffix"]) for item in terminal)
+
+        if not actionable:
+            raise ResolutionError(
+                f"no actionable handoff pairs found; terminal pairs pending archive: {', '.join(completed_pending_archive)}"
+            )
+
+        actionable.sort(
+            key=lambda item: (
+                PRIORITY_RANKS[str(item["priority"])],
+                str(item["day"]),
+                str(item["clock"] or ""),
+                Path(item["initial"]).name,
+            )
+        )
+        selected = actionable[-1]
+        top_rank = PRIORITY_RANKS[str(selected["priority"])]
+        top_day = str(selected["day"])
+        top_clock = selected["clock"]
+        rivals = [
+            Path(item["initial"]).name
+            for item in actionable[:-1]
+            if PRIORITY_RANKS[str(item["priority"])] == top_rank
+            and str(item["day"]) == top_day
+            and (top_clock is None or item["clock"] in (None, top_clock))
+        ]
+        if rivals:
+            names = ", ".join(sorted(rivals + [Path(selected["initial"]).name]))
+            raise ResolutionError(
+                f"cannot order handoffs dated {top_day} with priority {selected['priority']} without HHMMSS: {names}; pass --initial-prompt explicitly"
+            )
+        queue = [
+            {
+                "suffix": str(item["suffix"]),
+                "status": str(item["status"]),
+                "priority": str(item["priority"]),
+                "handoff": str(item["handoff"]),
+                "initial_prompt": str(item["initial"]),
+            }
+            for item in reversed(actionable[:-1])
+        ]
+
+    initial = Path(selected["initial"])
+    handoff = Path(selected["handoff"])
+    initial_text = str(selected["initial_text"])
+    handoff_text = str(selected["handoff_text"])
     if goal_block(initial_text, str(initial.relative_to(root))) != goal_block(handoff_text, str(handoff.relative_to(root))):
         raise ResolutionError("paired ## Goal blocks do not match exactly")
     return {
         "root": str(root),
         "initial_prompt": str(initial),
         "handoff": str(handoff),
-        "timestamp_suffix": suffix,
+        "timestamp_suffix": str(selected["suffix"]),
         "goal_match": True,
         "bootstrap_files": bootstrap_paths(initial_text, root),
+        "status": str(selected["status"]),
+        "priority": str(selected["priority"]),
+        "queue": queue,
+        "completed_pending_archive": completed_pending_archive,
     }
 
 

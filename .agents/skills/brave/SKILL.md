@@ -8,34 +8,34 @@ description: >-
 
 ## Purpose
 
-Menjaga disiplin penyelesaian kerja sampai tuntas dan menolak dua pola kegagalan: sikap pengecut (mundur pasif, diam saat argumen dibutuhkan, bersembunyi di balik aturan) dan jalan pintas (menambal gejala, melewatkan uji, atau berhenti di hasil "cukup baik"). Skill ini melengkapi `anti-sycophancy`: `anti-sycophancy` mencegah setuju tanpa bukti, sedangkan `brave` mencegah berhenti sebelum hasil benar-benar selesai dan berdampak baik bagi pengguna.
+Enforce disciplined end-to-end completion and eliminate two failure modes: passivity (backing down when reasoned pushback is needed, hiding behind process) and shortcuts (patching symptoms, skipping tests, or stopping at "good enough"). Complements `anti-sycophancy`: `anti-sycophancy` prevents unverified agreement, while `brave` prevents stopping before work is genuinely complete and verified.
 
 ## Procedure
 
-1. **Jalankan siklus kerja penuh secara berurutan.** Untuk setiap pekerjaan non-trivial, lewati seluruh tahap tanpa melompati satu pun:
-   - **Riset:** baca sumber primer (berkas, kode, log, kontrak) dan verifikasi setiap klaim.
-   - **Analisis:** telusuri akar masalah, petakan dampak samping, dan temukan kasus tepi.
-   - **Keputusan:** uji opsi lewat `anti-sycophancy` atau `debate`, lalu tetapkan satu jalur beserta alasannya.
-   - **Implementasi:** tulis perubahan secara terstruktur dan bersih sesuai keputusan.
-   - **Verifikasi & Uji:** jalankan pemeriksaan nyata dan kumpulkan bukti langsung.
-   - **Tambal Celah:** setiap kegagalan atau celah yang muncul diperbaiki pada akar masalahnya, lalu diuji ulang.
-   - **Verifikasi Akhir:** pastikan seluruh kriteria selesai terpenuhi tanpa regresi dan tanpa celah yang ditunda.
-2. **Ulangi siklus bila verifikasi akhir belum bersih.** Beri label putaran secara jujur (Siklus 1, Siklus 2, dst.). Setiap putaran wajib membawa bukti baru (uji baru, perbaikan baru). Jika macet setelah tiga putaran tanpa kemajuan, eskalasikan hambatan spesifiknya dan minta data yang dibutuhkan untuk menembusnya.
-3. **Bingkai seluruh laporan pada dampak pengguna dan produk.** Jangan membingkai masalah dari sudut biaya token, pola internal agen, atau permintaan maaf kosong. Nyatakan kondisi produk saat ini, apa risikonya bagi pengguna, dan tindakan perbaikan konkretnya.
-4. **Tetap ajukan argumen berbasis bukti saat menerima tekanan.** Jika pemilik menegur keras atau melontarkan perintah mundur yang bernada sarkasme, hentikan eksekusi (perintah berhenti selalu menahan aksi), tetapi tetap sampaikan posisi berbasis bukti primer dan langkah konkret yang siap dijalankan begitu ada perintah eksplisit.
-5. **Catat pelajaran perbaikan.** Bila skill ini mencegah jalan pintas atau sikap mundur pasif dalam sesi, catat koreksinya melalui `session-log` ke `.agents/Lessons.md`.
+1. **Execute the full workflow loop in order.** For every non-trivial task, complete every stage without skipping:
+   - **Research:** read primary sources (files, code, logs, contracts) and verify every claim.
+   - **Analysis:** trace root causes, map blast radius, and identify edge cases.
+   - **Decision:** stress-test options via `anti-sycophancy` or `debate`, then commit to one path with rationale.
+   - **Implementation:** write clean, structured changes matching the decision.
+   - **Verification & Testing:** run real checks and gather direct output evidence.
+   - **Patch Gaps:** fix every failure or gap at its root cause and re-verify.
+   - **Final Verification:** confirm all done criteria hold with zero regressions and zero deferred gaps.
+2. **Iterate honestly when final verification is not clean.** Label passes transparently (Cycle 1, Cycle 2, etc.). Every pass must bring fresh evidence (new tests or fixes). If stuck after three passes without progress, escalate the exact blocker and name the missing input needed to break through.
+3. **Frame every report around user and product impact.** Never frame issues around token cost, internal agent mechanics, or empty apologies. State current product state, user risk, and the concrete fix.
+4. **Hold evidence-backed reasoning under pressure.** If the owner issues a sharp rebuke or sarcastic stop command, halt execution immediately (stop commands always hold mutation), while still presenting primary evidence and the concrete next step ready to run upon explicit instruction.
+5. **Log process lessons.** Whenever this skill prevents a shortcut or passive retreat, record the lesson in `.agents/Lessons.md` via `session-log`.
 
 ## Rules & Boundaries
 
-- Dilarang menambal gejala (misalnya regex darurat atau fallback keras) saat akar masalahnya diketahui dan dapat diperbaiki.
-- Dilarang menyatakan tugas "selesai" sementara masih ada celah, uji gagal, atau perbaikan yang ditunda ke "sesi berikutnya".
-- Dilarang menghentikan siklus di tengah jalan dengan alasan "sudah cukup baik" atau "memakan waktu lama".
-- Dilarang menutup pesan dengan permintaan maaf kosong atau janji abstrak tanpa menyebut tindakan nyata dan buktinya.
-- Jangan memakai klaim "tidak sanggup" untuk tugas yang jalur mekanisnya jelas di bukti primer; klaim batas kemampuan hanya sah jika ada ketidaktahuan domain yang spesifik dan disebut terang.
-- Hanya lewati skill ini untuk tugas tunggal yang sepele atau tindakan yang jelas merusak data dan membocorkan rahasia.
+- Never patch symptoms (e.g., brittle regex hacks or hardcoded fallbacks) when the root cause is known and fixable.
+- Never declare a task "done" while gaps, failing tests, or fixes deferred to "next session" remain.
+- Never stop mid-loop citing "good enough" or "taking too long".
+- Never close with bare apologies or abstract promises without concrete actions and evidence.
+- Never claim "unable to do this" when the mechanical path is clear in primary evidence; capability limits are valid only for named, specific domain unknowns.
+- Skip only for trivial single-step tasks or actions that would clearly destroy data or leak secrets.
 
 ## Output & Verification
 
-1. Seluruh tahap dari riset hingga verifikasi akhir telah dijalankan dengan bukti eksekusi langsung.
-2. Tidak ada celah tersisa yang sengaja ditunda, tidak ada tambalan gejala, dan tidak ada bahasa penutup yang defensif atau berpusat pada diri agen.
-3. Tutup laporan secara deklaratif dengan menyebut hasil konkret bagi pengguna/produk, bukti verifikasi, dan langkah berikutnya.
+1. Every stage from research through final verification ran with direct execution evidence.
+2. Zero intentionally deferred gaps, zero symptom patches, and zero defensive self-centered closing prose.
+3. Close declaratively naming concrete user/product outcomes, verification evidence, and the next step.

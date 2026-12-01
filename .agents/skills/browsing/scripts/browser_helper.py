@@ -23,7 +23,7 @@ import urllib.request
 def _validate_http_url(url: str) -> str:
     parsed = urllib.parse.urlparse(url.strip())
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise ValueError(f"Hanya URL http:// atau https:// yang diizinkan: {url!r}")
+        raise ValueError(f"Only http:// or https:// URLs are allowed: {url!r}")
     return url.strip()
 
 
@@ -82,7 +82,7 @@ def cmd_open(url: str) -> int:
                     "action": "open",
                     "url": safe_url,
                     "reason": str(exc),
-                    "fallback": "Gunakan jalur kolaboratif manual: minta pemilik membuka URL di browser komputernya.",
+                    "fallback": "Use the manual collaborative path: ask the owner to open the URL in their desktop browser.",
                 },
                 ensure_ascii=False,
             )
@@ -92,7 +92,7 @@ def cmd_open(url: str) -> int:
 
 def cmd_cdp_tabs(port: int) -> int:
     if not (1024 <= port <= 65535):
-        raise ValueError(f"Port tidak valid: {port}")
+        raise ValueError(f"Invalid port: {port}")
     endpoint = f"http://127.0.0.1:{port}/json/list"
     req = urllib.request.Request(endpoint, headers={"Accept": "application/json"})
     try:
@@ -116,7 +116,7 @@ def cmd_cdp_tabs(port: int) -> int:
                     "status": "unavailable",
                     "port": port,
                     "reason": str(exc),
-                    "fallback": "Port CDP lokal tidak aktif. Lanjutkan dengan jalur kolaboratif manual tanpa mengubah pengaturan browser secara paksa.",
+                    "fallback": "Local CDP port is inactive. Continue via the manual collaborative path without altering browser settings.",
                 },
                 ensure_ascii=False,
             )
@@ -162,7 +162,7 @@ def cmd_fetch_text(url: str, max_chars: int) -> int:
                     "status": "unavailable",
                     "url": safe_url,
                     "reason": str(exc),
-                    "fallback": "Halaman tidak dapat diambil langsung. Gunakan browser bawaan harness atau jalur kolaboratif manual.",
+                    "fallback": "Page could not be fetched directly. Use the harness built-in browser or the manual collaborative path.",
                 },
                 ensure_ascii=False,
             )

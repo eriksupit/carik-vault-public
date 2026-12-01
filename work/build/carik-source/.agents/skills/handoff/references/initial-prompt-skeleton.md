@@ -1,57 +1,61 @@
-# Initial-Prompt Skeleton (Bebas-Python & Ramah Awam)
+# Initial-Prompt Skeleton (Python-Free & Universal)
 
-Templat ini digunakan untuk menulis berkas `handoff/INITIAL-PROMPT-YYYY-MM-DD--<topik>.txt` yang siap ditempel langsung ke awal sesi AI berikutnya (baik di aplikasi GUI awam maupun CLI/ADE), tanpa ketergantungan Python, shell, atau plugin eksternal.
+Use this template to author `handoff/INITIAL-PROMPT-YYYY-MM-DD--<topic>.txt` (or `<slug>-YYYY-MM-DD-HHMMSS.txt`) ready to paste directly into a fresh AI session (GUI app, CLI, or IDE) with zero Python, shell, or external plugin dependency.
 
 ```text
 Paired handoff: handoff/HANDOFF-<same-suffix>.md
 
-## Aturan Kerja Awal
+## Initial Working Rules
 
-1. Baca seluruh prompt ini sampai selesai sebelum bertindak.
-2. Baca AGENTS.md dan SCOPE.md untuk memastikan batas kerja dan bahasa komunikasi (Bahasa Indonesia formal-sederhana).
-3. Verifikasi fakta langsung dari berkas aktual di vault sebelum menyetujui klaim atau menulis perubahan (ikuti skill anti-sycophancy, confidence, dan brave).
+1. Read this entire prompt in full before taking any action.
+2. Read AGENTS.md and SCOPE.md to confirm task boundaries and the active user language.
+3. Verify every claim directly against live files in the vault before agreeing, reporting, or writing changes (follow anti-sycophancy, confidence, and brave).
 
-## Konteks Sesi Penerus
+## Successor Session Context
 
-<Sebutkan ringkas sesi sebelumnya, apa yang sudah selesai di work/inbox, work/concept, work/drafts, atau work/canon, serta mandat konkret untuk sesi ini.>
+<Summarize the prior session briefly, state what is already completed on disk, and define the concrete mandate for this session.>
 
 ## Goal
 
-- **Session Goal:** <Satu kondisi selesai yang terukur dan dapat diperiksa langsung pada akhir sesi ini.>
-- **Ultimate Goal:** <Tujuan besar proyek pemilik, atau "not yet defined by user".>
-- **Linkage:** <Satu kalimat yang menjelaskan bagaimana Session Goal mendekatkan proyek ke Ultimate Goal.>
+- **Session Goal:** <One measurable completion condition verifiable directly at the end of this session.>
+- **Ultimate Goal:** <The owner's larger project goal, or "not yet defined by user".>
+- **Linkage:** <One sentence explaining how the Session Goal advances the Ultimate Goal.>
 
-## Bacaan Wajib (Berurutan)
+## Mandatory Reading Order
 
-1. Baca penuh berkas pasangan: `handoff/HANDOFF-<same-suffix>.md`.
-2. Baca `SCOPE.md` dan `.agents/Memory.md`.
-3. Baca daftar heading (`## `) dan entri terbaru pada `.agents/Context.md` dan `.agents/Lessons.md`.
-4. Baca berkas kerja aktif yang relevan: `<daftar jalur berkas spesifik di work/ atau raw-kb/>`.
+1. Read the paired handoff in full: `handoff/HANDOFF-<same-suffix>.md`.
+2. Read `SCOPE.md` and `.agents/Memory.md`.
+3. Read the heading index (`## `) and newest entries of `.agents/Context.md` and `.agents/Lessons.md`.
+4. Read the active work artifacts relevant to this task: `<list specific paths under work/ or raw-kb/>`.
 
-## Pemeriksaan Keadaan Awal (Baca-Saja)
+## Queue & State Reconciliation (Read-Only)
 
-- Pastikan berkas kerja terbaru yang disebut di handoff benar-benar ada di lokasi yang dicatat.
-- Bandingkan posisi terakhir di `.agents/Context.md` dengan catatan handoff; bila ada perbedaan, berkas aktual di vault dan `.agents/Context.md` menjadi acuan fakta terbaru.
+- Confirm that the latest files referenced in the handoff exist at their recorded paths.
+- Inspect any other top-level `handoff/HANDOFF-*.md` files (via `resolve_handoff.py --root .` when Python is available, or by reading frontmatter `status` and `priority` manually):
+  - Reconcile actionable pairs (`active`, `queued`) against `.agents/Context.md`, `git log` (if Git is used), and live disk files.
+  - If an older actionable handoff is already completed on disk, mark it `status: completed` and archive terminal pairs before starting new work.
+- Whenever the handoff conflicts with `.agents/Context.md` or live files, live files and `.agents/Context.md` are authoritative for completed facts.
 
-## Arahan Setelah Membaca Konteks
+## Directive After Reading Context
 
-<Pilih satu: "MULAI LANGSUNG pada langkah pertama yang sudah disetujui pemilik" atau "SIAGA — sampaikan ringkasan posisi terbaru dan tunggu konfirmasi pemilik sebelum menyunting berkas".>
+<Pick one: "START IMMEDIATELY on the first owner-authorized step" or "STANDBY — present a concise status summary and wait for owner confirmation before modifying files".>
 
-## Hal Penting & Larangan
+## Key Constraints & Guardrails
 
-- <Catat 2–4 hal yang rawan salah atau jangan diubah tanpa izin pemilik.>
-- Jangan mengarang isi berkas, tanggal, angka, atau status penyelesaian tanpa memeriksa berkasnya langsung.
+- <List 2–4 concrete pitfalls or out-of-scope boundaries that must not be touched without owner approval.>
+- Never fabricate file contents, dates, test results, commit hashes, or completion statuses without direct verification.
 
-## Kewajiban Penutupan Sesi Berikutnya
+## End-of-Session Closure Deliverables
 
-Sebelum sesi berikutnya ditutup, wajib membuat pasangan berkas serah-terima baru di `handoff/`:
-1. `handoff/HANDOFF-YYYY-MM-DD--<topik-baru>.md` (memuat blok `## Goal` yang identik).
-2. `handoff/INITIAL-PROMPT-YYYY-MM-DD--<topik-baru>.txt` (memuat blok `## Goal` yang identik dan baris `Paired handoff:` yang menunjuk pasangan barunya).
-3. Catat posisi akhir sesi di `.agents/Context.md` lewat skill `session-log`.
+Before closing the next session, produce a new paired handoff in `handoff/`:
+1. `handoff/HANDOFF-YYYY-MM-DD--<new-topic>.md` (with `status: active`, `priority: high|normal|low`, and the identical `## Goal` block).
+2. `handoff/INITIAL-PROMPT-YYYY-MM-DD--<new-topic>.txt` (with the identical `## Goal` block and exactly one `Paired handoff:` line pointing to its new companion).
+3. Run default-mode `resolve_handoff.py --root .` (without `--initial-prompt`) if Python is available, or verify manually that no untimed same-day priority tie exists.
+4. Record the final session position in `.agents/Context.md` via `session-log`.
 ```
 
-## Aturan Penulisan Ringkas
+## Quick Writing Rules
 
-- Baris `Paired handoff: handoff/HANDOFF-<same-suffix>.md` wajib muncul tepat satu kali di bagian paling atas berkas `.txt`.
-- Blok `## Goal` (`Session Goal`, `Ultimate Goal`, `Linkage`) wajib identik kata demi kata dengan blok `## Goal` di berkas `handoff/HANDOFF-<same-suffix>.md`.
-- Berkas `.txt` ditulis sebagai teks biasa tanpa frontmatter YAML agar dapat langsung ditempel ke jendela chat aplikasi AI mana pun.
+- The `Paired handoff: handoff/HANDOFF-<same-suffix>.md` line must appear exactly once at the top of the `.txt` file.
+- The `## Goal` block (`Session Goal`, `Ultimate Goal`, `Linkage`) must match `handoff/HANDOFF-<same-suffix>.md` verbatim.
+- Write the `.txt` file as plain text without YAML frontmatter so it pastes cleanly into any AI chat interface.

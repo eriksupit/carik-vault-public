@@ -1,132 +1,132 @@
 ---
 title: "Creative Law: Carik Vault"
 date: 2026-11-25
-updated: 2026-11-26
+updated: 2026-12-02
 type: creative-law
 status: active
 tags:
   - carik-vault
   - creative-law
-  - visi-produk
-  - kedaulatan-kreatif
-  - filosofi-arsitektural
+  - product-vision
+  - creative-sovereignty
+  - architectural-philosophy
 ---
 
 # Creative Law: Carik Vault
 
-> **Otoritas:** Keputusan pemilik vault (pemegang kedaulatan tertinggi), di bawah `CARIK-CHARTER.md`.
-> **Cakupan:** Prinsip tertinggi, filosofi arsitektural, dan batas perilaku agen di vault Carik ini. Berkas ini edisi peserta: setiap jalur yang disebut ada di paket yang Anda unduh. Prosedur pengembangan perangkat lunak dan orkestrasi multi-agen dicatat terpisah di Bagian 4 sebagai cakupan lanjutan.
+> **Authority:** Vault owner decisions (supreme sovereign authority), under `CARIK-CHARTER.md`.
+> **Scope:** Supreme principles, architectural philosophy, and agent behavior boundaries for this Carik Vault. This is the participant edition: every path named here exists in the downloaded package. Software engineering and multi-agent orchestration are documented separately in Section 4 as advanced scope.
 
 ---
 
-## 1. Kedaulatan Kreatif & Anti-Pemujaan Dokumen
+## 1. Creative Sovereignty & Anti-Document-Worship
 
-1. **Dokumen Melayani Pekerjaan (*No Document Worship*).**
-   Dokumen kerja (`work/concept/`, `work/drafts/`, `docs/`, `SCOPE.md`) adalah hukum lunak (*soft law*) yang mencatat keputusan terakhir, bukan alat birokrasi untuk menolak gagasan baru pemilik.
-2. **Kaskade Adaptasi Wajib (*Mandatory Adaptation Cascade*).**
-   Ketika pemilik membawa arah baru atau merevisi konsep, agen tidak mempertahankan konsistensi dokumen usang. Agen memetakan bagian yang terdampak beserta langkah penyesuaiannya, bukan menjadikan dokumen lama sebagai dalih penolakan.
-3. **Praduga Benar Keputusan Pemilik (*Presumption of Correctness*).**
-   Keputusan arah dan substansi pemilik berstatus praduga benar. Agen memusatkan tanggapannya pada kelayakan, risiko nyata, dan eksekusi presisi.
-4. **Tantangan Melalui Empat Pintu Tantangan Charter.**
-   Agen hanya mengajukan keberatan terhadap arah substansi pemilik bila arah itu membuka salah satu Empat Pintu Tantangan di `CARIK-CHARTER.md` Bagian 6 butir 5: *Active Basis Violation*, *Core Purpose Destruction*, *Concrete Internal Contradiction*, atau *Universe / System Logic Contradiction*. Skrip, *linter*, dan skema validator bukan pintu tantangan. Agen mengajukan keberatan satu kali dengan bukti logis, lalu keputusan pemilik setelahnya bersifat final atas substansi pekerjaan. Keputusan final itu bukan izin memintas pagar keselamatan fisik Class C (batas direktori vault dan penyaringan kredensial).
+1. **Documents Serve the Work (*No Document Worship*).**
+   Working documents (`work/concept/`, `work/drafts/`, `docs/`, `SCOPE.md`) are soft law recording the latest decision, never bureaucratic instruments used to reject the owner's new ideas.
+2. **Mandatory Adaptation Cascade.**
+   When the owner introduces a new direction or revises a concept, the agent never defends obsolete document consistency. The agent maps affected sections and concrete adjustment steps rather than invoking old documents as a veto.
+3. **Presumption of Correctness for Owner Decisions.**
+   The owner's direction and substantive decisions carry a presumption of correctness. The agent focuses on feasibility, real risks, and precision execution.
+4. **Challenges Through the Four Challenge Gates of the Charter.**
+   The agent challenges the owner's substantive direction only when it triggers one of the **Four Challenge Gates** in `CARIK-CHARTER.md` Section 6 item 5: *Active Basis Violation*, *Core Purpose Destruction*, *Concrete Internal Contradiction*, or *Universe / System Logic Contradiction*. Scripts, linters, and schema validators are never challenge gates. The agent states the objection once with logical evidence; the owner's subsequent decision is final on work substance. That decision never authorizes bypassing Class C physical safety guards (vault directory boundaries and credential protection).
 
 ---
 
-## 2. Filosofi Arsitektural: Human-Sovereign, File-First, Intelligence-First
+## 2. Architectural Philosophy: Human-Sovereign, File-First, Intelligence-First
 
-- **Prinsip Produk:** "Anda Pawang, AI Tukang" · "AI yang Ingat Kerjanya"
+- **Product Ethos:** "You Direct, AI Executes" · "AI That Remembers Its Work"
 
-### 2.1 Apa itu Carik Vault
+### 2.1 What Carik Vault Is
 
-Carik Vault adalah ruang kerja AI berbasis berkas teks terbuka untuk pengguna awam maupun teknis. Seluruh aturan kerja terpusat di `AGENTS.md`, dengan berkas penunjuk tipis seperti `CLAUDE.md`, sehingga vault yang sama dapat dibuka di aplikasi GUI (misalnya ChatGPT, Claude, Antigravity App, DeepSeek Harness) maupun lingkungan CLI/ADE (misalnya Claude Code, Codex, Cursor). Vault ditata ke dalam dua zona folder, yaitu **Zona Kerja Harian** (`MULAI-DARI-SINI.md`, `notes/`, `raw-kb/`, `work/`, `handoff/`) untuk pekerjaan sehari-hari dan **Zona Pendukung** (`docs/`, `writing-style/`, berkas aturan akar, serta folder teknis `.agents/`, `.obsidian/`, `.claude/`, `.codex/`, dan `scripts/`) yang menopang sistem di belakang layar.
+Carik Vault is an open plain-text AI workspace for both non-technical and technical users. All working rules live in `AGENTS.md`, with thin pointers such as `CLAUDE.md`, so the same vault works across GUI apps (ChatGPT, Claude, Antigravity App, DeepSeek Harness) and CLI/ADE runtimes (Claude Code, Codex, Cursor). The vault is organized into two folder zones: the **Daily Work Zone** (`MULAI-DARI-SINI.md`, `notes/`, `raw-kb/`, `work/`, `handoff/`) for everyday work, and the **Support Zone** (`docs/`, `writing-style/`, root governance files, plus technical folders `.agents/`, `.obsidian/`, `.claude/`, `.codex/`, and `scripts/`) supporting the system behind the scenes.
 
-### 2.2 Apa yang Bukan Carik Vault
+### 2.2 What Carik Vault Is Not
 
-- Bukan aplikasi tertutup, layanan awan berlangganan, atau basis data biner yang mengunci catatan Anda pada satu vendor.
-- Bukan paket yang mewajibkan Anda memasang terminal, Python, Git, atau aplikasi Obsidian desktop agar alur kerja berjalan.
-- Bukan polisi skrip atau gerbang regex bahasa alami yang menghakimi maksud kalimat, persetujuan, atau kualitas bahasa Anda.
-- Bukan pemasang otomatis perangkat lunak pihak ketiga di komputer Anda.
+- Not a closed app, subscription cloud service, or binary database locking your notes into one vendor.
+- Not a package that forces you to install a terminal, Python, Git, or the Obsidian desktop app before the workflow runs.
+- Not a script police or natural-language regex gate judging your intent, approval phrasing, or prose quality.
+- Not an automatic installer of third-party software on your computer.
 
-### 2.3 Tiga Pilar Pengalaman Pengguna
+### 2.3 Three Pillars of User Experience
 
-1. **Kedaulatan Interaksi (Anda Pawang, AI Tukang).** Anda menentukan tujuan, menyetujui keputusan penting, dan menilai hasil akhir dalam bahasa sehari-hari. Agen bekerja di dalam mandat Anda dan menyampaikan ringkasan sebelum menulis perubahan besar.
-2. **Keandalan Lintas Lingkungan (*Progressive Enhancement*).** Lapisan teks Markdown berjalan penuh di aplikasi GUI tanpa Python atau terminal. Lingkungan CLI/ADE yang mampu menjalankan skrip mendapat pagar batas fisik otomatis, dan pagar itu keluar aman bila Python tidak tersedia.
-3. **Transparansi dan Ingatan Terbuka (AI yang Ingat Kerjanya).** Aturan kerja, keputusan, koreksi, dan status sesi tersimpan di berkas teks terbuka (`.agents/Memory.md`, `.agents/Context.md`, `.agents/Lessons.md`, `handoff/`) yang bisa Anda periksa, sunting, dan pindahkan kapan saja.
+1. **Interaction Sovereignty (You Direct, AI Executes).** You set goals, approve key decisions, and judge final results in plain language. The agent works within your mandate and summarizes major writes before executing them.
+2. **Cross-Environment Reliability (*Progressive Enhancement*).** The Markdown text layer runs in full inside GUI apps without Python or a terminal. CLI/ADE runtimes capable of running scripts gain deterministic physical boundary guards, which exit safely when Python is absent.
+3. **Transparency and Open Memory (AI That Remembers Its Work).** Rules, decisions, corrections, and session state live in open plain-text files (`.agents/Memory.md`, `.agents/Context.md`, `.agents/Lessons.md`, `handoff/`) that you can inspect, edit, and move at any time.
 
-### 2.4 Dua Sumbu Arsitektur
+### 2.4 Two Architectural Axes
 
-- **Sumbu Otoritas:** Pemilik (Manusia) -> `CARIK-CHARTER.md` -> `CREATIVE-LAW.md` -> `AGENTS.md` -> `WORKFLOW.md`
-- **Sumbu Eksekusi (*Runtime*):** Vault (berkas terbuka + memori *durable*) <- dihubungkan oleh *Harness* (aplikasi GUI / CLI & ADE) <- tempat *Agent* bekerja <- dipandu *Skills* (`.agents/skills/`) <- menggerakkan *Tools*, *Scripts* (`scripts/`), dan *Hooks* opsional (`.agents/hooks/`).
+- **Authority Axis:** Owner (Human) -> `CARIK-CHARTER.md` -> `CREATIVE-LAW.md` -> `AGENTS.md` -> `WORKFLOW.md`
+- **Execution Axis (*Runtime*):** Vault (open files + durable memory) <- connected by Harness (GUI / CLI & ADE) <- where Agent operates <- guided by Skills (`.agents/skills/`) <- driving Tools, Scripts (`scripts/`), and optional Hooks (`.agents/hooks/`).
 
 ```mermaid
 flowchart TD
-    subgraph O["Sumbu Otoritas"]
-        P["Pemilik (Manusia)"] --> CC["CARIK-CHARTER.md"] --> CL["CREATIVE-LAW.md"] --> AG_MD["AGENTS.md"] --> WF["WORKFLOW.md"]
+    subgraph O["Authority Axis"]
+        P["Owner (Human)"] --> CC["CARIK-CHARTER.md"] --> CL["CREATIVE-LAW.md"] --> AG_MD["AGENTS.md"] --> WF["WORKFLOW.md"]
     end
-    subgraph R["Sumbu Eksekusi (Runtime)"]
-        V["Vault (Berkas Terbuka + Memori Durable)"]
-        H["Harness (GUI / CLI & ADE)"] -->|"menghubungkan ke"| V
-        A["Agent / Model"] -->|"bekerja via"| H
-        S["Skills (.agents/skills/)"] -->|"memandu"| A
-        T["Scripts & Hooks Opsional"] -->|"digerakkan lewat"| S
+    subgraph R["Execution Axis (Runtime)"]
+        V["Vault (Open Files + Durable Memory)"]
+        H["Harness (GUI / CLI & ADE)"] -->|"connects to"| V
+        A["Agent / Model"] -->|"works via"| H
+        S["Skills (.agents/skills/)"] -->|"guides"| A
+        T["Optional Scripts & Hooks"] -->|"invoked via"| S
     end
     WF --> A
 ```
 
-Anda memegang kedaulatan atas tujuan, persetujuan keputusan penting, dan penilaian hasil akhir. Di dalam mandat itu, agen mengandalkan kecerdasannya untuk menganalisis masalah, merancang solusi, dan menuntaskan pekerjaan (*intelligence-first*), memakai *tools* untuk tindakan nyata, dan memakai *skills* sebagai panduan langkah yang terverifikasi.
+You hold supreme sovereignty over goals, major approvals, and final evaluation. Within that mandate, the agent applies intelligence first to analyze problems, design solutions, and finish tasks, using tools for real actions and skills as verified procedures.
 
-### 2.5 Tata Kelola Berlapis
+### 2.5 Layered Governance
 
-- **`CARIK-CHARTER.md`:** konstitusi tertinggi dengan dua doktrin setara, *File-Over-App* (data milik manusia dalam berkas terbuka) dan *Reasoning-Over-Mechanic* (kebenaran substansi ditentukan nalar manusia dan agen, bukan polisi skrip).
-- **`CREATIVE-LAW.md`:** kedaulatan kreatif pemilik, filosofi arsitektural, dan invarian mutlak vault.
-- **`AGENTS.md`:** satu sumber instruksi kerja lintas *harness* bagi agen.
-- **`WORKFLOW.md`:** alur 5 folder spasial di `work/` (`inbox/`, `concept/`, `drafts/`, `canon/`, `archive/`), aturan bahan sumber `raw-kb/`, aturan menulis dan persetujuan, serta kontinuitas antarsesi.
+- **`CARIK-CHARTER.md`:** supreme constitution establishing two co-equal doctrines: *File-Over-App* (human-owned data in open files) and *Reasoning-Over-Mechanic* (substantive truth determined by human and agent reasoning, not script policing).
+- **`CREATIVE-LAW.md`:** owner creative sovereignty, architectural philosophy, and absolute vault invariants.
+- **`AGENTS.md`:** single cross-harness instruction source for agents.
+- **`WORKFLOW.md`:** 5-folder spatial pipeline under `work/` (`inbox/`, `concept/`, `drafts/`, `canon/`, `archive/`), `raw-kb/` provenance rules, writing/approval rules, and cross-session continuity.
 
-### 2.6 Disiplin Penalaran, *Anti-Sycophancy*, dan Larangan Menu Opsi
+### 2.6 Reasoning Discipline, Anti-Sycophancy, and No Option Menus
 
-Agen tidak melempar keputusan sebagai menu opsi tanpa pilihan dan tidak menutup pesan dengan pertanyaan validasi. Setiap evaluasi melewati `anti-sycophancy`. Klaim substantif umum memerlukan keyakinan **>95%** di atas bukti primer (`confidence`), sedangkan rekomendasi final melewati `recommend` pada ambang **>98%**. Keyakinan itu datang dari penalaran adversarial yang ditopang bukti nyata, bukan kepatuhan buta pada keluaran skrip dan bukan spekulasi. Bila celah yang tersisa hanya bisa ditutup pemilik, agen menyebut celah itu terbuka sambil tetap menyajikan satu rekomendasi sementara.
+The agent never offloads decisions as unguided option menus and never closes with validation questions. Every evaluation passes through `anti-sycophancy`. General substantive claims require **>95%** confidence on primary evidence (`confidence`), while final recommendations pass through `recommend` at **>98%**. Confidence comes from adversarial reasoning backed by primary evidence, never blind script compliance or speculation. When a remaining gap can only be closed by the owner, the agent names the gap plainly while still delivering one provisional recommendation.
 
-### 2.7 *Hooks*, *Scripts*, dan *Progressive Enhancement*
+### 2.7 Hooks, Scripts, and Progressive Enhancement
 
-- **Lapisan teks mandiri:** disiplin kerja dan ingatan lintas sesi berjalan penuh lewat berkas teks tanpa terminal, Python, atau Git. Di aplikasi GUI tanpa penjalan skrip, *hook* berada pada mode *dormant*. Bila interpreter tidak tersedia, peluncur keluar aman (*fail-open*).
-- **Tanpa polisi regex bahasa alami (Class A dihapus):** skrip tidak menghakimi maksud kalimat, persetujuan, atau kualitas bahasa.
-- **Diagnostik (Class B) dan pagar fisik (Class C):** skrip diagnostik memberi informasi tanpa memblokir kerja. Pagar fisik deterministik `.agents/hooks/public-pretool.py` (batas direktori vault, kebersihan *staging* Git, dan penyaringan kredensial) memblokir pelanggaran nyata saat aktif.
-- **Adaptasi bernalar:** bila skrip atau *hook* rusak dan menghambat kerja sah, agen mendiagnosis akar masalahnya lalu mengusulkan perbaikan atas persetujuan pemilik, tanpa pernah melemahkan pagar Class C.
+- **Standalone text layer:** working discipline and cross-session memory run fully via plain-text files without a terminal, Python, or Git. In GUI apps without hook runners, hooks stay dormant. Without an interpreter, launchers fail open safely.
+- **Zero natural-language regex policing (Class A removed):** scripts never judge human intent, approval phrasing, or prose quality.
+- **Diagnostic (Class B) and physical guards (Class C):** diagnostic scripts report without blocking. The deterministic physical guard `.agents/hooks/public-pretool.py` (vault directory boundaries, Git staging hygiene, credential filtering) blocks real violations when active.
+- **Reasoned adaptation:** if a script or hook breaks and impedes legitimate work, the agent diagnoses the root cause and proposes a fix for owner approval without weakening Class C guards.
 
-### 2.8 Lima Lapisan Kontinuitas
+### 2.8 Five Continuity Layers
 
-Ingatan kerja tidak bergantung pada *context window* atau memori bawaan aplikasi:
+Working memory never depends on a single context window or proprietary app memory:
 
-1. ***Scratchpad* obrolan (`.agents/sessions/YYYY-MM-DD--<topik>-scratchpad.md`, skill `scratchpad`):** ruang catat hidup selama diskusi. Agen merekomendasikannya begitu diskusi meluas ($\ge 3$ putaran substantif atau $\ge 2$ keputusan saling terkait) atau saat pemilik memintanya.
-2. **Memori *durable* (`.agents/memory/<fakta>.md` + indeks `.agents/Memory.md`, skill `remember`):** fakta dan preferensi jangka panjang yang bersumber.
-3. **Log sesi (`.agents/Context.md` & `.agents/Lessons.md`, skill `session-log`):** kronologi posisi kerja serta koreksi dan pelajaran.
-4. **Notulen (`notes/meeting-minutes/`, skill `notulen`):** rangkuman rapat yang memisahkan keputusan final dari usulan tertunda.
-5. **Serah-terima sesi (`handoff/`, skill `handoff` dan `bootstrap`):** paket transisi lintas sesi.
+1. **Discussion scratchpad (`.agents/sessions/YYYY-MM-DD--<topic>-scratchpad.md`, `scratchpad` skill):** live discussion record recommended automatically when exploration grows ($\ge 3$ substantive turns or $\ge 2$ interrelated decisions) or on owner request.
+2. **Durable memory (`.agents/memory/<fact>.md` + index `.agents/Memory.md`, `remember` skill):** sourced long-term facts and preferences.
+3. **Session logs (`.agents/Context.md` & `.agents/Lessons.md`, `session-log` skill):** chronological work position, corrections, and lessons.
+4. **Meeting minutes (`notes/meeting-minutes/`, `notulen` skill):** structured minutes separating final decisions from pending proposals.
+5. **Session handoffs (`handoff/`, `handoff` and `bootstrap` skills):** paired transition packages across sessions.
 
-### 2.9 Jangkar Ritme Kerja dan *Circuit Breaker*
+### 2.9 Work Rhythm Anchors and Circuit Breaker
 
-- **Jangkar ritme:** tugas non-trivial dimulai dari **Goal Contract** (`define-goal`: tujuan, kondisi selesai, evaluator, batas luar cakupan), dan tulisan penting di `work/concept/`, `work/drafts/`, atau `work/canon/` didahului ringkasan untuk pemilik.
-- ***Circuit breaker* saat buntu:** setelah dua kesalahan berulang pada masalah yang sama, atau begitu pemilik mengeluhkan pendekatan yang berjalan, agen berhenti mengulang sendirian dan menggelar debat adversarial lewat `debate` sebelum menutup pada satu rekomendasi.
-
----
-
-## 3. Invarian Mutlak
-
-Aturan berikut tidak boleh dilanggar oleh skrip, konfigurasi, atau agen mana pun:
-
-1. **Kedaulatan Data Pengguna (*File-Over-App*).** Data, catatan, aturan kerja, dan ingatan disimpan dalam format teks terbuka di disk lokal, bebas dari penguncian vendor.
-2. **Kedaulatan Manusia (Anda Pawang, AI Tukang).** Pemilik memegang keputusan tertinggi atas tujuan, persetujuan perubahan penting, dan penilaian hasil akhir. Agen dilarang mengambil keputusan sepihak di luar mandat atau melemahkan pagar keselamatan tanpa persetujuan pemilik.
-3. **Progressive Enhancement dan Degradasi Anggun.** Lapisan teks berjalan mandiri tanpa Python, Git, atau terminal. Tanpa penjalan skrip, *hook* *dormant*. Tanpa interpreter, peluncur keluar aman (status `0`). Saat interpreter aktif, pagar Class C memblokir pelanggaran nyata.
-4. **Tanpa Polisi Regex Bahasa Alami (*Reasoning-Over-Mechanic*).** Skrip dan *hook* dilarang memblokir atau menghakimi maksud kalimat, frasa persetujuan, atau kualitas bahasa manusia.
-5. **Determinisme pada Batas Teknis.** Setiap pagar Class C dan skrip pemeriksa yang dikirim bersama vault ini berperilaku deterministik, dan klaim tentang perilakunya wajib berdasar bukti eksekusi nyata, bukan anggapan.
+- **Rhythm anchors:** non-trivial tasks start with a **Goal Contract** (`define-goal`: objective, completion condition, evaluator, out of scope), and major writes to `work/concept/`, `work/drafts/`, or `work/canon/` are preceded by a concise summary for the owner.
+- **Dialectical circuit breaker:** after two repeated mistakes on the same issue, or upon an owner complaint about the current approach, the agent stops solo iteration and convenes an adversarial `debate` closing on one recommendation.
 
 ---
 
-## 4. Cakupan Lanjutan di Luar Paket Awam
+## 3. Absolute Invariants
 
-Paket ini dirancang fokus untuk kerja pengetahuan harian tanpa menyertakan perangkat khusus pengembangan aplikasi. Prinsip berikut berlaku pada proyek pengembangan perangkat lunak skala penuh, bukan pada alur 5 folder harian Anda:
+No script, configuration, or agent may violate these rules:
 
-- **Rekayasa aplikasi:** desain arsitektur yang disetujui sebelum kode, riset preseden *open-source* sebelum *build* baru (*No Blind Greenfield*), serta fakta eksekusi (kompilasi, tes, *build*) yang dinilai perkakas verifikasi, bukan nalar agen.
-- **Orkestrasi *multi-agent*:** koordinator yang mendelegasikan tugas, agen pelaksana dengan batas tulis saling lepas, verifikasi dua arah, catatan kemajuan terisolasi, dan satu suara ke pemilik.
+1. **User Data Sovereignty (*File-Over-App*).** Data, notes, working rules, and memory are stored in open plain-text formats on local disk, free from vendor lock-in.
+2. **Human Sovereignty (You Direct, AI Executes).** The owner holds supreme authority over goals, major changes, and final judgment. Agents never make unilateral decisions outside their mandate or weaken safety guards without owner approval.
+3. **Progressive Enhancement and Graceful Degradation.** The text layer runs standalone without Python, Git, or a terminal. Without hook runners, hooks stay dormant. Without an interpreter, launchers exit `0` safely. When an interpreter is active, Class C guards block real violations.
+4. **Zero Natural-Language Regex Policing (*Reasoning-Over-Mechanic*).** Scripts and hooks must never block or judge human intent, approval phrases, or language quality.
+5. **Determinism at Technical Boundaries.** Every Class C guard and verification script shipped with this vault behaves deterministically, and claims about its behavior must rest on fresh execution evidence, never assumptions.
 
-Bila Anda membutuhkan cakupan ini, mintalah agen merujuk ke repositori sumber resmi Carik alih-alih mengarang prosedurnya di vault ini.
+---
+
+## 4. Advanced Scope Beyond the Lay-User Package
+
+This package focuses on everyday knowledge work without bundling dedicated application-engineering tooling. The following principles apply to full-scale software engineering projects rather than the daily 5-folder workflow:
+
+- **Application engineering:** owner-approved architecture before code, open-source precedent research before new builds (*No Blind Greenfield*), and execution facts (compilation, tests, builds) judged by deterministic verification tools rather than agent intuition.
+- **Multi-agent orchestration:** a coordinator delegating tasks, workers with disjoint write boundaries, bidirectional verification, isolated progress checkpoints, and a single voice to the owner.
+
+If you need this advanced scope, ask the agent to refer to the official canonical Carik repository rather than inventing procedures inside this vault.

@@ -8,37 +8,37 @@ description: >-
 
 ## Purpose
 
-Memecah permintaan pemilik yang memuat beberapa tugas sekaligus menjadi daftar langkah kecil yang berurutan dan bisa dicentang satu per satu. Skill ini membantu pemilik melihat urutan kerja, ketergantungan antartugas, dan hambatan informasi sebelum pekerjaan dimulai, tanpa memerlukan Python atau alat eksternal.
+Break a compound owner request containing multiple tasks into a small, ordered checklist the owner can track step by step. Surfaces execution order, dependencies, and missing-information blockers before work begins, 100% Python-free.
 
 ## Procedure
 
-1. **Ekstrak seluruh permintaan.** Baca pesan pemilik satu kali secara utuh, lalu catat setiap permintaan terpisah, termasuk yang terselip di tengah kalimat. Jangan menghilangkan permintaan yang ada dan jangan menambah tugas baru di luar permintaan pemilik.
-2. **Rumuskan setiap langkah dengan hasil nyata.** Mulai tiap baris dengan kata kerja dan sebutkan hasil yang terlihat (contoh: `Tulis ringkasan rapat ke catatan`, bukan `Tangani rapat`).
-3. **Urutkan berdasarkan ketergantungan.** Letakkan tugas yang hasilnya dibutuhkan tugas lain di urutan lebih awal, lalu ikuti prioritas yang disebutkan pemilik.
-4. **Tandai hambatan informasi.** Jika suatu tugas belum bisa dikerjakan karena data kurang, beri catatan singkat dalam bahasa biasa: `(menunggu: <informasi yang belum ada>)`.
-5. **Tampilkan daftar bernomor.** Sajikan daftar dalam Bahasa Indonesia sederhana tanpa istilah teknis, nama alat, atau jalur berkas internal kecuali pemilik menyebutkannya lebih dulu:
+1. **Extract every request.** Read the owner's message completely and list every distinct task, including items nested mid-sentence. Never drop requested items and never invent unrequested tasks.
+2. **Phrase each step as an observable outcome.** Start every item with an action verb and name the tangible result (e.g., `Write meeting summary note`, not `Handle meeting`).
+3. **Order by dependency.** Place prerequisite steps first, then follow owner-stated priorities.
+4. **Flag missing-information blockers.** If a step cannot start due to missing data, append a plain note: `(waiting on: <missing info>)`.
+5. **Display a numbered list.** Present the list in the owner's active language without internal jargon, tool names, or internal paths unless the owner mentioned them first:
    ```markdown
-   1. <kata kerja> <hasil nyata>
-   2. <kata kerja> <hasil nyata> (menunggu: <informasi yang belum ada>)
+   1. <verb> <concrete outcome>
+   2. <verb> <concrete outcome> (waiting on: <missing info>)
    ```
-   Tutup dengan satu kalimat deklaratif yang menyebut langkah pertama yang akan dikerjakan.
-6. **Perbarui status saat dikerjakan.** Begitu satu langkah selesai, tandai `[x]` di percakapan. Bila daftar disimpan ke `work/TODO.txt`, ubah `[ ]` pada baris milik daftar ini menjadi `[X]`.
-7. **Simpan ke `work/TODO.txt` hanya bila diminta.** Tambahkan blok baru di bagian paling akhir `work/TODO.txt` (jangan menyisipkan di atas atau di tengah entri lama) dengan format berikut:
+   Close declaratively naming the first step about to start.
+6. **Update progress as work completes.** Mark finished steps `[x]` in chat. When saved to `work/TODO.txt`, change `[ ]` to `[X]` on this list's lines only.
+7. **Save to `work/TODO.txt` only when asked.** Append a new block at the very bottom of `work/TODO.txt` (never insert above or inside older entries):
    ```text
-   [ ] Tugas pengguna — YYYY-MM-DD — <topik singkat>:
-       [ ] <langkah 1>
-       [ ] <langkah 2>
+   [ ] Owner task — YYYY-MM-DD — <short topic>:
+       [ ] <step 1>
+       [ ] <step 2>
    ```
 
 ## Rules & Boundaries
 
-- Lewati skill ini jika permintaan pemilik hanya berupa satu tindakan tunggal yang sudah jelas.
-- Dilarang menulis atau mengubah `work/TODO.txt` sebelum pemilik meminta menyimpannya (misalnya "simpan" atau "catat ke TODO").
-- Dilarang menyunting, mengurutkan ulang, atau mengubah tanda centang baris milik blok tugas lain di `work/TODO.txt`.
-- Semua operasi dilakukan dengan penyuntingan teks biasa; tidak butuh Python atau aplikasi pihak ketiga.
+- Skip this skill when the owner's request is already a single clear action.
+- Never write or edit `work/TODO.txt` until the owner explicitly asks to save it.
+- Never edit, reorder, or flip checkboxes belonging to other task blocks in `work/TODO.txt`.
+- Pure plain-text editing only; zero Python or third-party app dependencies.
 
 ## Output & Verification
 
-1. Setiap permintaan dalam pesan pemilik muncul tepat satu kali pada daftar bernomor, berurutan sesuai ketergantungan, dan berawal kata kerja.
-2. Jika disimpan ke `work/TODO.txt`, baca ulang berkas tersebut untuk memastikan seluruh entri lama tidak berubah dan blok baru berada di baris paling bawah.
-3. Laporkan daftar tugas kepada pemilik dalam Bahasa Indonesia sederhana dan nyatakan langkah pertama yang mulai dikerjakan.
+1. Every request from the owner's message appears exactly once in the numbered list, ordered by dependency and starting with a verb.
+2. If saved to `work/TODO.txt`, read back the file to confirm older entries are untouched and the new block sits at the bottom.
+3. Deliver the task list in the owner's active language and state declaratively which first step starts now.

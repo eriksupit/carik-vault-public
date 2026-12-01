@@ -8,35 +8,35 @@ description: >-
 
 ## Purpose
 
-Menetapkan satu ambang ukur sebelum agen mengeluarkan jawaban, rencana, diagnosis, atau rekomendasi yang bergantung pada ketepatan: **keyakinan melampaui ambang aktif yang ditopang bukti primer**. Ambang aktif bawaan adalah **>95%** untuk klaim substantif umum, atau **>98%** saat skill ini dipanggil `recommend` untuk rekomendasi final. Jika keyakinan belum melampaui ambang aktif, agen wajib melakukan iterasi verifikasi alih-alih menebak, memakai kata ragu, atau melempar keputusan ke pemilik.
+Enforce one measurable evidentiary gate before emitting any substantive answer, plan, diagnosis, or recommendation: **confidence exceeding the active threshold backed by primary evidence**. The default active threshold is **>95%** for general substantive claims, or **>98%** when invoked by `recommend` for a final recommendation. Below threshold, the agent iterates to close the evidence gap instead of guessing, hedging, or handing the decision back to the owner.
 
 ## Procedure
 
-1. **Susun kandidat jawaban di internal.** Rumuskan jawaban, rencana, atau kesimpulan sementara yang hendak disampaikan. Tahan dulu; jangan langsung dikirim.
-2. **Daftarkan seluruh klaim penopang.** Catat setiap pernyataan yang bila salah akan membuat kesimpulan keliru atau menyesatkan (misalnya keberadaan berkas, perilaku fungsi, angka, syarat aturan, atau keunggulan suatu pendekatan).
-3. **Nilai tiap klaim berdasarkan hierarki bukti.**
-   - **Prioritas 1 (tertinggi):** pembacaan langsung dan segar atas sumber primer (berkas aktual, keluaran perintah terbaru, log langsung, dokumentasi resmi versi terkait).
-   - **Prioritas 2:** hasil bacaan atau keluaran perintah sebelumnya dalam sesi yang sama.
-   - **Prioritas 3:** pencarian web terverifikasi untuk fakta eksternal.
-   - **Prioritas 4:** pernyataan lisan pemilik (diperlakukan sebagai hipotesis yang tetap diverifikasi).
-   - **Prioritas 5 (terendah):** ingatan model semata (maksimal ~70%, tidak pernah cukup untuk klaim penopang).
-4. **Hitung keyakinan agregat dari titik terlemah.** Nilai agregat ditentukan oleh **klaim penopang terlemah**, bukan rata-rata. Satu klaim 60% membuat seluruh kandidat bernilai 60%.
-   - Jika agregat **melampaui ambang aktif** (bawaan >95%, atau >98% saat dipanggil `recommend`) → lanjut ke langkah 6.
-   - Jika agregat **belum melampaui ambang aktif** → masuk ke langkah 5.
-5. **Jalankan iterasi penutupan celah.** Ambil klaim terlemah dan lakukan satu tindakan pembuktian paling tajam: baca berkas penuh (bukan potongan grep), jalankan perintah uji, cek dokumentasi sumber, atau pecah klaim menjadi sub-klaim yang bisa diuji. Perbarui kandidat sesuai temuan baru (ubah kesimpulan bila bukti mengubahnya), lalu nilai ulang di langkah 3. Ulangi secara berurutan lewat disiplin `goal` dan `brave` sampai agregat melampaui ambang aktif (bawaan >95%, atau >98% saat dipanggil `recommend`).
-6. **Sampaikan hasil final (melampaui ambang aktif).** Susun jawaban lewat disiplin `anti-sycophancy`: lugas, berbasis bukti, tanpa kata ragu, tanpa menu opsi, dan ditutup secara deklaratif.
-7. **Eskalasi Iterasi Transparan (hanya untuk celah khusus pemilik).** Jika setelah verifikasi mandiri keyakinan tetap belum melampaui ambang aktif (bawaan >95%, atau >98% saat dipanggil `recommend`) karena celah memang hanya bisa ditutup oleh pemilik (preferensi pribadi, otorisasi, atau data di luar jangkauan agen), sampaikan empat hal: (a) kandidat terbaik saat ini, (b) celah spesifik yang menghambat, (c) langkah terkecil yang dibutuhkan dari pemilik, dan (d) satu rekomendasi sementara bila celah tertutup sesuai skenario paling mungkin.
+1. **Draft the candidate answer internally.** Formulate the provisional answer, plan, or verdict and hold it before sending.
+2. **List every load-bearing claim.** Enumerate every claim whose falsity would make the conclusion wrong or misleading (file existence, function behavior, numbers, rule conditions, or superiority of an approach).
+3. **Score each claim against the evidence hierarchy.**
+   - **Priority 1 (highest):** fresh direct read of primary sources (live files, fresh command output, logs, version-matched official docs).
+   - **Priority 2:** earlier reads or command outputs from the same session (if unmodified).
+   - **Priority 3:** verified web search for external facts.
+   - **Priority 4:** owner statements (treated as hypotheses to verify).
+   - **Priority 5 (lowest):** model recall alone (capped at ~70%, never sufficient for load-bearing claims).
+4. **Compute aggregate confidence from the weakest link.** Aggregate confidence equals the **weakest load-bearing claim**, never the average. One 60% claim caps the whole candidate at 60%.
+   - If aggregate **exceeds the active threshold** (>95% default, >98% under `recommend`) → go to step 6.
+   - If aggregate **does not exceed threshold** → go to step 5.
+5. **Run gap-closing iterations.** Take the weakest claim and execute the sharpest single verification action: read the full file (never rely on a grep snippet), run the test command, check authoritative docs, or split the claim into testable sub-claims. Update the candidate honestly if evidence changes the conclusion, then re-score at step 3. Repeat under `goal` and `brave` until aggregate confidence exceeds the active threshold.
+6. **Emit the finalized result (above threshold).** Deliver per `anti-sycophancy`: direct, evidence-backed, zero hedging, zero option menus, declarative closer.
+7. **Transparent Iteration Escalation (owner-only gaps exclusively).** If confidence remains at or below threshold after independent verification only because the gap is owner-private (personal preference, authorization, or inaccessible data), state four items: (a) current best candidate, (b) the exact blocking gap, (c) the smallest input needed from the owner, and (d) one provisional recommendation assuming the most likely scenario.
 
 ## Rules & Boundaries
 
-- Dilarang meloloskan jawaban yang belum melampaui ambang aktif dengan kata ragu seperti "mungkin", "kira-kira", atau "sepertinya" sebagai pengganti verifikasi.
-- Dilarang memakai potongan `grep` sebagai pengganti membaca konteks utuh saat menyimpulkan perilaku kode atau aturan.
-- Dilarang mengandalkan hasil verifikasi lama setelah ada suntingan baru pada berkas terkait; setiap mutasi membuat bukti lama kedaluwarsa.
-- Dilarang melempar menu pilihan ("A atau B?") bila satu langkah verifikasi lagi memungkinkan agen memutus sendiri.
-- Tidak bergantung pada penjadwal khusus runtime atau alat global; seluruh iterasi dijalankan berurutan secara transparan dalam sesi kerja.
+- Never push a sub-threshold answer through using hedging words ("maybe", "probably", "seems like") in place of verification.
+- Never substitute a `grep` fragment for reading full surrounding context when concluding code or rule behavior.
+- Never reuse stale verification results after editing affected files; every mutation invalidates prior evidence.
+- Never offload a choice menu ("A or B?") when one more verification step lets you decide directly.
+- Zero dependency on runtime-specific schedulers or global tools; run iterations sequentially and transparently in-session.
 
 ## Output & Verification
 
-1. Setiap klaim penopang pada jawaban akhir memiliki bukti Prioritas 1 yang diverifikasi pada keadaan berkas terbaru.
-2. Tidak ada kata ragu yang menutupi celah bukti, dan tidak ada menu opsi tanpa pilihan.
-3. Jika eskalasi langkah 7 dipakai, celah khusus pemilik dan rekomendasi sementara dinyatakan eksplisit dengan penutup deklaratif.
+1. Every load-bearing claim in the final reply is backed by fresh Priority 1 evidence on current files.
+2. Zero hedging masking evidence gaps and zero unguided option menus.
+3. If step 7 escalation is used, the owner-only gap and provisional recommendation are stated explicitly with a declarative closer.

@@ -8,35 +8,35 @@ description: >-
 
 ## Purpose
 
-Memandu *agent* utama atau *supervisor* merancang kontrak arsitektur kode—cara pemanggil memakai modul, tipe data, *function signatures*, dan batas modul—sebelum menulis implementasi penuh, serta menetapkan syarat objektif kapan sketsa harus dibuang dan dirancang ulang (*Scrap*) alih-alih ditambal gejala. Seluruh proses berjalan bebas-Python dan lintas *harness* tanpa ketergantungan pada model atau plugin eksternal.
+Guide the main agent or supervisor to design code architecture contracts — caller usage, core data types, function signatures, and module boundaries — before writing full implementations, and define objective criteria for when to discard and redesign (*Scrap*) instead of patching symptoms. Runs 100% Python-free and cross-harness with zero dependency on external plugins or hardcoded models.
 
 ## Procedure
 
-1. **Fase A — *Ground* (Pahami sistem nyata dan preseden).**
-   - Untuk kode yang sudah ada: baca langsung subsistem yang tersentuh, alur data, dan alasan rancangan lamanya; menyebut nama berkas tanpa menelusuri perilaku nyata bukan *grounding*.
-   - Untuk *build* baru (*greenfield*) atau arsitektur non-trivial: jalankan riset preseden arsitektur nyata (repositori *open-source* teruji di GitHub, dokumentasi resmi, RFC/*post-mortem*) lewat `browsing` untuk mempelajari pola, *anti-pattern*, *trade-off*, dan lisensi, lalu catat sumbernya ke `raw-kb/SOURCES.md`.
-2. **Fase B — *Sketch* (Tulis kontrak sebelum isi).**
-   - Susun sketsa mulai dari cara pemanggil menggunakan modul (*caller usage first*), lalu turunkan tipe data, *function signatures*, peta batas modul, dan tubuh `not implemented` atau *pseudocode*.
-   - Untuk keputusan dengan *trade-off* besar, uji alternatif bentuk arsitektur secara adversarial melalui `debate` dan tutup pada satu sketsa rekomendasi melalui `recommend` (`>98%`).
-3. **Fase C — *Agree* (Gerbang persetujuan pemilik wajib).**
-   - Sajikan sketsa kontrak, alasan pemilihan, dan *trade-off* dalam ringkasan *Summary-First* kepada pemilik.
-   - Tahan implementasi sampai pemilik menyatakan persetujuan eksplisit. Jika pemilik memberi koreksi bentuk, perlakukan sebagai bukti baru Fase A dan perbarui sketsa sebelum menulis kode.
-4. **Fase D — *Implement* (Isi kode mengikuti kontrak).**
-   - Ganti tubuh `not implemented` dan *pseudocode* dengan implementasi nyata yang patuh kontrak sketsa, lalu verifikasi secara deterministik (*typecheck*, tes otomatis, *build*).
-   - Jangan menyembunyikan deviasi dari kontrak; setiap kebutuhan parameter atau batas baru yang tidak terduga wajib diangkat dan dinilai apakah sketsa perlu direvisi.
-5. **Fase E — *Scrap* (Buang dan rancang ulang bila berpola friksi).**
-   - Buang sketsa dan kembali ke Fase A–B jika muncul **pola** friksi berulang: *workaround* sejenis di beberapa tempat, *escape hatch* tipe (`any`, *cast* berulang) agar kompilasi lolos, pemanggil harus memahami aturan internal abstraksi, atau $\ge 2$ deviasi Fase D berbentuk sama.
-   - Pangkas kompleksitas lebih dulu sebelum merancang ulang dari prinsip dasar.
+1. **Phase A — Ground (Understand the real system and precedents).**
+   - For existing code: read the affected subsystems, data flows, and historical rationale directly; naming files without tracing real runtime behavior is not grounding.
+   - For new builds (*greenfield*) or non-trivial architecture: research real architectural precedents (proven open-source repositories, official docs, RFCs/post-mortems) via `browsing` to study patterns, anti-patterns, trade-offs, and licenses, and register sources in `raw-kb/SOURCES.md`.
+2. **Phase B — Sketch (Write contracts before bodies).**
+   - Start from caller usage (*caller usage first*), then derive core data types, function signatures, module boundary maps, and `not implemented` stubs or pseudocode.
+   - For high-trade-off decisions, stress-test competing shapes adversarially via `debate` and close on one recommended sketch via `recommend` (`>98%`).
+3. **Phase C — Agree (Mandatory owner approval gate).**
+   - Present the contract sketch, rationale, and trade-offs in a concise Summary-First brief to the owner.
+   - Hold implementation until the owner explicitly approves. Treat owner shape corrections as fresh Phase A evidence and revise the sketch before writing code.
+4. **Phase D — Implement (Fill bodies per contract).**
+   - Replace stubs and pseudocode with real implementation conforming to the approved sketch, then verify deterministically (typecheck, automated tests, build).
+   - Never hide contract deviations; surface any unexpected parameter or boundary requirement explicitly to decide whether the sketch needs revision.
+5. **Phase E — Scrap (Discard and redesign on patterned friction).**
+   - Scrap the sketch and return to Phases A–B when a **pattern** of friction emerges: repeated similar workarounds across sites, type escape hatches (`any`, repeated casts) needed just to compile, callers forced to know abstraction internals, or $\ge 2$ Phase D deviations of the same shape.
+   - Subtract unnecessary complexity first before redesigning from first principles.
 
 ## Rules & Boundaries
 
-- Fase C (*Agree*) selalu wajib (*Human-Sovereign*); dilarang langsung mengeksekusi implementasi besar tanpa persetujuan pemilik.
-- Dilarang mengikat proses ke plugin atau nama model *hardcoded* maupun direktori global; seluruh langkah berjalan lewat berkas teks dan skill lokal vault (`browsing`, `debate`, `recommend`, `anti-sycophancy`).
-- Dilarang meniru kode atau arsitektur referensi secara buta (*cargo-cult*) tanpa memverifikasi kesesuaian konteks dan lisensi.
-- Fakta eksekusi kode tetap tunduk pada verifikasi deterministik nyata, bukan keyakinan nalar semata.
+- Phase C (*Agree*) is always mandatory (*Human-Sovereign*); never jump straight into large implementations without owner approval.
+- Never bind the workflow to proprietary plugins, hardcoded model names, or global directories; operate solely via vault text files and local skills (`browsing`, `debate`, `recommend`, `anti-sycophancy`).
+- Never cargo-cult reference architectures without verifying context fit and licensing.
+- Execution truth remains governed by deterministic verification tools, never intuition alone.
 
 ## Output & Verification
 
-1. Sketsa kontrak (*caller usage*, tipe data, *signatures*, peta modul) beserta alasan pilihan tercatat jelas sebelum implementasi dimulai dan disetujui pemilik.
-2. Setiap sumber preseden eksternal tercatat pada `raw-kb/SOURCES.md` bila riset dilakukan.
-3. Setelah Fase D, seluruh pemeriksaan deterministik (*typecheck*, tes, *build*) lulus dan deviasi kontrak yang muncul sudah ditangani atau dipicu ulang lewat Fase E.
+1. Contract sketch (caller usage, data types, signatures, module map) and selection rationale are recorded and owner-approved before implementation starts.
+2. Every external precedent source consulted is registered in `raw-kb/SOURCES.md`.
+3. After Phase D, all deterministic checks (typecheck, tests, build) pass and any contract deviations are either resolved cleanly or re-entered via Phase E.

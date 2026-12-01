@@ -8,34 +8,34 @@ description: >-
 
 ## Purpose
 
-Membangun pemahaman utuh atas struktur dan aturan kerja Carik Vault pada **kontak pertama** (ketika belum ada penanda `Orientation completed` di `.agents/Context.md`) atau saat pemilik memanggil `/orient`. Skill ini berjalan 100% bebas-Python: agen memeriksa berkas inti secara menyeluruh di belakang layar, mencatat penanda selesai di `.agents/Context.md`, lalu menyapa pemilik dengan singkat dan ramah tanpa membanjiri layar dengan laporan teknis.
+Build complete understanding of Carik Vault's structure and working rules on **first contact** (when no `Orientation completed` marker exists in `.agents/Context.md`) or when the owner invokes `/orient`. This skill runs 100% Python-free: verify the 9 core files internally, log the completion marker in `.agents/Context.md`, and greet the owner briefly without flooding chat with a technical audit wall.
 
 ## Procedure
 
-1. **Baca 9 berkas inti secara berurutan di belakang layar.** Jangan melompati urutan dan jangan menebak dari ingatan model:
-   - Inti aturan kerja: `SCOPE.md`, `README.md`, `WORKFLOW.md`, dan `AGENTS.md` (ditambah `ATURAN-LOKAL.md` jika tersedia di akar vault).
-   - Ingatan dan log sesi: `.agents/Memory.md`, `.agents/Context.md`, serta `.agents/Lessons.md` (buka berkas di `.agents/memory/` hanya bila relevan dengan tugas aktif).
-   - Panduan gaya dan daftar sumber: `writing-style/prose-writing-style.md` dan `raw-kb/SOURCES.md`.
-   - Bila melanjutkan pekerjaan lama, baca juga pasangan terbaru di `handoff/`.
-2. **Pastikan 9 pokok tata kelola secara internal (tanpa menumpahkannya ke chat):** pastikan agen telah memverifikasi langsung dari berkas aktual tentang (1) peran `AGENTS.md` sebagai satu sumber aturan lintas aplikasi, (2) urutan baca sebelum kerja, (3) pembagian **Zona Kerja Harian** dan **Zona Pendukung**, (4) alur 5 folder di `work/` (`inbox`, `concept`, `drafts`, `canon`, `archive`), (5) prinsip *File-Over-App* dan *Progressive Enhancement*, (6) aturan `raw-kb/SOURCES.md` dan konversi PDF, (7) fungsi `.agents/{Context,Lessons,Memory}.md`, (8) aturan bahasa lugas tanpa menu opsi dan tanpa pertanyaan validasi di akhir pesan, serta (9) daftar 30 skill publik berformat `CARIK-SKILLS-FORMAT.md`. Tampilkan rincian kutipan baris (`file:line`) di chat **hanya jika** pemilik secara eksplisit memintanya.
-3. **Catat penanda selesai secara ringkas di `.agents/Context.md`.** Tambahkan satu entri di bagian paling bawah `.agents/Context.md`:
+1. **Read the 9 core files in order internally.** Never skip files or rely on model recall:
+   - Core governance: `SCOPE.md`, `README.md`, `WORKFLOW.md`, and `AGENTS.md` (plus `ATURAN-LOKAL.md` if present at the vault root).
+   - Memory and session logs: `.agents/Memory.md`, `.agents/Context.md`, and `.agents/Lessons.md` (open `.agents/memory/*.md` files only when relevant to the active task).
+   - Style guide and source registry: `writing-style/prose-writing-style.md` and `raw-kb/SOURCES.md`.
+   - If resuming prior work, also read the highest-priority active pair in `handoff/`.
+2. **Verify 9 governance points internally (do not dump them into chat):** confirm directly from the files (1) `AGENTS.md` as the single cross-app instruction source, (2) mandatory pre-work reading order, (3) **Daily Work Zone** vs **Support Zone**, (4) 5-folder spatial flow under `work/` (`inbox`, `concept`, `drafts`, `canon`, `archive`), (5) *File-Over-App* and *Progressive Enhancement*, (6) `raw-kb/SOURCES.md` provenance and PDF conversion rules, (7) roles of `.agents/{Context,Lessons,Memory}.md`, (8) direct prose without option menus or validation questions, and (9) the 30 public skills under `CARIK-SKILLS-FORMAT.md`. Show `file:line` citations in chat **only** when the owner explicitly asks.
+3. **Append the completion marker concisely to `.agents/Context.md`.** Add one entry at the bottom of `.agents/Context.md`:
    ```markdown
    ## [YYYY-MM-DD] Orientation completed
-   - Orientasi kontak pertama selesai (9 berkas inti dan alur kerja 5-folder Carik Vault terverifikasi).
+   - First-contact orientation complete (9 core files and 5-folder Carik Vault workflow verified).
    ```
-   Jika `.agents/Context.md` belum ada, sampaikan kepada pemilik sebelum membuat berkas baru.
-4. **Sapa pemilik cukup dalam 2 sampai 3 kalimat ramah.** Gunakan Bahasa Indonesia sehari-hari yang sopan dan jelas: kabarkan bahwa Anda sudah membaca aturan dan struktur Carik Vault, sebutkan fokus kerja di `SCOPE.md` saat ini (atau ajak pemilik menyebutkan pekerjaan pertamanya bila `SCOPE.md` masih kosong/awal), lalu tutup dengan pernyataan siap membantu.
+   If `.agents/Context.md` does not exist yet, inform the owner before creating it.
+4. **Greet the owner in 2–3 clear, friendly sentences** in the owner's active language: confirm you have read the vault rules and structure, mention the current focus in `SCOPE.md` (or invite the owner to share their first task if `SCOPE.md` is still blank), and close declaratively.
 
 ## Rules & Boundaries
 
-- Dilarang menampilkan dinding audit teknis 9 poin `file:line` kepada pengguna awam pada sapaan kontak pertama, kecuali diminta secara eksplisit.
-- Dilarang melewati pembacaan berkas asli atau mencatat `Orientation completed` sebelum kesembilan berkas inti benar-benar dibaca.
-- Dilarang menyalin ulang isi aturan ke catatan baru sebagai sumber kebenaran kedua.
-- Lewati orientasi penuh pada sesi berikutnya bila penanda `Orientation completed` sudah tercatat di `.agents/Context.md`; cukup jalankan pembacaan ringan atau `bootstrap`.
-- Seluruh prosedur 100% bebas-Python, bebas Git, dan bebas terminal.
+- Never dump a 9-point `file:line` technical audit wall onto a lay user during first-contact greeting unless explicitly requested.
+- Never skip reading the actual files or log `Orientation completed` before all 9 core files have been read.
+- Never duplicate governance rules into a new note as a competing source of truth.
+- Skip full orientation on later sessions once `Orientation completed` is recorded in `.agents/Context.md`; run light reads or `bootstrap` instead.
+- Entire procedure is 100% Python-free, Git-free, and terminal-free.
 
 ## Output & Verification
 
-1. Kesembilan berkas inti telah dibaca langsung dan dipahami secara internal oleh agen.
-2. Entri `## [YYYY-MM-DD] Orientation completed` tercatat rapi di bagian paling bawah `.agents/Context.md` (terverifikasi dengan membaca ulang bagian akhir berkas).
-3. Balasan chat ke pemilik terdiri atas 2 sampai 3 kalimat ramah berbahasa Indonesia yang menyebut fokus `SCOPE.md` dan ditutup secara deklaratif tanpa daftar audit teknis.
+1. All 9 core files have been read directly and verified internally.
+2. `## [YYYY-MM-DD] Orientation completed` is recorded cleanly at the bottom of `.agents/Context.md` (verified by reading back the end of the file).
+3. Reply to the owner in 2–3 clear sentences referencing `SCOPE.md` with a declarative closer and zero technical audit wall.

@@ -8,43 +8,44 @@ description: >-
 
 ## Purpose
 
-Mengatur pembentukan, koordinasi, verifikasi laporan, audit batas tulis, dan pembubaran tim multi-agen di dalam Herdr (`HERDR_ENV=1`) pada macOS menggunakan sandbox OS (`sandbox-exec`). Seluruh mekanisme operasional dijalankan melalui skrip di `.agents/skills/pane-management/scripts/` sehingga supervisor murni berkoordinasi dan setiap sub-agen bekerja di batas tulis yang saling lepas.
+Coordinate spawning, dispatching, report verification, write-boundary auditing, and teardown for sandboxed multi-agent teams inside Herdr (`HERDR_ENV=1`) on macOS using OS-enforced `sandbox-exec`. All mechanics run via `.agents/skills/pane-management/scripts/` so the supervisor strictly coordinates while every worker operates inside disjoint OS-enforced write boundaries.
 
 ## Procedure
 
-1. **Tetapkan lokasi skrip lokal dan cek platform.** Gunakan direktori `.agents/skills/pane-management` di akar proyek sebagai sumber utama (`PM=".agents/skills/pane-management"`). Pastikan berjalan di dalam Herdr (`HERDR_ENV=1`) dan `sandbox-exec` tersedia di macOS; jika bukan, hentikan dan laporkan.
-2. **Baca pasangan handoff terbaru dan tentukan prefix.** Ambil `handoff/INITIAL-PROMPT-*.txt` terbaru beserta pasangan `handoff/HANDOFF-<suffix>.md`, lalu turunkan `<prefix>` singkat agar `<prefix>-<role>` tidak melebihi 32 karakter (`^[a-z][a-z0-9_-]{0,31}$`).
-3. **Rancang dan uji roster dengan `--dry-run`.** Pilih peran dari `references/roster-archetypes.md` (maksimal 8 sub-agen, 4 per tab; hanya peran `integrator` yang boleh dan wajib menulis `.git/`; semua model Gemini `gemini-*` wajib memakai engine `agy`, bukan `omp`/`pi`). Validasi tanpa menulis berkas lewat:
+1. **Locate local scripts and verify platform.** Set `PM=".agents/skills/pane-management"` at the repository root. Confirm `HERDR_ENV=1` and macOS `sandbox-exec` availability; if unavailable, stop and report.
+2. **Read the active handoff pair and pick a short prefix.** Inspect the highest-priority active pair in `handoff/` and derive a concise `<prefix>` so every `<prefix>-<role>` stays within 32 chars (`^[a-z][a-z0-9_-]{0,31}$`).
+3. **Design and validate the roster with `--dry-run`.** Select roles from `references/roster-archetypes.md` (max 8 sub-agents, 4 per tab; only `integrator` may and must own `.git/`; all Gemini `gemini-*` models must run on engine `agy`, never `omp`/`pi`). Validate with zero side effects:
    ```bash
    jq -n '<roster JSON>' | bash "$PM/scripts/spawn-team.sh" --dry-run -
    ```
-   Perbaiki semua penolakan hingga keluar `ROSTER OK`, sajikan tabel roster kepada pemilik, dan tunggu persetujuan eksplisit sebelum spawn.
-4. **Spawn tim dan verifikasi handshake.** Setelah pemilik menyetujui, jalankan:
+   Fix every validation error until `ROSTER OK`, present the roster table to the owner, and hold spawn until explicit owner approval.
+4. **Spawn the team and run handshakes.** After explicit owner approval, run:
    ```bash
    jq -n '<approved roster JSON>' | bash "$PM/scripts/spawn-team.sh" -
    ```
-   Skrip menulis `roster.json`, `run.env`, `baseline.tsv`, kartu peran (`roles/<name>.md`), profil sandbox (`sandbox/<name>.sb`), `pane-map.md`, meluncurkan tiap agen di bawah `sandbox-exec`, dan mengirim handshake (`references/handshake-templates.md`).
-5. **Catat laporan dan verifikasi kesiapan (`READY n/n`).** Setiap sub-agen melapor lewat `bash "$PM/scripts/report.sh" <supervisor-pane> <name> "STATUS: <DONE|BLOCKED|NEEDS_CONTEXT> — <ringkasan>"`. Supervisor memverifikasi kotak masuk dengan:
+   The script writes `roster.json`, `run.env`, `baseline.tsv`, role cards (`roles/<name>.md`), sandbox profiles (`sandbox/<name>.sb`), and `pane-map.md`, launches each agent under `sandbox-exec`, and sends the English initial handshake (`references/handshake-templates.md`).
+5. **Verify inbound reports (`READY n/n`).** Every worker reports strictly in English via `bash "$PM/scripts/report.sh" <supervisor-pane> <name> "STATUS: <DONE|BLOCKED|NEEDS_CONTEXT> — <summary>"`. The supervisor verifies the durable inbox via:
    ```bash
    bash "$PM/scripts/record-report.sh" --inbox <state_dir>/roster.json
    ```
-   Tangani pane bermasalah (baca pane, perbaiki, atau `teardown-team.sh` + respawn) hingga `READY n/n`, lalu masuk mode siaga sampai pemilik memberi perintah kerja.
-6. **Delegasi, audit batas tulis, dan teardown.** Kirim tugas lewat `herdr agent prompt` ke pane pemiliknya. Sebelum menyatakan satu unit kerja solid, wajib jalankan:
+   Self-heal any stuck pane (read pane, resend, or `teardown-team.sh` + respawn) until `READY n/n`, then stand by for owner dispatch.
+6. **Delegate, audit write boundaries, and tear down.** Dispatch tasks in 100% English via `herdr agent prompt` to each owning pane. Before declaring any work unit solid, run:
    ```bash
    bash "$PM/scripts/audit-writes.sh" <state_dir>/roster.json
    ```
-   (harus exit 0, plus laporan `STATUS: DONE` dari reviewer/auditor). Setelah seluruh pekerjaan selesai, tutup tim dengan `bash "$PM/scripts/teardown-team.sh" <state_dir>/roster.json`.
+   (must exit `0`, paired with independent `STATUS: DONE` review/audit reports). After all work completes, close the team with `bash "$PM/scripts/teardown-team.sh" <state_dir>/roster.json`.
 
 ## Rules & Boundaries
 
-- **Kontrak Supervisor:** supervisor **hanya berkoordinasi** dan dilarang menyunting/membuat/menghapus berkas secara manual, menulis handoff/log, atau menjalankan perintah Git/GH bermutasi (`add`, `commit`, `push`, `merge`, `gh pr create/merge`). Semua perubahan dilakukan pane pekerja atau skrip skill ini.
-- **Batas tulis saling lepas:** tidak boleh ada dua agen dengan jalur tulis sama atau saling menaungi; `.git/` khusus `integrator`; agen read-only memakai `write: []`.
-- **Periksa jalur *Worker Checkpoint* dalam brief delegasi:** saat brief tugas multi-langkah menetapkan `.agents/sessions/workers/<nama-worker>-<slug-tugas>.md`, pastikan jalur itu masuk `write` worker penerima di `roster.json`; bila tidak, perluas batas tulisnya lewat respawn yang disetujui pemilik atau tetapkan jalur *checkpoint* di dalam batas tulis yang sudah ada, sebelum tugas dikirim. Agen read-only (`write: []`) dikecualikan dari *Worker Checkpoint* dan cukup melapor lewat `report.sh`.
-- **Jangan menghapus skrip fungsional** (`spawn-team.sh`, `report.sh`, `record-report.sh`, `audit-writes.sh`, `teardown-team.sh`) dan berkas referensi di folder skill ini.
-- **Gerbang persetujuan:** dilarang melakukan spawn pane sebelum pemilik menyetujui roster, dan dilarang mengirim `/bootstrap` atau tugas sebelum pemilik memerintahkannya.
+- **Tier 2 Constitutional Language Policy (Mandatory 100% English Inter-Agent Protocol):** All inter-agent communication — including `pane-management` role cards, initial handshakes, task delegation prompts, `report.sh` status reports, and single-pane agent-to-subagent prompts/reports — **MUST be conducted strictly in English**. Only direct conversation with the owner mirrors the owner's active language (Tier 3).
+- **Supervisor contract:** the supervisor **coordinates only** and must never manually edit/create/delete project files, write handoffs/logs, or run mutating Git/GH commands (`add`, `commit`, `push`, `merge`, `gh pr create/merge`). All edits belong to worker panes or this skill's scripts.
+- **Disjoint write boundaries:** no two agents may share or nest write paths; `.git/` belongs exclusively to `integrator`; read-only agents use `write: []`.
+- **Verify Worker Checkpoint paths before dispatch:** when a multi-step task brief names `.agents/sessions/workers/<worker>-<slug>.md`, confirm that path is covered by the worker's `write` list in `roster.json` before dispatching; read-only agents (`write: []`) report solely via `report.sh`.
+- **Never delete functional scripts** (`spawn-team.sh`, `report.sh`, `record-report.sh`, `audit-writes.sh`, `teardown-team.sh`) or reference templates in this skill directory.
+- **Approval gates:** never spawn panes before owner approval of the roster, and never send `/bootstrap` or task dispatches before owner authorization.
 
 ## Output & Verification
 
-1. Tahap persiapan: `spawn-team.sh --dry-run -` mencetak `ROSTER OK`, `spawn-team.sh -` keluar dengan kode 0, dan `record-report.sh --inbox` mencapai `READY n/n`.
-2. Tahap penutupan unit kerja: `audit-writes.sh <state_dir>/roster.json` keluar dengan kode 0 tanpa pelanggaran batas tulis.
-3. Laporkan status kesiapan atau hasil audit secara ringkas (maksimal 6 baris pada kesiapan awal) dalam Bahasa Indonesia kepada pemilik.
+1. Setup phase: `spawn-team.sh --dry-run -` prints `ROSTER OK`, `spawn-team.sh -` exits `0`, and `record-report.sh --inbox` reaches `READY n/n`.
+2. Closure phase: `audit-writes.sh <state_dir>/roster.json` exits `0` with zero write-boundary violations.
+3. Deliver readiness or audit summaries concisely (≤6 lines for initial readiness) in the owner's active language.

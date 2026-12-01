@@ -8,37 +8,37 @@ description: >-
 
 ## Purpose
 
-Merekonstruksi teks prosa Bahasa Indonesia hasil AI yang tercemar kalke Inggris, deiksis spasial melayang, subjek tak bernyawa, atau gaya bertele-tele menjadi prosa Indonesia yang alami, logis, dan berpijak pada fakta konkret. Skill ini merujuk pada pedoman tunggal `writing-style/prose-writing-style.md` dan berjalan penuh secara tekstual dengan linter opsional fail-open serta satu-satunya gerbang bahasa `fact_diff.py`.
+Reconstruct AI-generated Indonesian prose contaminated by English calques, floating spatial deictics, artificial inanimate subjects, or wordy syntax into natural, logical, fact-grounded Indonesian prose. Grounded in the single style guide `writing-style/prose-writing-style.md`, running fully via text reasoning with an optional fail-open linter and the sole hard language gate `fact_diff.py`.
 
 ## Procedure
 
-1. **Baca jangkar gaya proyek.** Buka `writing-style/prose-writing-style.md` terlebih dahulu bila tersedia agar seluruh rekonstruksi mengikuti register formal-sederhana, S-P-O-K, dan larangan metafora fisik pada hal bukan benda.
-2. **Zonasi dan lindungi bagian baku.** Pisahkan frontmatter/tabel (biarkan utuh), kutipan verbatim (bekukan total), istilah kerja asing baku (`commit`, `output`, `download`, `branch`), serta nama/ejaan arsip sebelum menyunting tubuh prosa.
-3. **Identifikasi enam kategori kalke utama:**
-   - Kalke spasial & deiksis semu (jangkarkan ke lokasi fisik nyata).
-   - Pergeseran subjek inanimat (dahulukan aktor atau wadah, kecuali fenomena alam/gravitasi).
-   - Asumsi batin narator (ganti dengan pengamatan kasatmata).
-   - Eksplanasi negatif & redundansi (ubah menjadi aksi fisik positif tunggal).
-   - Verba hampa & nominalisasi beruntun (`melakukan pengangkutan` → `mengangkut`).
-   - Klausa relatif & rujukan `-nya` yang terdislokasi (rapikan urutan sebab-akibat dan anteseden).
-4. **Uji kolokasi yang meragukan pada bukti eksternal.** Bila ada pasangan kata yang terasa seperti terjemahan Inggris dan diragukan kewajarannya, periksa di sumber redaksional tepercaya (media nasional bereputasi, KBBI, Badan Bahasa) bila pencarian web tersedia; jika tidak teruji atau tetap cacat struktur, turunkan ke verba dasar yang lugas.
-5. **Rekonstruksi utuh dalam satu lintasan.** Tulis ulang paragraf secara menyatu (bukan tambal-sulam kata per kata) dengan pasif Tipe 2 yang benar untuk Persona 1/2 (`Surat itu saya tulis`, bukan `Surat itu ditulis oleh saya`), tanpa mengarang pelaku manusia fiktif, dan tetap menjaga seluruh entitas, angka, tanggal, serta polaritas negasi.
-6. **Tinjauan dingin & pemeriksaan opsional (fail-open).** Baca ulang hasil secara terpisah untuk mendeteksi sisa kalke atau erosi fakta. Jika `python3` tersedia, jalankan:
+1. **Read the project style anchor.** Open `writing-style/prose-writing-style.md` first when present so all reconstruction follows formal-simple Indonesian register, canonical S-P-O-K, and the ban on physical metaphors for abstract concepts.
+2. **Zone and protect immutable elements.** Separate YAML frontmatter/tables (leave intact), verbatim quotes (freeze completely), established foreign working terms (`commit`, `output`, `download`, `branch`), and archival names/spellings before editing prose.
+3. **Identify six primary Indonesian calque categories:**
+   - Spatial calques & floating deixis (anchor to real physical locations).
+   - Artificial inanimate subjects (lead with actor or container, except natural phenomena/gravity).
+   - Unobserved narrator mind-reading (replace with observable facts).
+   - Negative explanations & redundancy (collapse into one direct positive action).
+   - Light verbs & chained nominalizations (`melakukan pengangkutan` → `mengangkut`).
+   - Dislocated relative clauses & `-nya` antecedents (restore clear causal order and reference).
+4. **Verify doubtful collocations against external evidence.** When a phrase feels like translated English and its naturalness is uncertain, check reputable Indonesian editorial sources (KBBI, Badan Bahasa, national media) if web search is available; if unattested or structurally awkward, simplify to a direct base verb.
+5. **Reconstruct cohesively in one pass.** Rewrite whole paragraphs cleanly (not word-by-word patching) using proper Type-2 passive for Persona 1/2 (`Surat itu saya tulis`, never `Surat itu ditulis oleh saya`), without inventing fictional human actors and preserving every entity, number, date, and negation polarity.
+6. **Cold read & optional verification (fail-open).** Re-read the output independently to catch residual calques or factual drift. When `python3` is available, run:
    ```bash
-   python3 .agents/skills/id-prose/scripts/prose_language_lint.py <berkas-hasil>
-   python3 .agents/skills/anti-translationese/scripts/fact_diff.py <berkas-asli> <berkas-hasil>
+   python3 .agents/skills/id-prose/scripts/prose_language_lint.py <output-file>
+   python3 .agents/skills/anti-translationese/scripts/fact_diff.py <original-file> <output-file>
    ```
-   `prose_language_lint.py` bersifat penasihat (selalu exit 0), sedangkan `fact_diff.py` adalah satu-satunya gerbang deterministik pada lapisan bahasa untuk menjamin paritas entitas, angka, tanggal, dan negasi.
+   `prose_language_lint.py` is advisory (always exits 0); `fact_diff.py` is the sole deterministic gate on the language layer guaranteeing entity, number, date, and negation parity.
 
 ## Rules & Boundaries
 
-- Gunakan `id-prose` untuk rekonstruksi menyeluruh; untuk audit dan perbaikan kalimat terbatas tanpa perombakan total, gunakan `anti-translationese`.
-- Dilarang mengarang aktor manusia baru atau mengubah fakta, angka, tanggal, maupun tingkat kepastian klaim asli.
-- Pertahankan istilah kerja asing yang baku di bidang pembaca; dilarang melakukan indonesianisasi paksa.
-- Hanya `fact_diff.py` yang bertindak sebagai gerbang pemblokir; linter frasa hanya memberi sinyal untuk dinilai ulang oleh penalaran agen.
+- Use `id-prose` for full prose reconstruction; use `anti-translationese` for targeted sentence audits and repairs.
+- Never invent new human actors or alter original facts, numbers, dates, or claim certainty.
+- Preserve established foreign working terms familiar to the reader; never force artificial Indonesianizations.
+- Only `fact_diff.py` acts as a blocking gate; phrase linters provide advisory signals for agent judgment.
 
 ## Output & Verification
 
-1. Teks hasil bersih dari kalke Inggris, subjek inanimat artifisial, verba hampa, dan metafora fisik pada konsep abstrak sesuai `writing-style/prose-writing-style.md`.
-2. Bila Python tersedia, `fact_diff.py` keluar dengan kode 0 (paritas fakta dan negasi terjaga) dan temuan `prose_language_lint.py` sudah ditinjau.
-3. Sajikan teks hasil (atau jalur berkas yang disunting) bersama ringkasan perubahan pokok dan status pemeriksaan fakta.
+1. Output text is free of English calques, artificial inanimate subjects, light verbs, and physical metaphors on abstract concepts per `writing-style/prose-writing-style.md`.
+2. When Python is available, `fact_diff.py` exits `0` (factual and negation parity intact) and all `prose_language_lint.py` flags have been reviewed.
+3. Deliver the revised text (or edited file path) alongside a concise summary of key changes and fact-check status.

@@ -8,26 +8,26 @@ description: >-
 
 ## Purpose
 
-Menahan dorongan rekayasa berlebihan dengan memilih perubahan terkecil yang menyelesaikan masalah secara utuh. Skill ini mengutamakan penghapusan kompleksitas, struktur yang datar, dan keterbacaan bagi manusia yang merawat berkas atau kode di kemudian hari, tanpa mengurangi cakupan tugas maupun verifikasi.
+Counter over-engineering by choosing the smallest complete change that solves the problem cleanly. Prioritizes deleting unnecessary complexity, keeping structures flat, and minimizing reader load for future human maintainers without cutting requested scope or verification.
 
 ## Procedure
 
-1. **Cari yang bisa dihapus sebelum menambah.** Saat merancang atau merapikan solusi, periksa dulu bagian mubazir, kode mati, lapisan perantara, atau aturan duplikat yang dapat dipangkas.
-2. **Jaga struktur tetap datar.** Hindari abstraksi berlapis-lapis. Jika menjawab satu pertanyaan sederhana mengharuskan penelusuran melintasi lebih dari tiga berkas atau lapisan, ratakan strukturnya.
-3. **Satukan keputusan di satu sumber kebenaran.** Jangan mengulang logika atau pilihan yang sama di banyak tempat; simpan di satu titik dan kirim hasilnya sebagai nilai sederhana.
-4. **Kecilkan diff secara sadar.** Pilih perubahan paling ringkas yang langsung menutup akar masalah. Sedikit baris yang jelas selalu mengalahkan kerangka panjang yang terasa "elegan" tetapi melelahkan dirawat.
-5. **Pertanyakan penerusan sinyal berlapis.** Jika sebuah rencana memaksa pelemparan parameter baru menembus banyak tipe, skema, atau lapisan pipa, berhenti sejenak dan cari jalur yang lebih langsung.
-6. **Bersihkan sisa perubahan.** Hapus kode atau konfigurasi mati yang timbul akibat perubahan saat ini, lalu jalankan seluruh pemeriksaan dan uji yang relevan.
+1. **Subtract before adding.** Before introducing new code or docs, look for dead code, redundant layers, obsolete wrappers, or duplicated rules to remove first.
+2. **Keep structures flat.** Avoid multi-layer indirection. If answering one simple question requires tracing through more than three files or layers, flatten the structure.
+3. **Centralize decisions in one source of truth.** Never repeat the same branching logic or configuration across files; compute it once and pass plain values.
+4. **Keep diffs intentionally small.** Pick the most direct change that fixes the root cause. A few clear lines always beat an "elegant" framework that is exhausting to maintain.
+5. **Challenge signal threading.** If a plan forces threading a new parameter through many types, schemas, or pipeline layers, pause and find a more direct design.
+6. **Clean up fallout.** Delete any dead code or stale config left behind by the current change, then run all relevant verification suites.
 
 ## Rules & Boundaries
 
-- Sederhana berarti efisien, bukan ceroboh: dilarang melewatkan cakupan yang diminta pemilik, pengujian, atau verifikasi akhir.
-- Hapus kode mati yang langsung dihasilkan oleh perubahan saat ini; minta persetujuan pemilik sebelum menghapus kode atau berkas lama di luar lingkup perubahan.
-- Dilarang menambah ketergantungan baru, skrip pembantu, atau abstraksi generik untuk masalah yang hanya muncul satu kali.
-- Pegangan utama: jika manusia akan merasa lelah membaca dan merawat hasilnya, rancangannya terlalu rumit dan harus disederhanakan.
+- Simple means lean, never sloppy: never skip owner-requested scope, testing, or final verification.
+- Delete dead code directly caused by the current change; ask owner approval before deleting unrelated legacy code or files outside task scope.
+- Never add new dependencies, helper scripts, or generic abstractions for a one-off problem.
+- Guiding test: if a human maintainer would feel exhausted reading and changing the result, it is too complex and must be simplified.
 
 ## Output & Verification
 
-1. Bandingkan diff akhir terhadap tujuan tugas: setiap baris tambahan memiliki alasan fungsional langsung dan tidak ada lapisan perantara tak perlu.
-2. Seluruh cakupan permintaan terpenuhi dan verifikasi atau uji yang relevan lulus tanpa pengecualian.
-3. Laporkan perubahan secara ringkas kepada pemilik beserta bagian kompleksitas yang berhasil dipangkas dan bukti verifikasinya.
+1. Review the final diff against the task objective: every added line serves a direct functional purpose with zero unnecessary wrapper layers.
+2. All requested scope is delivered and all relevant tests/checks pass without exception.
+3. Report the changes concisely alongside what complexity was removed and the verification evidence.

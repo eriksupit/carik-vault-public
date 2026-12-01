@@ -7,12 +7,7 @@ entities, setting, era, or genre. An optional project overlay may add phrases an
 may revoke a core one with `!allow <phrase>`. A per-line `<!-- lint-ok: reason -->`
 marker exempts its own line and nothing else.
 
-Adopted upstream from file-over-app-film at commit 28a6f78 on 2026-09-22. The five
-built-in regex rules that shipped with it (PROSES, BERDIRI, MEMIKUL, HARGA, and the
-scene-unit rule) were NOT adopted: three carried closed noun lists whose own
-comments conceded the ceiling, and the defect they targeted is an ontological
-category error, which the Carik Charter classifies as Substance. Those rules live
-as prose principles in writing-style/prose-writing-style.md instead.
+The five built-in regex rules that originally accompanied earlier prose linters (PROSES, BERDIRI, MEMIKUL, HARGA, and the scene-unit rule) were NOT adopted: three carried closed noun lists whose own comments conceded the ceiling, and the defect they targeted is an ontological category error, which the Carik Charter classifies as Substance. Those rules live as prose principles in writing-style/prose-writing-style.md instead.
 
 Class B under the Carik Charter: this script ALWAYS exits 0. It reports; it never
 blocks. A finding is a question, never a command.

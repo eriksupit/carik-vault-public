@@ -311,11 +311,11 @@ for ((i = 0; i < n; i++)); do
     (if (.forbidden // [] | length) > 0 then "Explicitly forbidden: " + (.forbidden | map("`" + . + "`") | join(", ")) + "." else empty end),
     "A write that fails with `Operation not permitted` is the boundary working: do not retry it elsewhere; report BLOCKED instead.\n",
     "## Language",
-    "Indonesian when reporting to the supervisor or talking to the owner; English for code, commit messages, and technical docs.\n",
+    "100% English for all inter-agent communication, reports to the supervisor, code, commit messages, and technical docs (Tier 2 policy).\n",
     "## Report-back mandate (mandatory)",
     "When any task finishes, fails, or is blocked, run this BEFORE ending your turn:",
     "```bash",
-    "bash \($report) \($sup) \($name) \"STATUS: <DONE|BLOCKED|NEEDS_CONTEXT> — <ringkasan>\"",
+    "bash \($report) \($sup) \($name) \"STATUS: <DONE|BLOCKED|NEEDS_CONTEXT> — <summary>\"",
     "```",
     "The supervisor does not poll: a task without a delivered report counts as not done. For long tasks, report after each mandate. If the script exits non-zero, say so in your own pane.\n",
     "If your context was compacted or summarized, re-read this card (`\($card)`) before your next action."
@@ -344,7 +344,7 @@ for ((i = 0; i < n; i++)); do
     # agy has no system-prompt flag: the card becomes the first turn (read by the pane's shell, so
     # its UTF-8 text is never re-quoted here), and the card says to re-read it after compaction.
     agy) args=("${AGY_FLAGS[@]}")
-         tail="-i \"\$(printf '%s\\n\\n' 'Role card di bawah ini adalah instruksi sistem untuk seluruh sesi ini. Jangan jalankan tool apa pun sekarang; balas satu kata SIAP lalu tunggu instruksi berikutnya.'; cat $(printf %q "$card"))\"" ;;
+         tail="-i \"\$(printf '%s\\n\\n' 'The role card below is your system instruction for this entire session. Do not run any tools right now; reply with the single word READY and wait for the next instruction.'; cat $(printf %q "$card"))\"" ;;
     *) args=(--append-system-prompt "$card") ;;
   esac
   [ -n "$model" ] && args+=(--model "$model")
@@ -396,9 +396,9 @@ handshaken=()
 for r in "${results[@]}"; do
   IFS='|' read -r a_name a_pane _ _ a_write a_status <<<"$r"
   [ "$a_status" = verified ] || continue
-  msg="[INITIAL HANDSHAKE] Tim \"$prefix\": kamu $a_name. Role card-mu sudah dimuat (sumber: $cwd/$state_dir/roles/$a_name.md). Jangan mengedit file apa pun untuk handshake ini. Jalankan perintah ini; ganti HANYA <ringkas>, salin bagian lain persis tanpa tambahan apa pun:
-bash $REPORT_SH $SUP $a_name \"STATUS: DONE — peran: <ringkas>; write boundary: $a_write; mandat lapor-balik diterima\"
-lalu akhiri giliranmu."
+  msg="[INITIAL HANDSHAKE] Team \"$prefix\": you are $a_name. Your role card is loaded (source: $cwd/$state_dir/roles/$a_name.md). Do not edit any files for this handshake. Run this exact command; replace ONLY <summary>, copy everything else verbatim:
+bash $REPORT_SH $SUP $a_name \"STATUS: DONE — role: <summary>; write boundary: $a_write; report-back mandate accepted\"
+then end your turn."
   herdr agent prompt "$a_name" "$msg" >/dev/null 2>&1 && handshaken+=("$a_name")
 done
 for a_name in "${handshaken[@]}"; do

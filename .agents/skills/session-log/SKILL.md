@@ -8,44 +8,44 @@ description: >-
 
 ## Purpose
 
-Mengelola dua berkas jangkar sesi yang bersifat tambah-saja (*append-only*) untuk mencegah lupa konteks dan pengulangan kesalahan: `.agents/Context.md` (kronologi peristiwa dan posisi kerja saat ini) dan `.agents/Lessons.md` (koreksi serta pelajaran berulang). Jalur utamanya adalah operasi baca dan sunting berkas teks native bebas-Python; skrip Python bersifat opsional fail-open.
+Maintain the two append-only session anchor ledgers that prevent context loss and repeated mistakes: `.agents/Context.md` (chronological events and current working position) and `.agents/Lessons.md` (owner corrections and durable process lessons). Primary path uses native Python-free text reads and edits; Python scripts are optional and fail-open.
 
 ## Procedure
 
-1. **READ — Segarkan konteks tanpa menghabiskan jendela konteks.**
-   - Baca daftar heading (`## `) dan sekitar 20 baris terakhir `.agents/Context.md` untuk menangkap garis waktu dan `Current position` terbaru.
-   - Baca daftar heading (`## `) pada `.agents/Lessons.md` untuk melihat pelajaran yang aktif.
-   - Buka isi entri lama atau berkas di bawah `## Arsip` hanya bila relevan dengan tugas saat ini. Pembacaan penuh hanya dilakukan jika pemilik melaporkan agen melenceng/halusinasi dan indeks heading belum cukup menjelaskan penyebabnya.
-2. **APPEND — Catat unit kerja bermakna.** Tambahkan entri baru di bagian paling bawah (jangan menulis ulang entri lama):
-   - Ke `.agents/Context.md` (setelah milestone, keputusan penting, umpan balik besar, atau hambatan teratasi):
+1. **READ — Refresh context without burning the context window.**
+   - Read the heading index (`## `) and last ~20 lines of `.agents/Context.md` to capture the timeline and latest `Current position`.
+   - Read the heading index (`## `) of `.agents/Lessons.md` to review active lessons.
+   - Open older entries or archives linked under `## Arsip` only when relevant to the active task. Perform a full read only if the owner reports drift/hallucination and the heading index is insufficient to diagnose why.
+2. **APPEND — Record meaningful work units.** Append new entries at the very bottom (never rewrite older entries):
+   - To `.agents/Context.md` (after milestones, major decisions, significant feedback, or resolved blockers):
      ```markdown
-     ## [YYYY-MM-DD HH:MM] <judul mandiri yang menyebut peristiwa utama>
-     - What happened: <satu baris>
-     - Result: <satu baris>
-     - Current position: <satu baris>
+     ## [YYYY-MM-DD HH:MM] <self-contained heading naming the main event>
+     - What happened: <one line>
+     - Result: <one line>
+     - Current position: <one line>
      ```
-   - Ke `.agents/Lessons.md` (setelah koreksi pemilik, kesalahan yang terdeteksi sendiri, atau temuan penting):
+   - To `.agents/Lessons.md` (after owner corrections, self-caught mistakes, or durable insights):
      ```markdown
-     ## [YYYY-MM-DD HH:MM] <judul mandiri yang menyebut inti pelajaran>
-     - Lesson: <satu baris instruksi yang harus diikuti>
-     - Why: <satu baris bukti atau pemicu>
+     ## [YYYY-MM-DD HH:MM] <self-contained heading naming the core lesson>
+     - Lesson: <one-line actionable rule to follow>
+     - Why: <one-line evidence or trigger>
      ```
-3. **INIT — Buat berkas jangkar baru bila belum ada.** Jika `.agents/Context.md` atau `.agents/Lessons.md` belum ada, buat dengan judul header, aturan append-only, dan contoh format entri. Jika sudah ada isinya, jangan menimpa diam-diam; rekomendasikan `ARCHIVE` dulu sebelum `INIT`.
-4. **ARCHIVE — Rotasi parsial non-destruktif ke `.agents/archive/`.** Jalankan hanya atas permintaan pemilik atau saat penutupan sesi ketika berkas melewati batas (misalnya >64 KiB atau >100 entri):
-   - **Jalur utama bebas-Python:** pindahkan entri-entri lama ke `.agents/archive/<Context|Lessons>-YYYY-MM-DD-HHMM.md` sambil menyisakan sekitar 30 entri terbaru di berkas induk, lalu catat tautan arsip, jumlah entri, dan rentang tanggalnya pada bagian `## Arsip` di bagian atas berkas induk (tanpa mengarang checksum SHA-256).
-   - **Jalur opsional Python (fail-open):** bila `python3` dan `scripts/governance_store.py` tersedia, jalankan `python3 scripts/governance_store.py rotate-anchors && python3 scripts/governance_store.py check`.
-5. **PURGE — Kosongkan ke templat (destruktif, khusus perintah eksplisit).** Tahan eksekusi sampai pemilik memberi konfirmasi eksplisit tanpa ambigu (misalnya mengetik `ya hapus` atau flag `--confirm`); kata "ya" atau "ok" saja tidak cukup.
+3. **INIT — Create missing anchor files.** If `.agents/Context.md` or `.agents/Lessons.md` is absent, create it with standard frontmatter, heading, append-only rule, and entry format. If content already exists, never overwrite silently; recommend `ARCHIVE` before `INIT`.
+4. **ARCHIVE — Non-destructive partial rotation to `.agents/archive/`.** Run only on owner request or at session closure when an anchor exceeds thresholds (>64 KiB or >100 entries):
+   - **Python-free primary path:** move older entries into `.agents/archive/<Context|Lessons>-YYYY-MM-DD-HHMM.md` while retaining the newest ~30 entries in the parent file, then record the archive link, entry count, and date range under `## Arsip` near the top of the parent file (never fabricate SHA-256 checksums).
+   - **Optional Python path (fail-open):** when `python3` and `scripts/governance_store.py` are available, run `python3 scripts/governance_store.py rotate-anchors && python3 scripts/governance_store.py check`.
+5. **PURGE — Reset to template (destructive, explicit command only).** Hold execution until unambiguous explicit owner confirmation (e.g., typing `confirm purge` or `--confirm`); a bare "yes" or "ok" is insufficient.
 
 ## Rules & Boundaries
 
-- Berkas bersifat **append-only** selama sesi aktif: dilarang menyunting atau menghapus entri lama di luar prosedur `ARCHIVE` atau `PURGE` terkonfirmasi.
-- Pisahkan isi secara tegas: `Context.md` hanya untuk peristiwa dan posisi kerja; `Lessons.md` hanya untuk koreksi dan pelajaran.
-- Tulis judul heading secara mandiri (sebutkan peristiwa atau aturannya, bukan label samar seperti `Catatan sesi`), dan jaga tiap entri ringkas (maksimal 4 baris).
-- Jangan melakukan `APPEND` pada setiap pemanggilan tool kecil agar sinyal tetap bersih.
-- Jangan pernah memalsukan checksum saat mengarsipkan secara manual tanpa alat hash.
+- Anchors are strictly **append-only** during active sessions: never edit or delete prior entries outside `ARCHIVE` or confirmed `PURGE`.
+- Keep roles separate: `Context.md` logs events and current position only; `Lessons.md` logs corrections and lessons only.
+- Write self-contained headings naming the concrete event or rule (never generic labels like `Session notes`), and keep each entry concise (≤4 lines).
+- Do not `APPEND` on every minor tool call; keep signal-to-noise high.
+- Never fabricate checksums when archiving manually without hash tooling.
 
 ## Output & Verification
 
-1. Untuk `APPEND`: baca ekor `.agents/Context.md` atau `.agents/Lessons.md` untuk memastikan entri baru tercatat di bawah tanpa merusak entri lama.
-2. Untuk `ARCHIVE`: pastikan berkas arsip baru ada di `.agents/archive/`, berkas induk masih menyimpan entri terbaru, dan tautan `## Arsip` sesuai.
-3. Laporkan ringkas operasi yang dijalankan (`READ`, `APPEND`, `INIT`, `ARCHIVE`, atau `PURGE`) dan lokasi berkas yang diperbarui.
+1. For `APPEND`: read the tail of `.agents/Context.md` or `.agents/Lessons.md` to confirm the new entry landed cleanly without corrupting prior entries.
+2. For `ARCHIVE`: confirm the new archive file exists under `.agents/archive/`, the parent retains the newest entries, and the `## Arsip` link matches.
+3. Report concisely which operation ran (`READ`, `APPEND`, `INIT`, `ARCHIVE`, or `PURGE`) and which files were updated.

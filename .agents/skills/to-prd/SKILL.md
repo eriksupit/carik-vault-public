@@ -8,31 +8,31 @@ description: >-
 
 ## Purpose
 
-Menyintesis konteks percakapan, hasil wawancara desain, dan pemahaman basis kode saat ini menjadi satu dokumen *Product Requirements Document* (PRD) berbasis Markdown terbuka di `work/research/YYYY-MM-DD--<topik>-prd.md`. Skill ini mematuhi *File-Over-App* tanpa bergantung pada *issue tracker* eksternal maupun skrip instalasi pihak ketiga.
+Synthesize current conversation context, design interview outcomes, and codebase understanding into one open plain-text Markdown Product Requirements Document (PRD) at `work/research/YYYY-MM-DD--<topic>-prd.md`. Strictly obeys *File-Over-App* with zero dependency on external issue trackers or third-party CLI installs.
 
 ## Procedure
 
-1. **Verifikasi kondisi proyek tanpa mewawancarai ulang.** Baca berkas relevan di repositori, glosarium domain, catatan *scratchpad*, dan ADR terkait agar PRD memakai istilah kanonis yang akurat. Jika konteks masih penuh ambiguitas kritis, arahkan ke `grill-with-docs` lebih dulu.
-2. **Tentukan *seam* pengujian perilaku.** Identifikasi batas antarmuka (*seam*) tertinggi tempat perilaku fitur akan diuji (utamakan *seam* yang sudah ada). Sampaikan usulan *seam* tersebut bersama ringkasan *Summary-First* kepada pemilik sebelum menulis berkas PRD.
-3. **Susun berkas PRD di `work/research/YYYY-MM-DD--<slug-topik>-prd.md`** setelah persetujuan *Summary-First*, memakai frontmatter YAML standar (`title`, `date`, `updated`, `type: prd`, `status: draft`, `tags`) dan struktur tujuh bagian:
-   - `## Problem Statement` — masalah nyata dari sudut pandang pengguna.
-   - `## Solution` — solusi yang ditawarkan dari sudut pandang pengguna.
-   - `## User Stories` — daftar bernomor menyeluruh dengan pola `Sebagai <aktor>, saya ingin <fitur>, agar <manfaat>`.
-   - `## Implementation Decisions` — modul yang dibuat/diubah, kontrak antarmuka, keputusan arsitektur, skema, dan interaksi penting tanpa menempel jalur berkas rapuh atau potongan kode panjang yang cepat usang (kecuali skema/tipe ringkas hasil verifikasi).
-   - `## Testing Decisions` — perilaku eksternal yang diuji, modul target, dan pola uji rujukan.
-   - `## Out of Scope` — batas tegas yang tidak dikerjakan.
-   - `## Further Notes` — catatan tambahan beserta tautan sumber preseden arsitektur dari `raw-kb/SOURCES.md`.
-4. **Baca ulang berkas PRD** untuk memastikan tidak ada fakta yang dikarang dan seluruh tujuh bagian lengkap.
+1. **Ground in project files without re-interviewing.** Read relevant repository files, domain glossaries, scratchpads, and ADRs so the PRD uses accurate canonical terminology. If critical ambiguities remain unresolved, run `grill-with-docs` first.
+2. **Identify behavioral testing seams.** Name the highest-level interface seam where feature behavior will be tested (preferring existing seams). Present the proposed seam alongside a Summary-First preview before writing the PRD.
+3. **Write the PRD at `work/research/YYYY-MM-DD--<topic-slug>-prd.md`** after Summary-First approval, using standard YAML frontmatter (`title`, `date`, `updated`, `type: prd`, `status: draft`, `tags`) and seven mandatory sections:
+   - `## Problem Statement` — the real problem from the user's perspective.
+   - `## Solution` — the proposed solution from the user's perspective.
+   - `## User Stories` — comprehensive numbered stories (`As a <role>, I want <capability>, so that <benefit>`).
+   - `## Implementation Decisions` — modules created/modified, interface contracts, architectural decisions, schemas, and key interactions without fragile line-level paths or long code dumps (except concise verified schemas/types).
+   - `## Testing Decisions` — externally observable behaviors to test, target modules, and reference test patterns.
+   - `## Out of Scope` — explicit exclusions.
+   - `## Further Notes` — additional context plus links to registered architectural precedent sources in `raw-kb/SOURCES.md`.
+4. **Read back the PRD** to verify zero fabricated facts and full completion of all seven sections.
 
 ## Rules & Boundaries
 
-- Dilarang memublikasikan PRD ke *issue tracker* eksternal atau mewajibkan perintah instalasi pihak ketiga; keluaran primer selalu berkas teks terbuka di `work/research/`.
-- Dilarang menimpa berkas PRD lama untuk topik yang berbeda; tambahkan akhiran angka bila nama berkas sudah terpakai.
-- Penulisan berkas wajib didahului persetujuan *Summary-First* dan bebas dari kredensial atau rahasia.
-- Berjalan 100% bebas-Python tanpa ketergantungan pada direktori global maupun aplikasi Obsidian sebagai *runtime*.
+- Never publish PRDs to external issue trackers or require third-party install commands; the primary artifact is always an open plain-text file under `work/research/`.
+- Never overwrite an older PRD for a different topic; append a numeric suffix if the filename is taken.
+- Writing requires Summary-First owner approval and must contain zero secrets or credentials.
+- Runs 100% Python-free with zero dependency on global directories or Obsidian as a runtime.
 
 ## Output & Verification
 
-1. Berkas `work/research/YYYY-MM-DD--<slug-topik>-prd.md` ada, ber-frontmatter YAML valid, dan memuat ketujuh bagian wajib secara lengkap.
-2. Baca ulang berkas untuk memastikan istilah sesuai glosarium proyek, seluruh keputusan berasal dari konteks terverifikasi, dan tidak ada rujukan *issue tracker* eksternal.
-3. Laporkan lokasi berkas PRD dan ringkasan cakupannya dalam Bahasa Indonesia lugas dengan penutup deklaratif.
+1. `work/research/YYYY-MM-DD--<topic-slug>-prd.md` exists with valid YAML frontmatter and all seven required sections complete.
+2. Readback confirms canonical glossary alignment, verified decisions only, and zero external issue-tracker dependencies.
+3. Report the PRD path and concise scope summary declaratively in the owner's active language.

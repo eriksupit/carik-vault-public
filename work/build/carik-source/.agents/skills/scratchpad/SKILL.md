@@ -8,30 +8,30 @@ description: >-
 
 ## Purpose
 
-Menyediakan ruang catat hidup berbasis berkas teks terbuka selama diskusi panjang, curah gagasan, atau perumusan konsep berlangsung agar butir keputusan dan perubahan arah tidak hilang saat obrolan memanjang. Skill ini berjalan penuh secara bebas-Python tanpa skrip pemantau *context window* di seluruh aplikasi GUI maupun CLI.
+Maintain an open plain-text live discussion scratchpad during extended exploration, brainstorming, or concept framing so key decisions and direction shifts are never lost as conversations grow. Runs 100% Python-free with zero context-window scripts across all GUI and CLI apps.
 
 ## Procedure
 
-1. **Kenali waktu yang tepat untuk membuka atau memperbarui *scratchpad*:**
-   - **Proaktif (semantik):** begitu obrolan penjajakan mencapai minimal 3 putaran substantif, memunculkan minimal 2 keputusan atau revisi yang saling berkaitan, atau mulai membahas beberapa berkas sekaligus, beri tahu pemilik secara singkat dan sarankan pencatatan ke `.agents/sessions/`.
-   - **Permintaan langsung:** jalankan segera setiap kali pemilik meminta obrolan dicatat ke *scratchpad*.
-2. **Tetapkan nama berkas tanpa menimpa catatan lama.** Gunakan pola `.agents/sessions/YYYY-MM-DD--<slug-topik>-scratchpad.md` (buat folder `.agents/sessions/` bila belum ada). Jika *scratchpad* untuk topik dan tanggal yang sama sudah ada, perbarui isinya secara rapi; jangan menimpa *scratchpad* dari tanggal atau topik lain.
-3. **Susun isi dalam tiga bagian tetap.** Awali dengan YAML *frontmatter* (`title`, `date`, `updated`, `type: session-scratchpad`, `status: draft`, `tags`) yang diisi otomatis oleh agen, diikuti tiga bagian:
-   - `## 1. Rumusan Terpadu` berisi rangkuman paling mutakhir atas konsep, rencana, atau kesepakatan sementara saat ini.
-   - `## 2. Catatan Putaran Diskusi` berisi ringkasan kronologis per putaran (usulan, koreksi, alasan, dan keputusan pemilik).
-   - `## 3. Poin Terbuka dan Tindak Lanjut` berisi pertanyaan yang belum diputuskan serta daftar langkah kerja berikutnya (misalnya draf yang siap dipindahkan ke `work/concept/`, `work/drafts/`, `work/canon/`, atau `notes/`).
-4. **Jaga pemisahan peran antar-ruang ingatan Carik Vault.** Gunakan *scratchpad* khusus sebagai papan coretan selama diskusi masih bergerak, dan jangan mencampurkannya dengan `notes/meeting-minutes/` (notulen rapat resmi lewat `notulen`), `.agents/Memory.md` (fakta jangka panjang lewat `remember`), `.agents/Context.md` (log kejadian sesi lewat `session-log`), atau `handoff/` (paket serah-terima tutup sesi).
-5. **Baca ulang berkas sebelum melapor.** Periksa kembali berkas `.agents/sessions/YYYY-MM-DD--<slug-topik>-scratchpad.md` yang baru ditulis, lalu laporkan lokasinya secara deklaratif kepada pemilik.
+1. **Recognize when to open or update a scratchpad:**
+   - **Proactive (semantic):** once an exploratory conversation reaches $\ge 3$ substantive turns, produces $\ge 2$ interrelated decisions or revisions, or spans multiple files, notify the owner briefly and recommend logging to `.agents/sessions/`.
+   - **Direct request:** run immediately whenever the owner asks to save the discussion to a scratchpad.
+2. **Choose a non-destructive filename.** Use `.agents/sessions/YYYY-MM-DD--<topic-slug>-scratchpad.md` (create `.agents/sessions/` if missing). Update the existing file if the same date and topic already exist; never overwrite scratchpads from another date or topic.
+3. **Structure the file into three fixed sections.** Start with YAML frontmatter (`title`, `date`, `updated`, `type: session-scratchpad`, `status: draft`, `tags`) maintained automatically by the agent, followed by:
+   - `## 1. Consolidated Summary` — the most up-to-date synthesis of the concept, plan, or working agreement.
+   - `## 2. Discussion Turn Log` — chronological per-turn record of proposals, corrections, rationale, and owner decisions.
+   - `## 3. Open Points and Next Steps` — unresolved questions and concrete next actions (e.g., drafts ready to move into `work/concept/`, `work/drafts/`, `work/canon/`, or `notes/`).
+4. **Preserve separation across memory layers.** Use scratchpads exclusively as working boards for active discussions; never mix them with `notes/meeting-minutes/` (`notulen`), `.agents/Memory.md` (`remember`), `.agents/Context.md` (`session-log`), or `handoff/` (session transition packages).
+5. **Read back before reporting.** Verify `.agents/sessions/YYYY-MM-DD--<topic-slug>-scratchpad.md` directly and report its path declaratively.
 
 ## Rules & Boundaries
 
-- Dilarang bergantung pada skrip pendeteksi *context window*, Python, direktori global di luar vault, atau aplikasi Obsidian sebagai syarat jalan.
-- Dilarang mencatat kata sandi, kunci API, token rahasia, atau kredensial pribadi ke dalam `.agents/sessions/`.
-- Dilarang menghapus atau menimpa berkas *scratchpad* dari hari atau topik sebelumnya agar riwayat pemikiran tetap terjaga.
-- Sebelum memindahkan hasil rumusan dari *scratchpad* menjadi dokumen tetap di `work/concept/`, `work/drafts/`, `work/canon/`, `notes/`, `AGENTS.md`, `CREATIVE-LAW.md`, atau `.agents/Memory.md`, sampaikan ringkasan tujuan dan pokok isinya terlebih dahulu untuk disetujui pemilik.
+- Never depend on context-window detection scripts, Python, external global directories, or Obsidian as runtime prerequisites.
+- Never write passwords, API keys, secret tokens, or private credentials into `.agents/sessions/`.
+- Never delete or overwrite scratchpads from previous dates or topics.
+- Before promoting content from a scratchpad into `work/concept/`, `work/drafts/`, `work/canon/`, `notes/`, `AGENTS.md`, `CREATIVE-LAW.md`, or `.agents/Memory.md`, present a concise summary of purpose and key points for owner approval first.
 
 ## Output & Verification
 
-1. Berkas `.agents/sessions/YYYY-MM-DD--<slug-topik>-scratchpad.md` tersimpan lengkap dengan YAML *frontmatter* dan tiga bagian baku (`Rumusan Terpadu`, `Catatan Putaran Diskusi`, `Poin Terbuka dan Tindak Lanjut`).
-2. Hasil baca ulang membuktikan tidak ada bagian yang terpotong dan tidak ada data kredensial rahasia yang ikut tertulis.
-3. Laporkan jalur berkas dan intisari pembaruan yang baru dicatat dalam Bahasa Indonesia lugas dengan penutup deklaratif.
+1. `.agents/sessions/YYYY-MM-DD--<topic-slug>-scratchpad.md` exists with valid YAML frontmatter and all three standard sections (`Consolidated Summary`, `Discussion Turn Log`, `Open Points and Next Steps`).
+2. Readback confirms no truncation and zero leaked credentials.
+3. Report the file path and key recorded updates concisely in the owner's active language with a declarative closer.

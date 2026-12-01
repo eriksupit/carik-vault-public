@@ -4,11 +4,11 @@ description: Run first-contact vault orientation via the orient skill (with dire
 
 # /orient
 
-Jalankan skill **`orient`** melalui Skill tool bila tersedia. Jika aplikasi AI Anda tidak memiliki Skill tool, baca langsung berkas `.agents/skills/orient/SKILL.md` lalu ikuti seluruh langkah pada bagian `## Procedure`.
+Invoke the **`orient`** skill via the Skill tool when available. If your AI app lacks a Skill tool, read `.agents/skills/orient/SKILL.md` directly and follow every step under `## Procedure`.
 
-Ringkasan alur (100% bebas-Python):
-1. Baca berkas kanonis berurutan: `SCOPE.md` → `README.md` → `WORKFLOW.md` → `AGENTS.md`, diikuti `.agents/Memory.md`, indeks heading dan entri terbaru `.agents/Context.md` dan `.agents/Lessons.md`, serta `writing-style/prose-writing-style.md` dan `raw-kb/SOURCES.md`.
-2. Jawab seluruh 9 butir cek pemahaman dengan sitasi `file:line` langsung dari berkas aktual.
-3. Catat penanda `## [YYYY-MM-DD] Orientation completed` di bagian paling bawah `.agents/Context.md`.
+Workflow summary (100% Python-free):
+1. Read canonical files in order: `SCOPE.md` → `README.md` → `WORKFLOW.md` → `AGENTS.md`, followed by `.agents/Memory.md`, the heading index and newest entries of `.agents/Context.md` and `.agents/Lessons.md`, plus `writing-style/prose-writing-style.md` and `raw-kb/SOURCES.md`.
+2. Verify all 9 governance points internally against the live files (cite `file:line` in chat only if the owner explicitly asks).
+3. Append `## [YYYY-MM-DD] Orientation completed` at the bottom of `.agents/Context.md`.
 
 $ARGUMENTS
