@@ -22,6 +22,7 @@ Menutup sesi kerja secara rapi melalui satu pintu untuk alur non-coding agar sel
 
 ## Rules & Boundaries
 
+- **Persona pemilik tidak disalin.** Bila `AGENTS.md` vault memuat aturan persona pemilik (`PERSONA-PEMILIK.md`), patuhi larangan menyalin di aturan itu: jangan menyalin, mengutip, atau memparafrasakan isi profil ke rekap `notes/`, `.agents/Context.md`, `.agents/Lessons.md`, `.agents/Memory.md`, `.agents/memory/`, handoff, scratchpad, arsip, indeks pengetahuan, cermin memori aplikasi, atau keluaran yang akan dibagikan, termasuk saat membaca catatan dari sesi pengisian profil. Jangan membuat indeks, snapshot, atau log sesi untuk pengisian profil.
 - Seluruh langkah non-destruktif (menulis rekap sesi baru ke `notes/`, menambah entri ke `.agents/Context.md` dan `.agents/Lessons.md`, menyimpan fakta baru ke `.agents/Memory.md`, menyelaraskan `SCOPE.md` bila berubah, dan membuat pasangan `handoff` saat sesi berlanjut) wajib dijalankan langsung tanpa menunggu syarat "bila diminta".
 - Tindakan berpotensi destruktif atau mengubah keadaan luar — menimpa berkas lama, menghapus atau mengosongkan (`PURGE`) log maupun arsip, serta menjalankan `git commit` atau `git push` — wajib ditahan sampai pemilik memberi persetujuan eksplisit.
 - Skill ini khusus penutupan sesi kerja non-coding: tidak menjalankan audit diff kode paksa, rangkaian tes perangkat lunak, maupun pengelolaan cabang Git.

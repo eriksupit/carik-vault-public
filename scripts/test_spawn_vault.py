@@ -442,6 +442,68 @@ class TestSpawnVault(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                 self.assertTrue((target / "AGENTS.md").is_file())
 
+    def test_fresh_vault_ships_persona_ignores_and_no_private_files(self):
+        source = self._source_with_cache_litter()
+        for rel in (
+            "PERSONA-PEMILIK.md",
+            "profiles/app-build/templates/PERSONA-PEMILIK.md",
+            ".agents/skills/bootstrap/PERSONA-PEMILIK.md",
+            "profiles/app-build/backup-vault-contoh.zip",
+            ".agents/skills/bootstrap/backup-lama.zip",
+        ):
+            (source / rel).write_text("SINTETIS-PERSONA", encoding="utf-8")
+        target = self.temp_dir / "fresh"
+        zip_out = self.temp_dir / "fresh.zip"
+        ok, msg = spawn_vault.spawn_vault(
+            target_dir=target, project_name="Fresh", vault_source=source, archive_zip_path=zip_out
+        )
+        self.assertTrue(ok, msg)
+        self.assertTrue((target / "AGENTS.md").is_file())
+        lines = (target / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("PERSONA-PEMILIK.md", lines)
+        self.assertIn("backup-*.zip", lines)
+        private = lambda name: name.lower() == "persona-pemilik.md" or (name.startswith("backup-") and name.endswith(".zip"))
+        self.assertEqual([], [str(p) for p in target.rglob("*") if private(p.name)])
+        with zipfile.ZipFile(zip_out) as zf:
+            self.assertEqual([], [n for n in zf.namelist() if private(Path(n).name)])
+
+    def test_archive_zip_rejects_nonempty_target_before_any_write(self):
+        target = self.temp_dir / "dirty"
+        target.mkdir()
+        (target / "stray.txt").write_text("keep", encoding="utf-8")
+        zip_out = self.temp_dir / "dirty.zip"
+        zip_out.write_bytes(b"OLD-ZIP")
+        for allow_existing in (False, True):
+            with self.subTest(allow_existing=allow_existing):
+                ok, msg = spawn_vault.spawn_vault(
+                    target_dir=target, project_name="Dirty", vault_source=VAULT_ROOT,
+                    archive_zip_path=zip_out, allow_existing=allow_existing,
+                )
+                self.assertFalse(ok)
+                self.assertIn("archive-zip", msg)
+                self.assertEqual(["stray.txt"], [p.name for p in target.iterdir()])
+                self.assertEqual(b"OLD-ZIP", zip_out.read_bytes())
+
+    def test_cli_archive_zip_rejects_nonempty_target(self):
+        target = self.temp_dir / "proj"
+        target.mkdir()
+        (target / "stray.txt").write_text("keep", encoding="utf-8")
+        zip_out = self.temp_dir / "out" / "proj.zip"
+        zip_out.parent.mkdir()
+        zip_out.write_bytes(b"OLD-ZIP")
+        cases = {
+            "external-staging": ((), {"VAULT_ALLOW_EXTERNAL": str(zip_out.parent)}),
+            "local-allow-existing": (("--allow-external", "--allow-existing"), None),
+        }
+        for name, (args, env) in cases.items():
+            with self.subTest(name):
+                result = self._run_cli("--target", str(target), "--archive-zip", str(zip_out), *args, extra_env=env)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("archive-zip", result.stderr)
+                self.assertEqual(["stray.txt"], [p.name for p in target.iterdir()])
+                self.assertEqual(b"OLD-ZIP", zip_out.read_bytes())
+                self.assertEqual(["proj.zip"], [p.name for p in zip_out.parent.iterdir()])
+
 
 if __name__ == "__main__":
     unittest.main()

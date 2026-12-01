@@ -135,6 +135,7 @@ SOVEREIGN_PATTERNS = (
     ".agents/memory",
     ".agents/approvals",
     ".agents/telemetry",
+    "PERSONA-PEMILIK.md",
 )
 
 ALLOWED_EXACT_FILES = {
@@ -199,9 +200,11 @@ def assert_not_sovereign(target_root: Path, destination_path: Path) -> None:
             f"Destination '{canonical_dest}' is not inside vault '{canonical_vault}'"
         )
 
-    # 2. Check Sovereign blacklist
+    # 2. Check Sovereign blacklist (case-insensitive: case-insensitive filesystems alias spellings)
+    rel_fold = rel_path.casefold()
     for sov in SOVEREIGN_PATTERNS:
-        if rel_path == sov or rel_path.startswith(sov.rstrip("/") + "/"):
+        sov_fold = sov.casefold().rstrip("/")
+        if rel_fold == sov_fold or rel_fold.startswith(sov_fold + "/"):
             raise SovereignViolationError(
                 f"Security Violation: Attempted write to Sovereign Canon '{rel_path}' in vault '{canonical_vault}'"
             )

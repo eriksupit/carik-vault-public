@@ -12,12 +12,12 @@ Membuat cadangan Carik Vault dalam satu berkas `.zip` yang bersih tanpa menyerta
 
 ## Procedure
 
-1. **Pastikan kebersihan isi sebelum mencadangkan.** Ingatkan pemilik agar tidak menaruh kata sandi mentah, token API, atau berkas `.env` di dalam folder vault. Bila arsip dibuat untuk disimpan juga di dalam vault, gunakan nama `backup-<nama-vault>-YYYY-MM-DD-HHMM.zip` di folder `work/archive/`.
+1. **Pastikan kebersihan isi sebelum mencadangkan.** Ingatkan pemilik agar tidak menaruh kata sandi mentah, token API, atau berkas `.env` di dalam folder vault. Bila arsip dibuat untuk disimpan juga di dalam vault, gunakan nama `backup-<nama-vault>-YYYY-MM-DD-HHMM.zip` di folder `work/archive/` agar cocok dengan pola `backup-*.zip` di `.gitignore`.
 2. **Jalur Utama (Bebas Terminal, untuk Semua Pengguna Awam):**
    - **Langkah 1 (Kompres menjadi ZIP):**
      - **macOS (Finder):** buka folder induk tempat Carik Vault disimpan, klik kanan pada folder vault Anda, lalu klik **Compress "<nama-folder>"** (Kompres).
      - **Windows (File Explorer):** buka folder induk tempat Carik Vault disimpan, klik kanan pada folder vault Anda, lalu pilih **Compress to -> ZIP file** (atau **Send to -> Compressed (zipped) folder**).
-     Ubah nama berkas `.zip` yang terbentuk menjadi `backup-<nama-vault>-YYYY-MM-DD.zip` agar tanggal cadangannya mudah dikenali.
+     Biarkan berkas `.zip` terbentuk di folder induk, di luar folder vault. Ubah namanya menjadi `backup-<nama-vault>-YYYY-MM-DD.zip` agar tanggal cadangannya mudah dikenali; jangan memindahkan arsip ke dalam folder vault sebelum namanya diawali `backup-`.
    - **Langkah 2 (Unggah ke Google Drive):** buka `https://drive.google.com` di browser (atau buka folder **Google Drive** di Finder / File Explorer), masuk ke folder penyimpanan cadangan Anda, lalu seret (*drag-and-drop*) berkas `.zip` tadi ke dalamnya hingga muncul tanda unggahan selesai.
 3. **Jalur Opsional Otomatis (Lingkungan CLI / Terminal bila tersedia, *fail-open*):**
    - Jika aplikasi AI memiliki akses terminal dan pemilik menginginkan pembuatan arsip otomatis di `work/archive/backup-<nama-vault>-YYYY-MM-DD-HHMM.zip`, jalankan dari akar vault:
@@ -47,6 +47,7 @@ Membuat cadangan Carik Vault dalam satu berkas `.zip` yang bersih tanpa menyerta
 - Riwayat `.git/` tidak ikut dicadangkan pada jalur otomatis agar ukuran berkas tetap ringan.
 - Dilarang memakai OAuth, `rclone`, API eksternal, atau memasang perangkat lunak tambahan.
 - Dilarang mengklaim cadangan sudah tersimpan di Google Drive sebelum berkasnya terbukti tersalin di folder Drive Desktop atau pemilik mengonfirmasi unggahan manual selesai.
+- Cadangan ini bersifat pribadi. Arsip dapat memuat `PERSONA-PEMILIK.md`, jadi cadangan di Google Drive pribadi boleh menyimpannya, tetapi arsip cadangan dilarang dibagikan. Untuk salinan yang akan dibagikan, buat salinan terpisah tanpa `PERSONA-PEMILIK.md` dan tanpa berkas `backup-*.zip`.
 
 ## Output & Verification
 

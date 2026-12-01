@@ -35,6 +35,7 @@ DEFAULT_RELEASE_ZIP_URL = (
 
 DEFAULT_PROTECTED_USER_PATHS = (
     "SCOPE.md",
+    "PERSONA-PEMILIK.md",
     "ATURAN-LOKAL.md",
     "work/",
     "notes/",
@@ -72,6 +73,8 @@ def _is_upstream_allowed(
     upstream_skills: set[str],
     protected_user_paths: list[str],
 ) -> bool:
+    if rel_posix.casefold() == "persona-pemilik.md":
+        return False
     if _matches_prefix(rel_posix, protected_user_paths):
         return False
     if _matches_prefix(rel_posix, DEFAULT_PROTECTED_USER_PATHS):
