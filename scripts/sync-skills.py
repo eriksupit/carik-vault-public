@@ -19,8 +19,14 @@ from skill_store import (
     require_harness_role,
 )
 
-BEGIN = "# >>> file-over-app-harness vault skills (managed by sync-skills.py — do not edit) >>>"
-END = "# <<< file-over-app-harness vault skills <<<"
+BEGIN = "# >>> carik-vault skills (managed by sync-skills.py — do not edit) >>>"
+END = "# <<< carik-vault skills <<<"
+LEGACY_MARKERS = (
+    (
+        "# >>> file-over-app-harness vault skills (managed by sync-skills.py — do not edit) >>>",
+        "# <<< file-over-app-harness vault skills <<<",
+    ),
+)
 
 
 def vault_root() -> Path:
@@ -49,13 +55,15 @@ SKILL_STANZA_NAME = re.compile(r"""^path\s*=\s*["'].*/\.agents/skills/([^/]+)/SK
 
 
 def strip_managed_block(text: str) -> str:
-    if BEGIN not in text:
-        return text.rstrip("\n")
-    head, _, rest = text.partition(BEGIN)
-    _, separator, tail = rest.partition(END)
-    if not separator:
-        raise ValueError("Codex config contains an unterminated managed skill block")
-    return (head.rstrip("\n") + "\n" + tail.lstrip("\n")).rstrip("\n")
+    result = text
+    for begin, end in ((BEGIN, END), *LEGACY_MARKERS):
+        while begin in result:
+            head, _, rest = result.partition(begin)
+            _, separator, tail = rest.partition(end)
+            if not separator:
+                raise ValueError("Codex config contains an unterminated managed skill block")
+            result = (head.rstrip("\n") + "\n" + tail.lstrip("\n")).rstrip("\n")
+    return result.rstrip("\n")
 
 
 def drop_unmanaged_stanzas(text: str, owned: set[str]) -> str:
@@ -395,6 +403,22 @@ def self_test() -> int:
     once = apply_codex_block(sample, paths)
     assert apply_codex_block(once, paths) == once
     assert strip_managed_block(once).strip() == sample.strip()
+    assert BEGIN in once and END in once
+    # Legacy dual-stripping migration regression check
+    legacy_begin, legacy_end = LEGACY_MARKERS[0]
+    legacy_doc = (
+        f'{sample}\n{legacy_begin}\n[[skills.config]]\npath = "/tmp/a/SKILL.md"\nenabled = true\n{legacy_end}\n'
+    )
+    migrated = apply_codex_block(legacy_doc, paths)
+    assert legacy_begin not in migrated and legacy_end not in migrated
+    assert BEGIN in migrated and END in migrated
+    assert strip_managed_block(migrated).strip() == sample.strip()
+    try:
+        strip_managed_block(f"{sample}\n{legacy_begin}\n")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unterminated legacy block must raise ValueError")
     print("SELF-TEST PASSED")
     return 0
 

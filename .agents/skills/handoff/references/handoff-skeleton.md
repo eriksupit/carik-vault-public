@@ -11,6 +11,7 @@ date: YYYY-MM-DD
 updated: YYYY-MM-DD
 type: handoff
 status: active
+priority: normal
 tags:
   - handoff
   - continuity
@@ -68,7 +69,7 @@ If the task has no distinct dimensions, write "Not applicable — single linear 
 
 ## Per-section writing rules
 
-- **YAML frontmatter, Title + Metadata + Orientation** are mandatory and always first, in that order. The handoff `.md` follows the active vault's agent-created Markdown frontmatter contract; never add YAML to the initial-prompt `.txt`.
+- **YAML frontmatter, Title + Metadata + Orientation** are mandatory and always first, in that order. The handoff `.md` follows the active vault's agent-created Markdown frontmatter contract (`status` is `active | queued | completed | superseded | archived`; optional `priority` is `high | normal | low`, defaulting to `normal`); never add YAML to the initial-prompt `.txt`.
 - **Goal** is mandatory. Construct the complete three-line payload once and insert it verbatim into both package artifacts. The user may paste the Session Goal value into `/goal`; `/goal` does not parse files. Separately, `bootstrap` parses the complete literal `## Goal` block in both artifacts and requires normalized equality. Keep all three sub-labels, and keep routing metadata outside this block. If Ultimate Goal is unknown, write `Ultimate Goal: <unknown — not yet defined by user>` rather than omitting the line.
 - **Task-Specific Dimensions** is the only renamable section. Everything else keeps its exact header text.
 - Cite evidence for every state claim (SHA, `file:line`, test name+status). No filler, no narrative voice, no "great progress".

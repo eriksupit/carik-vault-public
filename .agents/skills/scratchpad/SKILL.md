@@ -8,34 +8,34 @@ description: >-
 
 ## Purpose
 
-Menyediakan ruang catat hidup berbasis berkas teks terbuka selama diskusi, eksplorasi konsep, atau perancangan berlangsung agar keputusan dan revisi tidak hilang oleh batas *context window* maupun kompresi sesi. Skill ini berjalan penuh tanpa Python dan tanpa skrip detektor *context window* lintas 12 *harness*.
+Maintain an open plain-text live discussion scratchpad during exploration, concept framing, or design so decisions and revisions are never lost to context-window limits or session compaction. Runs 100% Python-free with zero context-window detector scripts across all 12 harnesses.
 
 ## Procedure
 
-1. **Deteksi pemicu semantik atau permintaan langsung pemilik.**
-   - **Proaktif (semantik):** begitu diskusi eksploratif menyentuh $\ge 3$ putaran substantif, muncul $\ge 2$ keputusan atau revisi yang saling terkait, atau topik mulai bercabang lintas berkas, beri tahu pemilik secara singkat dan rekomendasikan pembuatan atau pembaruan *scratchpad* di `.agents/sessions/`.
-   - **Langsung:** jalankan segera bila pemilik meminta mencatat ke *scratchpad*.
-2. **Tentukan nama berkas tanpa menimpa arsip lama.** Gunakan jalur `.agents/sessions/YYYY-MM-DD--<slug-topik>-scratchpad.md`. Jika berkas sesi hari yang sama sudah aktif untuk topik yang sama, perbarui berkas itu secara terstruktur; jangan menimpa *scratchpad* dari tanggal atau topik berbeda.
-3. **Tulis atau perbarui dengan tiga bagian baku.** Gunakan frontmatter YAML (`title`, `date`, `updated`, `type: session-scratchpad`, `status: draft`, `tags`) diikuti:
-   - `## 1. Rumusan Terpadu` — versi terbaru konsep, keputusan, atau desain yang sudah disepakati sementara.
-   - `## 2. Catatan Putaran Diskusi` — ringkasan kronologis per putaran (koreksi, alasan, dan keputusan pemilik).
-   - `## 3. Poin Terbuka dan Tindak Lanjut Tertunda` — celah yang belum diputus dan daftar langkah berikutnya.
-4. **Mode *Worker Checkpoint* (khusus *worker* tugas multi-langkah):**
-   - **Jalur:** `.agents/sessions/workers/<nama-worker>-<slug-tugas>.md` (ditetapkan *supervisor* pada *brief* delegasi, masuk *write boundary* *worker*, dan diabaikan Git secara default). *Worker* sekali tembak (*one-shot*) dikecualikan.
-   - **4 Parameter Pemicu Otomatis** (perbarui berkas setiap kali salah satu terpenuhi): (a) selesai 1 *milestone* atau 1 rangkaian tes/build, (b) sudah $\ge 3$ kali suntingan berkas atau $\ge 5$ langkah baca/eksekusi berturut-turut pada tugas yang sama, (c) menemui galat/blokir/jalan buntu (catat apa yang dicoba dan penyebab gagalnya sebelum beralih cara), atau (d) tepat sebelum mengirim status `DONE`, `BLOCKED`, atau `NEEDS_CONTEXT` ke *supervisor*.
-   - **Format padat (4 bagian):** *Tujuan & Batas Tulis*, *Progres & Bukti Uji*, *Keputusan & Jalan Buntu*, dan *Langkah Tersisa* (bukan transkrip mentah *context window*).
-5. **Pisahkan tegas dari empat lapisan kontinuitas lain.** Jangan mencampurkan isi *scratchpad* (draf kerja hidup atau *checkpoint* *worker*) dengan `notes/meeting-minutes/` (notulen pasca-rapat), `.agents/Memory.md` (fakta permanen bersumber), `.agents/Context.md` (kronologi sesi ringkas), atau `handoff/` (serah-terima tutup sesi).
-6. **Baca ulang berkas sebelum melapor.** Verifikasi baris yang baru ditulis dan laporkan lokasi berkas secara deklaratif.
+1. **Detect semantic triggers or direct owner requests.**
+   - **Proactive (semantic):** once an exploratory discussion reaches $\ge 3$ substantive turns, produces $\ge 2$ interrelated decisions or revisions, or branches across multiple files, notify the owner briefly and recommend creating or updating a scratchpad in `.agents/sessions/`.
+   - **Direct:** run immediately whenever the owner asks to log to a scratchpad.
+2. **Choose a non-destructive filename.** Use `.agents/sessions/YYYY-MM-DD--<topic-slug>-scratchpad.md`. Update the existing file if the same date and topic are already active; never overwrite scratchpads from another date or topic.
+3. **Write or update using three standard sections.** Start with YAML frontmatter (`title`, `date`, `updated`, `type: session-scratchpad`, `status: draft`, `tags`) followed by:
+   - `## 1. Consolidated Summary` — latest synthesis of concepts, decisions, or provisional designs.
+   - `## 2. Discussion Turn Log` — chronological per-turn summary of corrections, rationale, and owner decisions.
+   - `## 3. Open Points and Deferred Next Steps` — unresolved gaps and concrete next actions.
+4. **Worker Checkpoint mode (multi-step worker tasks only):**
+   - **Path:** `.agents/sessions/workers/<worker-name>-<task-slug>.md` (assigned by the supervisor in the delegation brief, inside the worker's write boundary, and Git-ignored by default). One-shot workers are exempt.
+   - **4 Automatic Trigger Parameters** (update whenever any fires): (a) completing 1 milestone or 1 test/build suite, (b) reaching $\ge 3$ file edits or $\ge 5$ consecutive read/exec steps on the same task, (c) hitting an error/blocker/dead end (log what was tried and why it failed before switching approaches), or (d) immediately before sending `DONE`, `BLOCKED`, or `NEEDS_CONTEXT` to the supervisor.
+   - **Compact 4-section format:** *Objective & Write Boundary*, *Progress & Test Evidence*, *Decisions & Dead Ends*, and *Remaining Steps* (never a raw context-window transcript).
+5. **Maintain strict separation from the other four continuity layers.** Never mix scratchpad content (live drafts or worker checkpoints) with `notes/meeting-minutes/` (post-meeting minutes), `.agents/Memory.md` (durable sourced facts), `.agents/Context.md` (concise session chronology), or `handoff/` (end-of-session transition packages).
+6. **Read back before reporting.** Verify newly written lines and report the file path declaratively.
 
 ## Rules & Boundaries
 
-- Dilarang bergantung pada skrip detektor *context window*, Python, direktori global, atau aplikasi Obsidian sebagai *runtime*.
-- Dilarang menyimpan kredensial, token, kata sandi, atau data rahasia dalam teks terbuka di `.agents/sessions/`.
-- Dilarang menimpa atau menghapus *scratchpad* tanggal sebelumnya; berkas lama tetap menjadi jejak keputusan.
-- Pengukuhan isi *scratchpad* ke dokumen kanonis (`CREATIVE-LAW.md`, `docs/design/`, `AGENTS.md`, atau `Memory.md`) wajib melewati persetujuan *Summary-First* dari pemilik.
+- Never depend on context-window detector scripts, Python, global directories, or Obsidian as a runtime.
+- Never store credentials, tokens, passwords, or secrets in plaintext inside `.agents/sessions/`.
+- Never overwrite or delete scratchpads from previous dates; preserve the decision trail.
+- Promoting scratchpad content into canonical docs (`CREATIVE-LAW.md`, `docs/design/`, `AGENTS.md`, or `Memory.md`) requires Summary-First owner approval.
 
 ## Output & Verification
 
-1. Berkas `.agents/sessions/YYYY-MM-DD--<slug-topik>-scratchpad.md` tersimpan dengan frontmatter lengkap dan tiga bagian baku (`Rumusan Terpadu`, `Catatan Putaran Diskusi`, `Poin Terbuka dan Tindak Lanjut Tertunda`).
-2. Baca ulang bagian yang ditulis untuk memastikan tidak ada fakta yang terpotong dan tidak ada data rahasia yang ikut tertulis.
-3. Laporkan jalur berkas dan ringkasan butir yang baru dicatat dalam Bahasa Indonesia lugas dengan penutup deklaratif.
+1. `.agents/sessions/YYYY-MM-DD--<topic-slug>-scratchpad.md` (or worker checkpoint) exists with valid frontmatter and all required sections.
+2. Readback confirms zero truncated facts and zero leaked secrets.
+3. Report the file path and a concise summary of newly recorded items declaratively in the owner's active language.

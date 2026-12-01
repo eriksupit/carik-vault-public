@@ -1,7 +1,7 @@
 ---
-title: Indeks Memori Jangka Panjang
+title: Long-Term Memory Index
 date: 2026-11-23
-updated: 2026-11-23
+updated: 2026-12-02
 type: memory
 status: active
 tags:

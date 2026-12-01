@@ -8,20 +8,20 @@ description: >-
 
 ## Purpose
 
-Mengubah catatan rapat, transkrip, atau hasil diskusi menjadi dokumen notulen terstruktur yang memisahkan tegas antara keputusan final, usulan yang belum diputus, dan tindak lanjut. Seluruh proses memakai penulisan Markdown biasa tanpa bergantung pada Python atau perangkat lunak tambahan.
+Turn meeting notes, transcripts, or discussion records into structured minutes that strictly separate final decisions, unresolved proposals, and follow-up actions. Uses pure Markdown editing with zero Python or external software dependency.
 
 ## Procedure
 
-1. **Kumpulkan sumber.** Gunakan hanya isi percakapan, transkrip yang ditempel, atau catatan dari pemilik. Jika sumber kosong atau terlalu singkat sehingga topik dan poin bahasan belum tampak, jangan menulis berkas; tanyakan secara langsung apa topik dan poin rapatnya.
-2. **Catat konteks dan argumen.** Susun bagian **Masalah & konteks** (latar belakang pertemuan) dan **Argumen kunci** (posisi utama beserta nama penyampainya). Jangan menilai pihak mana yang menang kecuali sumber menyatakan demikian.
-3. **Pisahkan hasil ke tiga kategori tegas.** Masukkan setiap poin hasil rapat ke tepat satu kelompok:
-   - **Keputusan:** disetujui secara eksplisit oleh pihak berwenang; cantumkan nama penyetuju atau kutipan ringkas persetujuannya.
-   - **Usulan pending:** sudah dibahas tetapi belum disetujui atau baru disetujui bersyarat. Poin yang samar wajib masuk ke sini, bukan ke Keputusan.
-   - **Tindak lanjut:** tugas konkret beserta penanggung jawab dan tenggatnya. Isi `belum ditentukan` bila sumber tidak menyebut nama atau tanggal.
-4. **Tulis berkas notulen.** Simpan ke `notes/meeting-minutes/YYYY-MM-DD--<slug-topik>.md` (buat folder bila belum ada). Jika nama berkas sudah terpakai, tambahkan akhiran angka (`-2`, `-3`) alih-alih menimpa berkas lama. Gunakan templat berikut:
+1. **Collect source input.** Use only conversation text, pasted transcripts, or owner-provided notes. If input is empty or too sparse to identify topics and points, do not write a file; ask directly for the meeting topic and discussion points.
+2. **Record context and key arguments.** Write **Problem & context** (meeting background) and **Key arguments** (main positions with speaker attribution). Never declare a "winner" unless the source explicitly states one.
+3. **Partition outcomes into three strict categories.** Place every outcome into exactly one bucket:
+   - **Decisions:** explicitly approved by the authorized party; record who approved or a brief approval quote.
+   - **Pending proposals:** discussed but not yet approved or only conditionally approved. Any ambiguous point belongs here, never under Decisions.
+   - **Follow-up actions:** concrete tasks with owner and deadline. Write `unassigned` / `TBD` when the source omits a name or date.
+4. **Write the minutes file.** Save to `notes/meeting-minutes/YYYY-MM-DD--<topic-slug>.md` (create the folder if missing). Append `-2`, `-3` if the filename already exists rather than overwriting older minutes. Follow this template:
    ```markdown
    ---
-   title: Notulen — <topik>
+   title: Minutes — <topic>
    date: YYYY-MM-DD
    updated: YYYY-MM-DD
    type: meeting-minutes
@@ -30,39 +30,39 @@ Mengubah catatan rapat, transkrip, atau hasil diskusi menjadi dokumen notulen te
      - notulen
    ---
 
-   # Notulen — <topik>
+   # Minutes — <topic>
 
-   - Tanggal: YYYY-MM-DD
-   - Peserta: <nama peserta, atau "tidak disebut">
-   - Sumber: <percakapan / transkrip / catatan pemilik>
+   - Date: YYYY-MM-DD
+   - Participants: <names, or "not specified">
+   - Source: <conversation / transcript / owner notes>
 
-   ## Masalah & konteks
-   - <latar belakang pertemuan>
+   ## Problem & Context
+   - <meeting background>
 
-   ## Argumen kunci
-   - <posisi utama> — disampaikan oleh <nama>
+   ## Key Arguments
+   - <main position> — raised by <name>
 
-   ## Keputusan
-   - <keputusan final> — disetujui oleh <nama>
+   ## Decisions
+   - <final decision> — approved by <name>
 
-   ## Usulan pending
-   - <usulan> — alasan belum diputus: <alasan>
+   ## Pending Proposals
+   - <proposal> — reason undecided: <reason>
 
-   ## Tindak lanjut
-   - [ ] <tugas> — penanggung jawab: <nama>, tenggat: <tanggal>
+   ## Follow-Up Actions
+   - [ ] <task> — owner: <name>, due: <date>
    ```
-   Biarkan bagian yang kosong tetap ada dengan isi `- Tidak ada.` daripada menghapus judul bagiannya.
-5. **Baca ulang berkas** sebelum melaporkan hasilnya kepada pemilik.
+   Keep empty sections with `- None.` rather than deleting headings.
+5. **Read back the file** before reporting to the owner.
 
 ## Rules & Boundaries
 
-- Dilarang mengarang nama peserta, angka, keputusan, atau tenggat yang tidak ada di sumber.
-- Poin yang masih mengandung keraguan tidak boleh dimasukkan ke bagian **Keputusan**.
-- Dilarang menimpa berkas notulen yang sudah ada di `notes/meeting-minutes/`.
-- Dilarang memasukkan jargon mesin (persentase keyakinan, nama model, nama tool) ke dalam notulen maupun laporan obrolan.
+- Never invent participant names, numbers, decisions, or deadlines absent from the source.
+- Never place doubtful or tentative points under **Decisions**.
+- Never overwrite existing minutes in `notes/meeting-minutes/`.
+- Never leak machine jargon (confidence percentages, model names, tool names) into meeting minutes or owner summaries.
 
 ## Output & Verification
 
-1. Berkas `notes/meeting-minutes/YYYY-MM-DD--<slug-topik>.md` ada, memiliki frontmatter lengkap, dan memuat kelima bagian tubuh (`Masalah & konteks`, `Argumen kunci`, `Keputusan`, `Usulan pending`, `Tindak lanjut`).
-2. Setiap klaim di dalam notulen cocok dengan sumber tanpa tambahan di luar sumber.
-3. Laporkan kepada pemilik dalam Bahasa Indonesia sederhana: lokasi berkas serta jumlah keputusan, usulan pending, dan tindak lanjut yang tercatat.
+1. `notes/meeting-minutes/YYYY-MM-DD--<topic-slug>.md` exists with complete frontmatter and all five body sections (`Problem & Context`, `Key Arguments`, `Decisions`, `Pending Proposals`, `Follow-Up Actions`).
+2. Every claim in the minutes matches the source with zero fabricated additions.
+3. Report declaratively in the owner's active language: file path and counts of recorded decisions, pending proposals, and follow-up actions.

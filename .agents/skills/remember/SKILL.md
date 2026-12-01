@@ -8,19 +8,19 @@ description: >-
 
 ## Purpose
 
-Menyimpan satu fakta permanen, keputusan, istilah, atau preferensi jangka panjang ke berkas sumber di `.agents/memory/<fakta>.md` dan memperbarui indeks `.agents/Memory.md`, serta menjawab pertanyaan ingatan secara jujur dari catatan yang ada. Jalur utamanya adalah penyuntingan berkas Markdown secara langsung tanpa wajib memakai Python.
+Save one durable sourced fact, decision, term, or preference to `.agents/memory/<fact>.md` and refresh the `.agents/Memory.md` index, or answer memory lookups honestly from existing records. Primary path uses native Markdown file edits with zero mandatory Python dependency.
 
 ## Procedure
 
-1. **Tentukan mode: cari fakta atau simpan fakta.**
-   - **Mode cari fakta ("kamu ingat soal X?"):** periksa `.agents/Memory.md` dan berkas terkait di `.agents/memory/`. Jawab hanya dari entri berstatus `active` beserta tanggal berlakunya. Jika tidak ditemukan, katakan jujur `Belum ada catatan mengenai X.` dan tawarkan untuk menyimpannya bila pemilik menyebutkannya sekarang.
-   - **Mode simpan fakta:** lanjutkan ke langkah 2.
-2. **Saring kelayakan dan keamanan.** Terima hanya fakta berjangka panjang yang tidak mudah ditemukan ulang dari berkas kanonis lain (satu fakta per berkas). Tolak informasi rahasia (kata sandi, PIN, nomor kartu, kredensial bank, kunci API, token, kunci privat, kode OTP); tawarkan mencatat penunjuk non-rahasia saja atau tutupi bagian rahasia dengan `****`.
-3. **Tetapkan sumber dan slot.** Rumuskan fakta dalam satu kalimat dan cantumkan sumbernya: jalur berkas vault yang ada, URL, `source_id:<id>` dari `raw-kb/SOURCES.md`, atau entri `.agents/Context.md` sesi ini untuk pernyataan lisan pemilik. Tentukan `scope` (misalnya `project`) dan `fact_key` (kebab-case singkat), lalu cek `.agents/Memory.md` apakah sudah ada fakta aktif di slot yang sama.
-4. **Tulis berkas fakta `.agents/memory/<fact_key>.md`** (tambahkan akhiran tanggal bila nama berkas sudah terpakai):
+1. **Choose mode: lookup or save.**
+   - **Lookup mode ("do you remember X?"):** inspect `.agents/Memory.md` and matching files in `.agents/memory/`. Answer strictly from `status: active` entries with their effective dates. If absent, reply honestly that no record exists for X and offer to save it if the owner provides it now.
+   - **Save mode:** continue to step 2.
+2. **Filter eligibility and security.** Admit only durable facts not cheaply recovered from canonical artifacts (one fact per file). Reject secrets (passwords, PINs, card numbers, bank credentials, API keys, tokens, private keys, OTPs); offer to store a non-secret pointer or mask sensitive segments with `****`.
+3. **Establish source and slot.** State the fact in one clear sentence and attach its source: existing vault path, URL, `source_id:<id>` from `raw-kb/SOURCES.md`, or this session's `.agents/Context.md` entry for spoken owner statements. Choose `scope` (e.g., `project`) and `fact_key` (concise `kebab-case`), and check `.agents/Memory.md` for an existing active fact in the same `scope + fact_key` slot.
+4. **Write `.agents/memory/<fact_key>.md`** (append date suffix if filename already exists):
    ```markdown
    ---
-   title: <judul singkat fakta>
+   title: <short fact title>
    date: YYYY-MM-DD
    updated: YYYY-MM-DD
    type: memory-fact
@@ -29,7 +29,7 @@ Menyimpan satu fakta permanen, keputusan, istilah, atau preferensi jangka panjan
      - memory
    fact_id: <fact_key>-YYYYMMDD
    scope: <scope>
-   stage: <tahap atau "general">
+   stage: <stage or "general">
    fact_key: <fact_key>
    effective: YYYY-MM-DD
    source:
@@ -38,23 +38,23 @@ Menyimpan satu fakta permanen, keputusan, istilah, atau preferensi jangka panjan
    superseded_by:
    ---
 
-   <Pernyataan fakta dalam satu sampai dua kalimat jelas.>
+   <Fact statement in one or two clear sentences.>
    ```
-5. **Tangani pembaruan fakta lama (bila slot sama sudah aktif).** Ubah berkas lama menjadi `status: superseded` dengan `superseded_by: <fact_id baru>`. Pada berkas baru, isi `supersedes: [<fact_id lama>]` dalam format satu baris inline. Jangan pernah menghapus berkas lama.
-6. **Perbarui indeks `.agents/Memory.md` (jalur utama bebas-Python).** Baca `.agents/Memory.md`, lalu tambahkan baris entri aktif baru (dan pindahkan atau tandai entri lama bila digantikan) mengikuti struktur tabel atau daftar yang sudah ada di berkas itu.
-7. **Verifikasi opsional (fail-open).** Bila `python3` dan `scripts/governance_store.py` tersedia di lingkungan, jalankan `python3 scripts/governance_store.py refresh-memory && python3 scripts/governance_store.py check`. Jika Python tidak tersedia, cukup validasi isi berkas secara manual.
+5. **Handle supersession (when the same slot already has an active fact).** Update the older file to `status: superseded` with `superseded_by: <new fact_id>`. In the new file, set `supersedes: [<old fact_id>]` as a single inline YAML list. Never delete superseded fact files.
+6. **Refresh `.agents/Memory.md` (Python-free primary path).** Read `.agents/Memory.md` and add the new active index row (moving or removing the superseded row) matching the file's existing layout.
+7. **Optional verification (fail-open).** When `python3` and `scripts/governance_store.py` are available, run `python3 scripts/governance_store.py refresh-memory && python3 scripts/governance_store.py check`. Without Python, verify manually.
 
 ## Rules & Boundaries
 
-- **Persona pemilik tidak disalin.** Bila `AGENTS.md` vault memuat aturan persona pemilik (`PERSONA-PEMILIK.md`), patuhi larangan menyalin di aturan itu: jangan menyalin, mengutip, atau memparafrasakan isi profil ke berkas `.agents/memory/`, indeks `.agents/Memory.md`, cermin memori aplikasi, atau keluaran yang akan dibagikan; jangan menyimpannya sebagai fakta, termasuk saat membaca catatan dari sesi pengisian profil. Jangan membuat indeks, snapshot, atau log sesi untuk pengisian profil.
-- Tanpa sumber yang sah, fakta tidak boleh ditulis.
-- Dilarang menyimpan data rahasia dalam bentuk teks terbuka di `.agents/memory/` atau `.agents/Memory.md`.
-- Dilarang mengarang atau menebak fakta saat menjawab pencarian memori.
-- Nilai `supersedes` wajib memakai format list inline (`[]` atau `[id-lama]`), bukan block list multi-baris.
-- Dilarang menghapus berkas fakta yang digantikan; riwayat perubahan harus tetap utuh.
+- **Never copy owner persona.** If `AGENTS.md` defines an owner-persona rule (`PERSONA-PEMILIK.md`), never copy, quote, or paraphrase profile contents into `.agents/memory/`, `.agents/Memory.md`, external app memory mirrors, or shareable outputs, and never store persona details as memory facts.
+- Never write a fact without a valid source.
+- Never store plaintext secrets in `.agents/memory/` or `.agents/Memory.md`.
+- Never fabricate or guess facts during memory lookup.
+- `supersedes` must use inline YAML list syntax (`[]` or `[old-id]`), never a multi-line block list.
+- Never delete superseded fact files; preserve full lineage.
 
 ## Output & Verification
 
-1. Baca ulang `.agents/memory/<fact_key>.md` dan `.agents/Memory.md` untuk memastikan fakta aktif, sumber, status, dan tautan indeks sudah sinkron.
-2. Jika skrip opsional tersedia, pastikan `scripts/governance_store.py check` selesai tanpa galat.
-3. Laporkan kepada pemilik dalam Bahasa Indonesia sederhana fakta apa yang kini diingat, tanpa memaparkan nama field YAML atau perintah teknis kecuali diminta.
+1. Read back `.agents/memory/<fact_key>.md` and `.agents/Memory.md` to confirm the active fact, source, status, and index link are synced.
+2. When optional scripts are available, confirm `scripts/governance_store.py check` exits `0`.
+3. Report concisely in the owner's active language what fact is now remembered, without exposing YAML field names or technical commands unless asked.

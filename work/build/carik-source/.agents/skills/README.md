@@ -1,7 +1,7 @@
 ---
-title: Toko Skill Lokal Carik Vault
+title: Carik Vault Local Skill Store
 date: 2026-11-23
-updated: 2026-11-24
+updated: 2026-12-02
 type: documentation
 status: active
 tags:
@@ -10,24 +10,24 @@ tags:
   - portability
 ---
 
-# Toko Skill Lokal Carik Vault
+# Carik Vault Local Skill Store
 
-Direktori `.agents/skills/` menyimpan **30 skill lokal portabel** yang ikut terbawa bersama folder vault ke komputer atau aplikasi AI mana pun tanpa bergantung pada instalasi global.
+`.agents/skills/` stores **30 portable local skills** that travel with the vault folder to any computer or AI application with zero dependency on global installs.
 
-## Standar Format (`CARIK-SKILLS-FORMAT.md`)
+## Format Standard (`CARIK-SKILLS-FORMAT.md`)
 
-Seluruh skill di direktori ini mengikuti **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FORMAT.md)**: frontmatter YAML murni 2 field (`name` dan `description <= 400` karakter), judul `# <nama-skill>`, tepat 4 bagian seragam (`## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`) dalam Bahasa Indonesia formal-sederhana lugas, jalur utama bebas-Python, `0` berkas `agents/openai.yaml`, dan `publish_user: false` di `manifest.json`.
+Every skill in this directory follows **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FORMAT.md)**: pure 2-field YAML frontmatter (`name` and `description <= 400` chars), `# <skill-name>` heading, exactly 4 uniform sections (`## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`) in clear, concise English, Python-free primary path, `0` `agents/openai.yaml` files, and `publish_user: false` in `manifest.json`.
 
-Untuk menambah skill baru sesuai kebutuhan Anda, gunakan skill `create-carik-skill` (cukup katakan `"buat skill baru"`).
+To create a new custom skill for your workflow, use the `create-carik-skill` skill.
 
-## Daftar 30 Skill Publik & 3 Perintah Cepat
+## Roster of 30 Public Skills & 3 Quick Commands
 
-- **Kerja Harian Awam (9):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`.
-- **Tuas Penalaran Inti (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
-- **Integritas & Eksekusi (4):** `anti-sycophancy`, `define-goal`, `goal`, `debate`.
-- **Kontinuitas Sesi Bebas-Python (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
-- **Bahasa Indonesia & Format Terbuka (3):** `id-prose`, `markdown`, `canvas`.
-- **Media & Dokumen (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
-- **Perintah cepat (`../commands/`, 3 berkas):** `bootstrap.md`, `orient.md`, `sepakat-atau-debat.md`.
+- **Daily Lay-User Workflows (9):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`.
+- **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
+- **Integrity & Execution (4):** `anti-sycophancy`, `define-goal`, `goal`, `debate`.
+- **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
+- **Indonesian Language & Open Formats (3):** `id-prose`, `markdown`, `canvas`.
+- **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
+- **Quick commands (`../commands/`, 3 files):** `bootstrap.md`, `orient.md`, `sepakat-atau-debat.md`.
 
-Jika aplikasi AI Anda tidak memiliki pemanggil skill otomatis, buka berkas `.agents/skills/<nama-skill>/SKILL.md` secara langsung dan ikuti langkah di dalamnya.
+If your AI app lacks an automatic skill loader, open `.agents/skills/<skill-name>/SKILL.md` directly and follow its `## Procedure`.

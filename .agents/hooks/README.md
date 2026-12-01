@@ -5,7 +5,7 @@ updated: 2026-11-22
 type: documentation
 status: active
 tags:
-  - file-over-app-harness
+  - carik-vault
   - governance
   - hooks
 ---
@@ -91,9 +91,9 @@ empty and it can never reach back up.
 
 The registry alone would not hold the asymmetry, because it lives inside the vault
 while the guard only denies paths outside it — a derived vault could grant itself reach
-by writing a registry naming its parent. The guard therefore drops any row whose target
-carries `.agents/skills/file-over-app-init/SKILL.md`. That is a fact on the target's
-filesystem, and the row's author cannot forge it, because writing into that target is
+by writing a registry naming its parent. Canonical harness role detection therefore relies
+on target filesystem markers (`profiles/app-build/profile.json` and `scripts/spawn_vault.py`),
+which a derived vault cannot forge inside its parent because writing into that target is
 exactly what the guard denies. `test_vault_boundary_guard.py` proves both directions.
 
 For an occasional external target, use `VAULT_ALLOW_EXTERNAL=/absolute/prefix`, which the

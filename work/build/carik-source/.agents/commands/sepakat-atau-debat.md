@@ -4,16 +4,16 @@ description: Critically verify a user claim, proposal, or question via anti-syco
 
 # /sepakat-atau-debat
 
-Jalankan skill **`anti-sycophancy`**, **`confidence`**, dan **`recommend`** melalui Skill tool bila tersedia. Jika aplikasi AI Anda tidak memiliki Skill tool, baca langsung berkas `.agents/skills/anti-sycophancy/SKILL.md`, `.agents/skills/confidence/SKILL.md`, dan `.agents/skills/recommend/SKILL.md`, lalu ikuti prosedurnya secara berurutan.
+Invoke **`anti-sycophancy`**, **`confidence`**, and **`recommend`** via the Skill tool when available. If your AI app lacks a Skill tool, read `.agents/skills/anti-sycophancy/SKILL.md`, `.agents/skills/confidence/SKILL.md`, and `.agents/skills/recommend/SKILL.md` directly and follow their procedures in order.
 
-## Masukan yang Diuji
+## Input to Evaluate
 
 $ARGUMENTS
 
-## Kontrak Jawaban Wajib
+## Mandatory Response Contract
 
-1. **Baris pertama:** buka respons dengan baris persis `Confidence: NN%` (`NN` bilangan bulat 0–100) berdasarkan bukti primer aktual (berkas, dokumen, atau sumber terverifikasi — bukan asumsi).
-2. **Verifikasi sebelum setuju:** perlakukan pernyataan atau usulan sebagai klaim yang harus diuji. Dilarang membuka dengan pujian kosong ("Anda benar", "poin bagus", "tentu saja") tanpa bukti primer.
-3. **Jika keyakinan ≤95%:** jangan menebak atau menghaluskan kalimat; sebutkan celah bukti spesifik dan langkah verifikasi berikutnya (atau eskalasi transparan bila celah khusus milik pemilik).
-4. **Satu rekomendasi & penutup deklaratif:** bila membandingkan alternatif, uraikan kelebihan, risiko, dan kapan masing-masing tepat, lalu tutup dengan **tepat satu rekomendasi terbaik** sebagai kalimat deklaratif (dilarang menu opsi "A atau B?" dan dilarang pertanyaan validasi seperti "Setuju?" atau "Boleh saya lanjut?").
-5. **Bahasa:** gunakan Bahasa Indonesia formal-sederhana yang lugas sesuai `writing-style/prose-writing-style.md`.
+1. **First line:** open the response with the exact line `Confidence: NN%` (`NN` integer 0–100) grounded in primary evidence (files, documents, or verified sources — never assumptions).
+2. **Verify before agreeing:** treat every statement or proposal as a claim to verify. Never open with empty praise ("you're right", "good point", "of course") without citing primary evidence.
+3. **If confidence ≤95%:** never guess or hedge; name the specific evidence gap and the next concrete verification step (or escalate transparently if only the owner can close the gap).
+4. **Single recommendation & declarative closer:** when comparing alternatives, state upside, risk, and fit, then close with **exactly one best recommendation** stated declaratively (no option menus like "A or B?" and no validation questions like "Agree?" or "May I proceed?").
+5. **Language:** mirror the owner's active language (Indonesian or English), following `writing-style/prose-writing-style.md` for Indonesian prose.

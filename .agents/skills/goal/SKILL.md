@@ -8,32 +8,32 @@ description: >-
 
 ## Purpose
 
-Menjalankan mesin iterasi kerja sampai `Completion condition` yang ditetapkan secara verbatim oleh `define-goal` benar-benar terpenuhi. Skill ini hanya mengatur mekanika perulangan: ambang bukti >95% dipegang `confidence`, keteguhan kerja dipegang `brave`, dan bentuk penyampaian akhir dipegang `anti-sycophancy`.
+Drive iterative execution until the verbatim `Completion condition` set by `define-goal` genuinely holds. This skill governs iteration mechanics only: the >95% evidence gate belongs to `confidence`, anti-shortcut tenacity belongs to `brave`, and final delivery rules belong to `anti-sycophancy`.
 
 ## Procedure
 
-1. **Kunci `Completion condition` secara verbatim.** Ambil syarat selesai langsung dari `define-goal` (atau kunci ulang menjadi pernyataan benar/salah yang dapat diperiksa sebelum putaran pertama jika dipanggil langsung). Jangan melonggarkan syarat di tengah jalan.
-2. **Kerjakan satu putaran nyata.** Hasilkan artefak, suntingan, pengukuran, atau temuan bukti yang dapat diperiksa. Perlakukan hasil putaran sebagai **kandidat**, bukan keluaran final.
-3. **Evaluasi kandidat bagian demi bagian.** Bandingkan kandidat secara ketat terhadap setiap unsur pada `Completion condition`.
-   - Seluruh syarat terpenuhi → lanjut ke langkah 6.
-   - Masih ada bagian belum terpenuhi → sebutkan bagian spesifik yang kurang, lalu lanjut ke langkah 4.
-4. **Klasifikasikan setiap celah yang tersisa:**
-   - **Kelas 1 — Bisa ditutup sendiri sekarang:** cukup dengan membaca berkas, menjalankan perintah, atau memperbaiki artefak. Kerjakan tindakan paling berdampak, perbarui kandidat, lalu kembali ke langkah 3.
-   - **Kelas 2 — Menunggu keadaan eksternal:** fakta penentu belum tersedia dan menunggu proses luar selesai. Jangan mengulang penalaran kosong; tunggu dengan batas waktu/percobaan yang jelas, atau catat status tertunda di `.agents/Context.md` lalu tutup putaran secara deklaratif.
-   - **Kelas 3 — Khusus pemilik:** membutuhkan preferensi, izin, atau data yang hanya dimiliki pemilik. Lanjut ke langkah 7.
-5. **Ulangi sampai tuntas.** Jalankan putaran berikutnya terhadap celah Kelas 1. Setiap putaran wajib menambah bukti baru yang dapat diperiksa; bila sebuah putaran tidak menghasilkan bukti baru, klasifikasi ulang celahnya ke Kelas 2 atau Kelas 3.
-6. **Akhiri saat syarat terpenuhi penuh.** Sampaikan hasil akhir melalui disiplin `anti-sycophancy`: satu laporan lugas yang menyebut syarat mana yang terpenuhi dan bukti verifikasinya, ditutup secara deklaratif.
-7. **Eskalasi terukur (hanya untuk celah Kelas 3).** Jika sisa celah murni milik pemilik, tampilkan empat hal: (a) kandidat terbaik saat ini, (b) celah spesifik yang menghambat, (c) masukan atau izin terkecil yang dibutuhkan, dan (d) satu rekomendasi sementara yang siap dijalankan begitu celah tertutup.
+1. **Lock `Completion condition` verbatim.** Take the done condition directly from `define-goal` (or lock it into a directly testable true/false statement before pass 1 if invoked standalone). Never relax it mid-loop.
+2. **Execute one real pass.** Produce the artifact, edits, measurements, or verifiable evidence. Treat pass output as a **candidate**, never as final.
+3. **Evaluate the candidate clause by clause.** Compare the candidate strictly against every element of `Completion condition`.
+   - Every condition holds → proceed to step 6.
+   - Any element is unmet → name the exact missing element and proceed to step 4.
+4. **Classify every remaining gap:**
+   - **Class 1 — Self-closable now:** solvable by reading files, running commands, or fixing artifacts. Execute the highest-leverage fix, update the candidate, and return to step 3.
+   - **Class 2 — Waiting on external state:** deciding facts depend on an external process finishing. Never spin empty reasoning; wait with explicit bounds or log pending status in `.agents/Context.md` and close the pass declaratively.
+   - **Class 3 — Owner-only:** requires preferences, authorization, or data only the owner holds. Proceed to step 7.
+5. **Iterate until complete.** Run the next pass on Class 1 gaps. Every pass must add fresh verifiable evidence; if a pass adds zero new evidence, reclassify the gap as Class 2 or Class 3.
+6. **Close when fully satisfied.** Deliver the final report per `anti-sycophancy`: state concisely which conditions hold and cite direct verification evidence, closing declaratively.
+7. **Structured escalation (Class 3 gaps only).** When remaining gaps are strictly owner-only, report four items: (a) best current candidate, (b) exact blocking gap, (c) smallest input or approval needed, and (d) one provisional recommendation ready to execute once unblocked.
 
 ## Rules & Boundaries
 
-- Dilarang mengarang atau memperlemah `Completion condition` yang diberikan `define-goal`.
-- Dilarang berhenti di tengah jalan dengan alasan "sudah cukup baik", "memakan waktu lama", atau menyembunyikan celah di balik kata ragu.
-- Pemenuhan sebagian bukanlah selesai; satu unsur gagal berarti putaran wajib dilanjutkan.
-- Dilarang menghentikan kerja untuk bertanya ke pemilik bila celah masih termasuk Kelas 1 yang bisa ditutup dengan membaca berkas atau menjalankan pemeriksaan.
+- Never invent or weaken the `Completion condition` supplied by `define-goal`.
+- Never stop mid-loop citing "good enough" or "taking too long", and never hide gaps behind hedging words.
+- Partial completion is not completion; one failing clause requires another pass.
+- Never pause to ask the owner when a gap is still Class 1 and closable by reading files or running checks.
 
 ## Output & Verification
 
-1. Setiap unsur dalam `Completion condition` memiliki bukti verifikasi langsung bahwa nilainya terpenuhi (atau tercatat sebagai eskalasi Kelas 3 yang terukur).
-2. Setiap putaran kerja tercatat menambah bukti baru, tanpa putaran kosong atau tambalan sementara.
-3. Laporan penutup bersifat deklaratif dan menyebut bukti pemenuhan kondisi selesai secara langsung.
+1. Every clause in `Completion condition` has direct verification evidence proving it holds (or is formally escalated as Class 3).
+2. Every pass added fresh evidence with zero empty spins or symptom patches.
+3. Closing statement is declarative and cites direct completion evidence.

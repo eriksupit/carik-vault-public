@@ -54,6 +54,8 @@ class ResolveHandoffTests(unittest.TestCase):
         pairing_lines: list[str] | None = None,
         prose: str = "",
         bootstrap_lines: list[str] | None = None,
+        status: str = "active",
+        priority: str | None = None,
     ) -> tuple[Path, Path]:
         initial = self.root / "handoff" / f"INITIAL-PROMPT-{suffix}.txt"
         handoff = self.root / "handoff" / f"HANDOFF-{suffix}.md"
@@ -66,7 +68,10 @@ class ResolveHandoffTests(unittest.TestCase):
             initial_parts.extend(["## Bootstrap Reading", *bootstrap_lines])
         initial.write_text("\n\n".join(part for part in initial_parts if part), encoding="utf-8")
         handoff_body = handoff_goal or "# Handoff without a goal\n"
-        handoff.write_text(HANDOFF_FRONTMATTER + "\n" + handoff_body, encoding="utf-8")
+        fm = HANDOFF_FRONTMATTER.replace("status: active", f"status: {status}", 1)
+        if priority is not None:
+            fm = fm.replace(f"status: {status}\n", f"status: {status}\npriority: {priority}\n", 1)
+        handoff.write_text(fm + "\n" + handoff_body, encoding="utf-8")
         return initial, handoff
 
     def assert_passes(self, result: subprocess.CompletedProcess[str], initial: Path, handoff: Path) -> dict[str, object]:
@@ -374,6 +379,65 @@ class ResolveHandoffTests(unittest.TestCase):
     def test_missing_directory_shorthand_fails(self) -> None:
         self.write_pair(bootstrap_lines=["- Read `does-not-exist/`."])
         self.assert_fails(run_resolver(self.root), "missing mandatory bootstrap directory: does-not-exist/")
+
+    def test_same_day_collision_resolved_by_priority_without_hhmmss(self) -> None:
+        self.write_pair("2026-12-02--normal-task", status="queued", priority="normal")
+        high_initial, high_handoff = self.write_pair("2026-12-02--urgent-task", status="active", priority="high")
+        payload = self.assert_passes(run_resolver(self.root), high_initial, high_handoff)
+        self.assertEqual(payload["status"], "active")
+        self.assertEqual(payload["priority"], "high")
+        self.assertEqual(payload["completed_pending_archive"], [])
+        self.assertEqual(len(payload["queue"]), 1)
+        self.assertEqual(payload["queue"][0]["suffix"], "2026-12-02--normal-task")
+        self.assertEqual(payload["queue"][0]["status"], "queued")
+        self.assertEqual(payload["queue"][0]["priority"], "normal")
+
+    def test_same_day_collision_resolved_by_terminal_status(self) -> None:
+        self.write_pair("2026-12-02--done-task", status="completed")
+        self.write_pair("2026-12-02--old-task", status="superseded")
+        self.write_pair("2026-12-02--arch-task", status="archived")
+        active_initial, active_handoff = self.write_pair("2026-12-02--live-task", status="active")
+        payload = self.assert_passes(run_resolver(self.root), active_initial, active_handoff)
+        self.assertEqual(payload["status"], "active")
+        self.assertEqual(payload["priority"], "normal")
+        self.assertEqual(payload["queue"], [])
+        self.assertEqual(
+            payload["completed_pending_archive"],
+            ["2026-12-02--arch-task", "2026-12-02--done-task", "2026-12-02--old-task"],
+        )
+
+    def test_all_terminal_pairs_fails_naming_pending_archive(self) -> None:
+        self.write_pair("2026-12-02--done-a", status="completed")
+        self.write_pair("2026-12-02--done-b", status="superseded")
+        self.assert_fails(
+            run_resolver(self.root),
+            "no actionable handoff pairs found; terminal pairs pending archive: 2026-12-02--done-a, 2026-12-02--done-b",
+        )
+
+    def test_untimed_same_day_top_tie_still_refused(self) -> None:
+        self.write_pair("2026-12-02--alpha", status="active", priority="normal")
+        self.write_pair("2026-12-02--beta", status="active", priority="normal")
+        self.assert_fails(
+            run_resolver(self.root),
+            "cannot order handoffs dated 2026-12-02 with priority normal without HHMMSS: INITIAL-PROMPT-2026-12-02--alpha.txt, INITIAL-PROMPT-2026-12-02--beta.txt; pass --initial-prompt explicitly",
+        )
+
+    def test_invalid_priority_rejected(self) -> None:
+        for bad in ("urgent", "1", ""):
+            with self.subTest(bad=bad):
+                _, handoff = self.write_pair("2026-12-02--bad-prio", priority=bad)
+                self.assert_fails(
+                    run_resolver(self.root),
+                    f"invalid priority in {handoff.relative_to(self.root)}: {bad}; expected one of high, normal, low",
+                )
+
+    def test_explicit_initial_prompt_reports_status_and_priority(self) -> None:
+        initial, handoff = self.write_pair("2026-12-02--done-high", status="completed", priority="high")
+        payload = self.assert_passes(run_resolver(self.root, str(initial.relative_to(self.root))), initial, handoff)
+        self.assertEqual(payload["status"], "completed")
+        self.assertEqual(payload["priority"], "high")
+        self.assertEqual(payload["queue"], [])
+        self.assertEqual(payload["completed_pending_archive"], [])
 
 if __name__ == "__main__":
     unittest.main()

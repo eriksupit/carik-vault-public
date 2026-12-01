@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Local Forge Vault Generator — Inisialisasi Vault Turunan Mandiri.
+"""Local Forge Vault Generator — Initialize a Standalone Derived Vault.
 
-Mengkristalisasi vault Carik baru yang bersih dan mandiri berbasis Doktrin
-Dwi-Tunggal CARIK-CHARTER.md (File-Over-App dan Reasoning-Over-Mechanic),
-mendukung profil yang dideklarasikan di `profiles/<nama>/profile.json`
-(default `app-build` untuk rekayasa perangkat lunak deterministik).
+Crystallizes a clean, standalone Carik vault grounded in the CARIK-CHARTER.md
+Dual Doctrine (File-Over-App and Reasoning-Over-Mechanic), supporting profiles
+declared under `profiles/<name>/profile.json` (default: `app-build` for
+deterministic software engineering).
 """
 
 from __future__ import annotations
@@ -22,10 +22,17 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from distribute_governance import extract_managed_block, splice_managed_block  # noqa: E402
+_BASE_COPY_IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", "backup-*.zip")
 
-COPY_IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", "PERSONA-PEMILIK.md", "backup-*.zip")
+
+def COPY_IGNORE(directory: str, names: list[str]) -> set[str]:
+    """Ignore caches, OS metadata, private backups, and PERSONA-PEMILIK.md (any casing)."""
+    ignored = set(_BASE_COPY_IGNORE(directory, names))
+    for name in names:
+        lower = name.lower()
+        if lower == "persona-pemilik.md" or (lower.startswith("backup-") and lower.endswith(".zip")):
+            ignored.add(name)
+    return ignored
 
 REQUIRED_OBSIDIAN_FILES = (
     "app.json",
@@ -180,12 +187,6 @@ def spawn_vault(
         if src_path is not None and src_path.is_file():
             raw = src_path.read_text(encoding="utf-8")
             rendered = render_template(raw, project_name, today_str)
-            # The harness-managed core governance block lives once, in this vault's
-            # live document; the clean template carries only the empty markers.
-            live_doc = vault_root / dst_rel
-            core_block = extract_managed_block(live_doc.read_text(encoding="utf-8")) if live_doc.is_file() else None
-            if core_block is not None:
-                _, rendered = splice_managed_block(rendered, core_block)
             (target_dir / dst_rel).write_text(rendered, encoding="utf-8")
 
     # 3. .obsidian identity files
@@ -336,7 +337,6 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         "test_spawn_vault.py",
         "governance_store.py",
         "test_governance_store.py",
-        "distribute_governance.py",
         "sync-skills.py",
         "skill_store.py",
         "verify_activation.py",
@@ -407,9 +407,9 @@ tags:
 
 # Context Ledger — {project_name}
 
-## Sesi Inisialisasi ({today_str})
-- Vault Carik (profil `{profile}`) berhasil diinisialisasi untuk proyek '{project_name}'.
-- Tata kelola: CARIK-CHARTER.md & Doktrin Dwi-Tunggal aktif.
+## Initialization Session ({today_str})
+- Carik vault (profile `{profile}`) initialized for project '{project_name}'.
+- Governance: CARIK-CHARTER.md & Dual Doctrine active.
 """
     (agents_dir / "Context.md").write_text(context_content, encoding="utf-8")
 
@@ -421,12 +421,12 @@ type: lessons-ledger
 status: active
 tags:
   - lessons
-  - proses
+  - process
 ---
 
 # Lessons Ledger — {project_name}
 
-Catatan gaya bahasa, preferensi kerja, dan koreksi proses pengguna disimpan di sini.
+Prose style notes, working preferences, and process corrections are recorded here.
 """
     (agents_dir / "Lessons.md").write_text(lessons_content, encoding="utf-8")
 
@@ -438,12 +438,12 @@ type: memory-index
 status: active
 tags:
   - memory
-  - fakta
+  - facts
 ---
 
 # Memory Index — {project_name}
 
-Indeks fakta kunci dan informasi penting terkait proyek '{project_name}'.
+Index of durable facts and key decisions for project '{project_name}'.
 """
     (agents_dir / "Memory.md").write_text(memory_content, encoding="utf-8")
     memory_dir = agents_dir / "memory"
@@ -476,26 +476,26 @@ Indeks fakta kunci dan informasi penting terkait proyek '{project_name}'.
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Local Forge Vault Generator — Inisialisasi Vault Turunan Mandiri."
+        description="Local Forge Vault Generator — Initialize a Standalone Derived Vault."
     )
-    parser.add_argument("--target", required=True, type=Path, help="Path direktori vault target")
-    parser.add_argument("--project-name", default=None, help="Nama proyek (default: nama folder target)")
+    parser.add_argument("--target", required=True, type=Path, help="Target vault directory path")
+    parser.add_argument("--project-name", default=None, help="Project name (default: target folder name)")
     parser.add_argument(
         "--profile",
         default="app-build",
-        help="Profil vault dari profiles/<nama>/profile.json (default: 'app-build', rekayasa perangkat lunak)",
+        help="Vault profile from profiles/<name>/profile.json (default: 'app-build', software engineering)",
     )
-    parser.add_argument("--source", default=None, type=Path, help="Akar direktori vault pembuat")
-    parser.add_argument("--archive-zip", default=None, type=Path, help="Simpan salinan berkas zip ke path ini")
+    parser.add_argument("--source", default=None, type=Path, help="Parent generator vault root directory")
+    parser.add_argument("--archive-zip", default=None, type=Path, help="Save a ZIP archive copy to this path")
     parser.add_argument(
         "--allow-existing",
         action="store_true",
-        help="Izinkan inisialisasi pada direktori yang sudah memiliki berkas (seperti raw-kb/)",
+        help="Allow initialization into a directory that already contains files (such as raw-kb/)",
     )
     parser.add_argument(
         "--allow-external",
         action="store_true",
-        help="Izin eksplisit pemilik untuk menulis target/zip di folder pengguna di luar vault (setara VAULT_ALLOW_EXTERNAL)",
+        help="Explicit owner permission to write target/zip outside the vault (equivalent to VAULT_ALLOW_EXTERNAL)",
     )
     return parser.parse_args()
 
@@ -517,25 +517,25 @@ def main() -> int:
 
     zip_path = args.archive_zip.resolve() if args.archive_zip else None
     if zip_path is not None and unauthorized_external(zip_path):
-        print(f"[!] Ditolak: zip '{zip_path}' berada di luar vault tanpa izin (VAULT_ALLOW_EXTERNAL atau --allow-external).", file=sys.stderr)
+        print(f"[!] Rejected: zip '{zip_path}' is outside the vault without authorization (VAULT_ALLOW_EXTERNAL or --allow-external).", file=sys.stderr)
         return 1
 
     if zip_path is not None and (archive_err := archive_target_error(target_dir)):
-        print(f"[!] Ditolak: {archive_err}", file=sys.stderr)
+        print(f"[!] Rejected: {archive_err}", file=sys.stderr)
         return 1
 
     if unauthorized_external(target_dir):
         if zip_path is None:
             print(
-                f"[!] Ditolak: target '{target_dir}' berada di luar vault tanpa izin eksplisit.\n"
-                "    Izinkan lewat VAULT_ALLOW_EXTERNAL=<path> atau --allow-external, atau tambahkan\n"
-                f"    --archive-zip work/archive/{target_dir.name}.zip untuk ekspor ZIP tanpa menulis ke target.",
+                f"[!] Rejected: target '{target_dir}' is outside the vault without explicit authorization.\n"
+                "    Authorize via VAULT_ALLOW_EXTERNAL=<path> or --allow-external, or pass\n"
+                f"    --archive-zip work/archive/{target_dir.name}.zip to export a ZIP without writing to target.",
                 file=sys.stderr,
             )
             return 1
         # validate_target rejects in-vault targets, so the vault is staged in a private OS temp
         # dir that is deleted after zipping; only the (authorized) ZIP path is written.
-        print(f"[*] Target '{target_dir}' di luar vault: vault dirakit di staging sementara, hanya ZIP yang ditulis.")
+        print(f"[*] Target '{target_dir}' is outside the vault: staging in a temporary directory; only the ZIP will be written.")
         with tempfile.TemporaryDirectory(prefix="carik-spawn-") as staging:
             success, msg = spawn_vault(
                 target_dir=Path(staging) / target_dir.name,
@@ -545,9 +545,9 @@ def main() -> int:
                 profile=args.profile,
             )
         if success:
-            msg = f"Vault '{project_name}' dirakit di staging sementara yang sudah dibersihkan; target '{target_dir}' tidak ditulis"
+            msg = f"Vault '{project_name}' assembled in a temporary staging directory and cleaned up; target '{target_dir}' was not written"
     else:
-        print(f"[*] Memulai inisialisasi vault '{project_name}' (profil: {args.profile}) di: {target_dir}...")
+        print(f"[*] Initializing vault '{project_name}' (profile: {args.profile}) at: {target_dir}...")
         success, msg = spawn_vault(
             target_dir=target_dir,
             project_name=project_name,
@@ -558,11 +558,11 @@ def main() -> int:
         )
 
     if not success:
-        print(f"[!] Gagal: {msg}", file=sys.stderr)
+        print(f"[!] Failed: {msg}", file=sys.stderr)
         return 1
     print(f"[✓] {msg}")
     if zip_path is not None:
-        print(f"[✓] Berkas arsip zip siap di: {zip_path}")
+        print(f"[✓] Archive ZIP ready at: {zip_path}")
     return 0
 
 

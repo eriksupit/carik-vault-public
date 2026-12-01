@@ -1,7 +1,7 @@
 ---
-title: Carik Skills Format — Spesifikasi Baku Skill Lokal
+title: Carik Skills Format — Canonical Local Skill Specification
 date: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-02
 type: specification
 status: active
 tags:
@@ -11,77 +11,77 @@ tags:
   - carik-vault
 ---
 
-# Carik Skills Format — Spesifikasi Baku Skill Lokal
+# Carik Skills Format — Canonical Local Skill Specification
 
-Dokumen ini menetapkan satu-satunya standar format penulisan skill lokal di `.agents/skills/` untuk **Carik Vault Public** dan seluruh vault turunannya.
+This document defines the sole formatting standard for local skills under `.agents/skills/` in **Carik Vault Public** and all derived vaults.
 
-## 1. Identitas & Dasar Keputusan
+## 1. Identity & Design Basis
 
-- **Pola dasar:** Mengadopsi pola *File-First Minimal* dari **Sumber A** (`cursor/plugins/pstack/skills`, commit `7a58391`) dengan **5 Penyesuaian Wajib Carik** — tanpa menyalin field YAML proprietary dari Sumber A dan tanpa boilerplate `agents/openai.yaml` dari Sumber B (commit `abeeaf9`).
-- **Lokasi kanonis:** Ditempatkan tepat di akar `.agents/skills/CARIK-SKILLS-FORMAT.md`, sejajar dengan `.agents/skills/README.md` dan `.agents/skills/manifest.json`. Berkas ini **bukan** subdirektori berisi `SKILL.md`, sehingga tidak pernah terbaca sebagai entri skill oleh `scan_store()` pada `scripts/skill_store.py:225` (`p.is_dir() and (p / "SKILL.md").is_file()`).
+- **Base pattern:** Adopts the minimal file-first pattern with **5 Mandatory Carik Adaptations** — zero proprietary YAML fields and zero `agents/openai.yaml` boilerplate.
+- **Canonical location:** Placed directly at `.agents/skills/CARIK-SKILLS-FORMAT.md`, alongside `.agents/skills/README.md` and `.agents/skills/manifest.json`. Because it is a file rather than a subdirectory containing `SKILL.md`, `scan_store()` in `scripts/skill_store.py` never treats it as a skill entry.
 
-## 2. Enam Aturan Baku Carik Skills Format
+## 2. Six Mandatory Carik Skills Format Rules
 
-1. **Struktur *file-first* ramping:** Tepat satu berkas `SKILL.md` per folder skill dan `0` berkas `agents/openai.yaml`. Subdirektori `scripts/` atau `references/` hanya dibuat jika benar-benar dipakai secara fungsional.
-2. **Penamaan konsisten:** Nama folder skill memakai `kebab-case` maksimal 64 karakter, dan nilai `name` di frontmatter wajib sama persis dengan nama folder.
-3. **Frontmatter YAML murni 2 field (Agent Skills open spec):** Hanya memuat tepat dua kunci:
-   - `name`: sama persis dengan nama folder skill.
-   - `description`: maksimal 400 karakter, ditulis dalam Bahasa Inggris ringkas disertai minimal 3 frasa pemicu Bahasa Indonesia yang natural untuk skill awam, penalaran, bahasa, dan media.
-   - **Dilarang** menambah field lain (`format`, `carik_version`, `disable-model-invocation`, `icon`, `color`, `paths`, `title`, `date`, `tags`, dll.) agar tetap patuh spesifikasi terbuka lintas harness dan bebas bug *lookahead regex* pada `scripts/sync-skills.py:145`.
-4. **Struktur tubuh 4 bagian seragam:** Diawali tepat satu heading `# <nama-skill>` diikuti tepat 4 bagian dalam Bahasa Indonesia formal-sederhana yang lugas (mengacu pada `writing-style/prose-writing-style.md`):
+1. **Lean file-first structure:** Exactly one `SKILL.md` per skill folder and `0` `agents/openai.yaml` files. Create `scripts/` or `references/` subdirectories only when functionally used.
+2. **Consistent naming:** Skill folder names use lowercase `kebab-case` (at most 64 characters), and the frontmatter `name` value must match the folder name verbatim.
+3. **Pure 2-field YAML frontmatter (Agent Skills open spec):** Contains exactly two keys:
+   - `name`: exact match to the skill folder name.
+   - `description`: at most 400 characters, written in concise English, with optional natural user trigger phrases.
+   - **Never** add extra frontmatter keys (`format`, `carik_version`, `disable-model-invocation`, `icon`, `color`, `paths`, `title`, `date`, `tags`, etc.) so skills remain cross-harness compliant and compatible with `scripts/sync-skills.py`.
+4. **Uniform 4-section body:** Opens with one `# <skill-name>` heading followed by exactly 4 sections in clear, concise English (Tier 1 system language; Indonesian domain data/examples remain Indonesian inside `id-prose` and `anti-translationese`):
    - `## Purpose`
    - `## Procedure`
    - `## Rules & Boundaries`
    - `## Output & Verification`
-5. **Prinsip Progressive Enhancement:** Jalur utama pada `## Procedure` wajib berjalan penuh memakai operasi baca/tulis berkas teks native bebas-Python agar dapat dipakai di harness GUI awam maupun CLI/ADE. Skrip bantu (`python3`, shell CLI, atau biner lokal) bersifat opsional *fail-open* dan tidak pernah menjadi prasyarat wajib.
-   - **Pengecualian sempit untuk skill operasional khusus runtime:** `pane-management` (Herdr + `sandbox-exec` macOS) dan `deepseek-runner` (DeepSeek Harness) hanya bermakna di runtime yang menjadi objeknya, sehingga jalur utamanya boleh bergantung pada skrip runtime tersebut. Di luar runtime itu keduanya wajib aman tanpa efek: `pane-management` berhenti dan melapor pada langkah pertama, sedangkan `deepseek-runner` keluar diam-diam lewat guard `python3` dan penanda `DSH_*`. Keduanya tidak masuk paket peserta awam, dan pengecualian ini tidak berlaku bagi skill lain.
-6. **Kemandirian & keterbukaan:** Nol ketergantungan pada direktori global (`~/.agents/`, `~/.claude/`, dll.), nilai `publish_user: false` pada `.agents/skills/manifest.json` untuk skill lokal, serta nol ketergantungan pada aplikasi desktop Obsidian sebagai runtime eksekusi.
+5. **Progressive Enhancement principle:** The primary path in `## Procedure` must run fully using native Python-free text file operations so it works in both lay-user GUIs and CLI/ADE runtimes. Helper scripts (`python3`, shell CLI, or local binaries) are optional and fail-open.
+   - **Narrow runtime-specific exception:** `pane-management` (Herdr + macOS `sandbox-exec`) and `deepseek-runner` (DeepSeek Harness) are meaningful only in their target runtimes, so their primary paths may invoke those runtime scripts; outside those runtimes they fail safely without side effects. Neither ships in the lay-user public package.
+6. **Self-containment & openness:** Zero dependency on global directories (`~/.agents/`, `~/.claude/`, etc.), `publish_user: false` in `.agents/skills/manifest.json` for local skills, and zero dependency on the Obsidian desktop app as an execution runtime.
 
-## 3. Template Baku Siap Salin
+## 3. Ready-to-Copy Canonical Template
 
 ```markdown
 ---
-name: <nama-skill-kebab-case>
+name: <skill-name-kebab-case>
 description: >-
-  <Ringkasan Bahasa Inggris 1 kalimat tentang fungsi dan kapan dipakai. Use when the owner says "<pemicu-id-1>", "<pemicu-id-2>", or "<pemicu-id-3>".>
+  <Concise one-sentence English summary of what the skill does and when to use it.>
 ---
 
-# <nama-skill-kebab-case>
+# <skill-name-kebab-case>
 
 ## Purpose
 
-Jelaskan tujuan operasional skill, masalah yang diselesaikan, dan kapan agen wajib menjalankannya.
+Explain the operational goal of the skill, the problem it solves, and when the agent must invoke it.
 
 ## Procedure
 
-1. Langkah utama berbasis baca/tulis berkas teks native (bebas-Python, berjalan penuh di GUI awam maupun CLI/ADE).
-2. Langkah lanjutan yang konkret, terurut, dan dapat diverifikasi.
-3. (Opsional *fail-open*) Jalur skrip bantu apabila lingkungan mendukung `python3` atau CLI terkait; jika tidak tersedia, lewati bersih tanpa gagal keras dan selesaikan lewat jalur teks native.
+1. Primary step using native file reads/writes (100% Python-free, works in both lay-user GUIs and CLI/ADE).
+2. Concrete, ordered, verifiable follow-up steps.
+3. (Optional fail-open) Helper script path when `python3` or the required CLI is available; skip cleanly without hard failure when absent.
 
 ## Rules & Boundaries
 
-- Batasan tegas, hal yang dilarang, serta keterkaitan wajib dengan skill atau pagar keselamatan lain (misalnya `vault-boundary-guard.py`, `anti-sycophancy`, `recommend`).
-- Larangan memasang perangkat lunak otomatis atau bergantung pada direktori global maupun aplikasi Obsidian sebagai runtime.
+- Hard constraints, prohibitions, and mandatory links to other skills or safety guards (e.g., `vault-boundary-guard.py`, `anti-sycophancy`, `recommend`).
+- Prohibition on auto-installing software or depending on global directories or Obsidian as a runtime.
 
 ## Output & Verification
 
-1. Bentuk keluaran akhir yang diserahkan kepada pemilik atau ditulis ke berkas sasaran.
-2. Bukti verifikasi deterministik yang wajib diperiksa sebelum menyatakan selesai (baca balik berkas, cek struktur, atau hasil skrip opsional bila aktif).
+1. Concrete deliverable handed to the owner or written to the target file.
+2. Deterministic verification evidence checked before claiming completion (file readback, structural check, or optional script output).
 ```
 
-## 4. Daftar Cek Verifikasi Deterministik
+## 4. Deterministic Verification Checklist
 
-Setiap skill baru atau yang diperbarui wajib lolos seluruh pemeriksaan berikut sebelum dinyatakan selesai:
+Every new or updated skill must pass all checks before completion:
 
-- [ ] Hanya ada satu berkas `SKILL.md` di `.agents/skills/<nama-skill>/` dan `0` berkas `agents/openai.yaml`.
-- [ ] Frontmatter YAML hanya memiliki tepat 2 kunci: `name` dan `description`.
-- [ ] Nilai `name` sama persis dengan nama folder (`kebab-case`, panjang `<= 64`).
-- [ ] Panjang `description` tidak melebihi `400` karakter dan memuat minimal 3 frasa pemicu Bahasa Indonesia yang natural (untuk skill awam/penalaran/bahasa/media).
-- [ ] Judul tingkat pertama adalah `# <nama-skill>` dan memiliki tepat 4 heading tingkat kedua secara berurutan: `## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`.
-- [ ] Prosedur utama bebas-Python; seluruh skrip bantu (bila ada) bersifat opsional *fail-open*.
-- [ ] Tidak ada rujukan ke skill yang sudah dihapus atau ke jalur direktori global.
-- [ ] Perintah `python3 scripts/sync-skills.py --check` selesai dengan `errors=0`.
+- [ ] Exactly one `SKILL.md` in `.agents/skills/<skill-name>/` and `0` `agents/openai.yaml` files.
+- [ ] YAML frontmatter contains exactly 2 keys: `name` and `description`.
+- [ ] `name` matches the folder name verbatim (`kebab-case`, `<= 64` chars).
+- [ ] `description` is `<= 400` characters.
+- [ ] Single H1 `# <skill-name>` and exactly 4 H2 sections in order: `## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`.
+- [ ] Primary procedure is Python-free; any helper scripts are optional and fail-open.
+- [ ] Zero references to removed skills or global directories.
+- [ ] `python3 scripts/sync-skills.py --check` exits with `errors=0`.
 
-## 5. Sumber Tunggal untuk Calon Skill `create-carik-skill`
+## 5. Single Source of Truth for `create-carik-skill`
 
-Calon skill `create-carik-skill` (Tahap F4) wajib merujuk langsung ke berkas `.agents/skills/CARIK-SKILLS-FORMAT.md` ini sebagai **satu-satunya sumber kebenaran format** tanpa menduplikasi ulang aturan atau template di dalamnya. Pembuatan `create-carik-skill` sendiri tetap tunduk pada gerbang wawancara wajib bersama pemilik sebelum `SKILL.md`-nya ditulis.
+`create-carik-skill` must reference `.agents/skills/CARIK-SKILLS-FORMAT.md` directly as the **single canonical format specification** without duplicating its rules or template.

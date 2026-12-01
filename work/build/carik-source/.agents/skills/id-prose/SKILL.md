@@ -8,35 +8,35 @@ description: >-
 
 ## Purpose
 
-Mengaudit dan merekonstruksi teks prosa Bahasa Indonesia yang tercemar kalke Inggris, kalimat kaku, deiksis spasial melayang, subjek tak bernyawa, pronomina `dia/ia` untuk benda non-manusia, atau indonesianisasi paksa menjadi prosa Indonesia formal-sederhana yang alami dan lugas. Skill ini menyatukan audit kalimat dan rekonstruksi menyeluruh dengan mengacu pada `writing-style/prose-writing-style.md`, berjalan penuh secara bebas-Python, serta menyediakan skrip bantu opsional *fail-open*.
+Audit and reconstruct Indonesian prose contaminated by English calques, stiff syntax, floating spatial deictics, inanimate artificial subjects, `dia/ia` pronouns for non-human objects, or forced Indonesianizations into natural, direct formal-simple Indonesian prose. Grounded in `writing-style/prose-writing-style.md`, this skill runs 100% Python-free with optional fail-open helper scripts.
 
 ## Procedure
 
-1. **Baca pedoman gaya dan tetapkan mode.** Buka `writing-style/prose-writing-style.md` lebih dulu bila tersedia. Tentukan mode sesuai permintaan pemilik:
-   - **AUDIT (lapor saja):** laporkan temuan kalimat kaku/kalke dan arah perbaikan tanpa menyunting berkas.
-   - **EDIT / REKONSTRUKSI:** tulis hasil perbaikan ke berkas sasaran atau `<nama>-edited.md` (jangan menimpa sumber bila diminta aman) sambil mempertahankan frontmatter, heading, tabel, blok kode, `[[wikilink]]`, kutipan verbatim, angka, tanggal, dan nama diri.
-2. **Audit tiga lapis kalke dan struktur kalimat:**
-   - **Lapis L1 (leksikal & kolokasi):** idiom terjemahan (`pada akhir hari` → `pada akhirnya`, `mengambil tempat` → `berlangsung`), rantai kata fungsi (`dalam rangka untuk` → `untuk`), pleonasme aspek (`sedang dalam proses` → `sedang`), serta indonesianisasi paksa (`keluaran` → `output`, `unduh` → `download`, `galat` → `error`, `peramban` → `browser`, `pranala` → `link`).
-   - **Lapis L2 (sintaksis & diatesis):** pasif `di- + oleh + Persona 1/2` → pasif Tipe 2 (`Surat itu saya tulis`), preposisi mubazir pada verba transitif (`membahas tentang` → `membahas`), subjek inanimat artifisial (kecuali fenomena alam/gravitasi), verba hampa/nominalisasi beruntun (`melakukan pembayaran` → `membayar`), dan klausa cleft Inggris (`Apa yang membuat X penting adalah Y` → `X penting karena Y`).
-   - **Lapis L3 (wacana, deiksis & animasi):** deiksis spasial melayang (jangkarkan ke lokasi fisik), sambungan mekanis berulang (`Sementara itu`, `Di sisi lain`), penerjemahan mekanis `a/the` (`sebuah`, `tersebut`), serta `dia/ia` untuk sistem/benda non-manusia (ganti dengan pelesapan, pengulangan nomina, atau `-nya` alami).
-3. **Perbaiki dalam satu lintasan utuh (mode EDIT).** Susun ulang paragraf secara menyatu ke pola S-P-O-K kanonik, pasif Tipe 2, atau topik-komen yang wajar diucapkan kepada rekan kerja, tanpa mengarang aktor manusia fiktif dan tanpa mengubah fakta maupun tingkat kepastian klaim asli. Bila ada kolokasi meragukan dan pencarian web tersedia, uji pada sumber redaksional tepercaya (KBBI, Badan Bahasa, media nasional bereputasi).
-4. **Pemeriksaan opsional *fail-open* (hanya bila `python3` tersedia):**
+1. **Read the style guide and select mode.** Open `writing-style/prose-writing-style.md` first when present. Choose mode per the owner's request:
+   - **AUDIT (report only):** report calque/stiffness findings and concrete fix directions without editing files.
+   - **EDIT / RECONSTRUCT:** write revised prose to the target file or `<name>-edited.md` (preserving the original when requested) while keeping YAML frontmatter, headings, tables, code blocks, `[[wikilinks]]`, verbatim quotes, numbers, dates, and proper nouns intact.
+2. **Audit three layers of Indonesian prose defects:**
+   - **Layer L1 (lexical & collocation):** translated idioms (`pada akhir hari` → `pada akhirnya`, `mengambil tempat` → `berlangsung`), function-word chains (`dalam rangka untuk` → `untuk`), aspect pleonasms (`sedang dalam proses` → `sedang`), and forced Indonesianizations (`keluaran` → `output`, `unduh` → `download`, `galat` → `error`, `peramban` → `browser`, `pranala` → `link`).
+   - **Layer L2 (syntax & voice):** passive `di- + oleh + Persona 1/2` → Type-2 passive (`Surat itu saya tulis`), redundant prepositions on transitive verbs (`membahas tentang` → `membahas`), artificial inanimate subjects (except natural phenomena/gravity), light-verb/nominalization chains (`melakukan pembayaran` → `membayar`), and English cleft clauses (`Apa yang membuat X penting adalah Y` → `X penting karena Y`).
+   - **Layer L3 (discourse, deixis & animacy):** floating spatial deictics (anchor to physical location), repetitive mechanical transitions (`Sementara itu`, `Di sisi lain`), mechanical `a/the` translations (`sebuah`, `tersebut`), and `dia/ia` for non-human systems/objects (replace with ellipsis, noun repetition, or natural `-nya`).
+3. **Rebuild cohesively in one pass (EDIT mode).** Restructure paragraphs into natural S-P-O-K, Type-2 passive, or topic-comment order that sounds natural when spoken to a colleague, without inventing fictional human actors or altering original facts or claim certainty. When a collocation is uncertain and web search is available, verify against authoritative Indonesian references (KBBI, Badan Bahasa, reputable national media).
+4. **Optional fail-open checks (only when `python3` is available):**
    ```bash
-   python3 .agents/skills/id-prose/scripts/check_sentences.py <berkas-hasil> --genre <narrative|expository>
-   python3 .agents/skills/id-prose/scripts/prose_language_lint.py <berkas-hasil>
-   python3 .agents/skills/id-prose/scripts/fact_diff.py <berkas-asli> <berkas-hasil>
+   python3 .agents/skills/id-prose/scripts/check_sentences.py <output-file> --genre <narrative|expository>
+   python3 .agents/skills/id-prose/scripts/prose_language_lint.py <output-file>
+   python3 .agents/skills/id-prose/scripts/fact_diff.py <original-file> <output-file>
    ```
-   `check_sentences.py` dan `prose_language_lint.py` bersifat penasihat (selalu exit 0), sedangkan `fact_diff.py` adalah satu-satunya gerbang keras untuk memastikan paritas entitas, angka, tanggal, dan polaritas negasi. Bila `python3` tidak tersedia, lewati perintah ini dan verifikasi paritas fakta secara manual.
+   `check_sentences.py` and `prose_language_lint.py` are advisory (always exit 0); `fact_diff.py` is the sole hard gate verifying entity, number, date, and negation-polarity parity. When `python3` is absent, skip these commands and verify factual parity manually.
 
 ## Rules & Boundaries
 
-- Makna dan kejelasan sebab-akibat selalu mengungguli metrik panjang kalimat; kalimat panjang yang jernih tidak boleh dipecah paksa menjadi potongan patah.
-- Dilarang memakai register sastrawi, bahasa mesin (`telah dilakukan penyesuaian`), atau metafora fisik pada konsep abstrak (aturan Substansi di `writing-style/prose-writing-style.md`).
-- Pertahankan istilah kerja asing baku di bidang pembaca; dilarang mengarang fakta, entitas, atau angka baru.
-- Seluruh skrip bantu bersifat opsional *fail-open*; skill berjalan penuh tanpa Python.
+- Meaning and causal clarity always outrank sentence-length metrics; never chop clear long sentences artificially.
+- Never use literary affectation, bureaucratic machine-speak (`telah dilakukan penyesuaian`), or physical metaphors on abstract concepts (Substance rule in `writing-style/prose-writing-style.md`).
+- Preserve established foreign working terms familiar to the reader; never invent facts, entities, or numbers.
+- All helper scripts are optional and fail-open; the skill runs fully without Python.
 
 ## Output & Verification
 
-1. Mode AUDIT: daftar temuan per paragraf (L1–L3), vonis (`pass` atau `needs-work`), dan arah perbaikan ringkas tanpa mengubah berkas.
-2. Mode EDIT: teks hasil bersih dari kalke dan indonesianisasi paksa, serta seluruh entitas, angka, tanggal, dan negasi cocok dengan teks asli (`fact_diff.py` exit 0 bila Python tersedia).
-3. Sampaikan hasil perbaikan beserta ringkasan perubahan pokok kepada pemilik dalam Bahasa Indonesia sederhana.
+1. AUDIT mode: paragraph-by-paragraph L1–L3 findings, verdict (`pass` or `needs-work`), and concise fix directions without mutating files.
+2. EDIT mode: output free of calques and forced Indonesianizations, with all entities, numbers, dates, and negations matching the original (`fact_diff.py` exit 0 when Python is available).
+3. Deliver the revised text and a concise summary of key changes in the owner's active language.

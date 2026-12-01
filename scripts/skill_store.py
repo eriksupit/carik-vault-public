@@ -181,8 +181,10 @@ def live_data_digest(directory: Path, live_data: tuple[str, ...]) -> str:
 
 
 def store_role(root: Path) -> str:
-    init_skill = root / ".agents" / "skills" / "file-over-app-init" / "SKILL.md"
-    return "harness" if init_skill.is_file() else "generated"
+    is_harness = (root / "profiles" / "app-build" / "profile.json").is_file() and (
+        root / "scripts" / "spawn_vault.py"
+    ).is_file()
+    return "harness" if is_harness else "generated"
 
 
 def require_harness_role(root: Path) -> None:

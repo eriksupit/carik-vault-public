@@ -178,12 +178,12 @@ class TestSpawnVault(unittest.TestCase):
             self.assertEqual(result.returncode, 0, f"{command}: {result.stdout}{result.stderr}")
 
     def test_spawned_vault_inherits_core_governance_with_executors(self):
-        """The harness-managed core block must reach a derived vault together with
-        the hooks it says are wired; a rule without its executor is a dangling rule."""
+        """A derived vault must ship standalone core governance sections (with zero
+        legacy CORE_GOVERNANCE or HARNESS MANAGED markers) together with the hooks
+        it says are wired; a rule without its executor is a dangling rule."""
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
         import subprocess
-        from distribute_governance import extract_managed_block
 
         target = self.temp_dir / "core-vault"
         success, msg = spawn_vault.spawn_vault(
@@ -193,17 +193,26 @@ class TestSpawnVault(unittest.TestCase):
             today="2026-11-12",
         )
         self.assertTrue(success, f"spawn_vault failed: {msg}")
-        source_block = extract_managed_block((VAULT_ROOT / "WORKFLOW.md").read_text(encoding="utf-8"))
-        self.assertTrue(source_block and source_block.strip(), "WORKFLOW.md: source vault has no core block")
-        self.assertEqual(
-            extract_managed_block((target / "WORKFLOW.md").read_text(encoding="utf-8")),
-            source_block,
-            "WORKFLOW.md: spawned core block differs from source",
+        workflow_text = (target / "WORKFLOW.md").read_text(encoding="utf-8")
+        for section in (
+            "## Universal Development Discipline",
+            "## Summary-First Approval",
+            "## Governance Continuity Store",
+            "## Raw KB Source Provenance",
+            "## Evidence Gates and Decision Authority",
+            "## Isolated Git Commit and GitHub Push",
+            "## Completion Checks",
+        ):
+            self.assertIn(section, workflow_text, f"WORKFLOW.md missing standalone section: {section}")
+        for forbidden in ("CORE_GOVERNANCE", "HARNESS MANAGED"):
+            self.assertNotIn(forbidden, workflow_text, f"WORKFLOW.md leaked legacy marker: {forbidden}")
+        self.assertFalse(
+            (target / "scripts" / "distribute_governance.py").exists(),
+            "spawned vault must not ship retired distribute_governance.py",
         )
 
         agents_text = (target / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIsNone(extract_managed_block(agents_text), "AGENTS.md must be self-contained without CORE_GOVERNANCE")
-        for leaked in ("CORE_GOVERNANCE", "hatta", "vault-orientation", "summary-first-gate.py", "skill-gate.py"):
+        for leaked in ("CORE_GOVERNANCE", "HARNESS MANAGED", "hatta", "vault-orientation", "summary-first-gate.py", "skill-gate.py"):
             self.assertNotIn(leaked.lower(), agents_text.lower(), f"AGENTS.md leaked forbidden string: {leaked}")
         result = subprocess.run(
             [sys.executable, "scripts/verify_activation.py", "."],
@@ -395,8 +404,12 @@ class TestSpawnVault(unittest.TestCase):
         for label, path in sources.items():
             with self.subTest(label=label):
                 text = path.read_text(encoding="utf-8")
-                match = re.search(r"^## \d+\. Roster Keahlian[^\n]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
-                self.assertIsNotNone(match, f"{label}: missing Roster Keahlian section")
+                match = re.search(
+                    r"^## \d+\. (?:Roster Keahlian|Active Skill Roster)[^\n]*\n(.*?)(?=^## |\Z)",
+                    text,
+                    re.MULTILINE | re.DOTALL,
+                )
+                self.assertIsNotNone(match, f"{label}: missing Active Skill Roster / Roster Keahlian section")
                 roster_skills = [
                     skill
                     for line in match.group(1).splitlines()
@@ -521,7 +534,7 @@ class TestSpawnVault(unittest.TestCase):
         self.assertFalse(self.temp_dir.resolve().is_relative_to(Path.home().resolve()))
         result = self._run_cli("--target", str(self.temp_dir / "proj"))
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertIn("Ditolak", result.stderr)
+        self.assertIn("Rejected", result.stderr)
         self.assertFalse((self.temp_dir / "proj").exists())
 
     def test_cli_external_target_with_zip_writes_only_zip(self):

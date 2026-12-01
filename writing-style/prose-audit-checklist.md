@@ -5,7 +5,7 @@ updated: 2026-07-22
 type: audit-checklist
 status: active
 tags:
-  - file-over-app-harness
+  - carik-vault-public
   - writing-style
   - prose
 ---

@@ -1,7 +1,7 @@
 ---
-title: Log Konteks Sesi
+title: Session Context Log
 date: 2026-11-23
-updated: 2026-11-23
+updated: 2026-12-02
 type: session-context
 status: active
 tags:
@@ -9,8 +9,8 @@ tags:
   - context
 ---
 
-# Log Konteks Sesi
+# Session Context Log
 
-Catatan kronologis tambah-saja (*append-only*) atas peristiwa penting, keputusan, dan posisi kerja terakhir. Kelola lewat skill `session-log`.
+Append-only chronological record of major milestones, decisions, and latest working position. Maintain via the `session-log` skill.
 
-<!-- Entri baru ditambahkan di bagian paling bawah -->
+<!-- Append new entries at the bottom -->

@@ -31,9 +31,9 @@ regression test — without it, "stops reproducing" is satisfiable by luck.
 
 ## 2. Vault artifact (evidence-bearing)
 
-**Request:** "Buat artefak riset untuk stage foundation."
+**Request:** "Create the research artifact for the foundation stage."
 
-**Trap:** "buat artefak" names a deliverable but no acceptance bar. The work can end
+**Trap:** "create the artifact" names a deliverable but no acceptance bar. The work can end
 with a file that exists and is worthless.
 
 ```markdown
@@ -54,7 +54,7 @@ likely creep (starting the downstream stage while you are already in it).
 
 ## 3. Research question
 
-**Request:** "Cari tahu kenapa build-nya lambat."
+**Request:** "Find out why the build is slow."
 
 **Trap:** research tasks have no natural end. Without a condition, the loop ends when
 the agent gets bored, and the finding arrives hedged.
@@ -77,7 +77,7 @@ is a finding.
 
 ## 4. Ambiguous request
 
-**Request:** "Rapikan dokumentasinya."
+**Request:** "Clean up the documentation."
 
 **Trap:** two readings — reformat what exists, or rewrite it for accuracy — produce
 completely different work, and both are defensible.

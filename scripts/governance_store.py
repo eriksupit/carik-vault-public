@@ -375,16 +375,14 @@ def append_handoff_index_rows(root: Path, rows: list[tuple[str, str, str]], time
     append_index_rows(root / "handoff/archived/README.md", new_rows, timestamp, "Handoff Archive", "handoff-archive")
 
 
+TERMINAL_HANDOFF_STATUSES = frozenset({"completed", "superseded", "archived"})
+
+
 def command_archive_handoff(root: Path, timestamp: str) -> None:
     handoff_dir = root / "handoff"
     archived_dir = handoff_dir / "archived"
     if not handoff_dir.is_dir():
         raise StoreError("MISSING_HANDOFF_DIR", handoff_dir, "not found")
-    active_initial, _active_handoff = resolve_active_handoff(root)
-    active_match = HANDOFF_PROMPT_RE.fullmatch(active_initial.name)
-    if not active_match:
-        raise StoreError("HANDOFF_RESOLVE_FAILED", active_initial, "resolved initial prompt has an unexpected name")
-    active_suffix = active_match.group(1)
 
     prompts: dict[str, Path] = {}
     handoffs: dict[str, Path] = {}
@@ -399,7 +397,31 @@ def command_archive_handoff(root: Path, timestamp: str) -> None:
         if match:
             handoffs[match.group(1)] = path
 
-    to_archive = sorted(suffix for suffix in prompts if suffix != active_suffix)
+    if not prompts and not handoffs:
+        return
+
+    statuses: dict[str, str] = {}
+    for suffix, initial in sorted(prompts.items()):
+        handoff = handoffs.get(suffix)
+        if handoff is None:
+            raise StoreError("UNPAIRED_HANDOFF", initial, f"missing HANDOFF-{suffix}.md")
+        frontmatter, _ = parse_frontmatter(handoff)
+        statuses[suffix] = str(frontmatter.get("status", "active")).strip().lower()
+
+    actionable_suffixes = [suffix for suffix in prompts if statuses[suffix] not in TERMINAL_HANDOFF_STATUSES]
+    if not actionable_suffixes:
+        retained_suffixes: set[str] = set()
+        to_archive = sorted(prompts.keys())
+    else:
+        active_initial, _active_handoff = resolve_active_handoff(root)
+        active_match = HANDOFF_PROMPT_RE.fullmatch(active_initial.name)
+        if not active_match:
+            raise StoreError("HANDOFF_RESOLVE_FAILED", active_initial, "resolved initial prompt has an unexpected name")
+        active_suffix = active_match.group(1)
+        queued_suffixes = {suffix for suffix in actionable_suffixes if statuses[suffix] == "queued"}
+        retained_suffixes = {active_suffix} | queued_suffixes
+        to_archive = sorted(suffix for suffix in prompts if suffix not in retained_suffixes)
+
     if not to_archive:
         return
 
@@ -426,8 +448,13 @@ def command_archive_handoff(root: Path, timestamp: str) -> None:
         p for p in handoff_dir.iterdir()
         if p.is_file() and (HANDOFF_PROMPT_RE.fullmatch(p.name) or HANDOFF_FILE_RE.fullmatch(p.name))
     ]
-    if len(remaining) != 2:
-        raise StoreError("HANDOFF_INVARIANT_VIOLATION", handoff_dir, f"{len(remaining)} files remain at top level")
+    expected_remaining = 2 * len(retained_suffixes)
+    if len(remaining) != expected_remaining:
+        raise StoreError(
+            "HANDOFF_INVARIANT_VIOLATION",
+            handoff_dir,
+            f"{len(remaining)} files remain at top level (expected {expected_remaining})",
+        )
 
 
 # Escape hatch for consumers that must hold a completed plan out of archiving.

@@ -3,7 +3,7 @@
 # Usage:
 #   record-report.sh <roster.json> '<full report line>'
 #   record-report.sh --inbox <roster.json>    # every report this team wrote to its durable inbox
-# Report line: [<name>] STATUS: DONE — peran: <...>; write boundary: <...>; mandat lapor-balik diterima
+# Report line: [<name>] STATUS: DONE — role: <...>; write boundary: <...>; report-back mandate accepted
 # Exit 0 = every processed report accepted; 4 = at least one rejected (reason recorded);
 # 1 = usage/IO error. Prints READY <k>/<n>: k agents have launch=verified AND an accepted report.
 set -o pipefail
@@ -32,7 +32,7 @@ record() { # record '<line>'
   reason=""
   [ "$status" = DONE ] || reason="status $status"
   case "$body" in *"write boundary: $expected;"*) ;; *) reason="${reason:+$reason; }boundary mismatch (expected: $expected)" ;; esac
-  case "$body" in *"mandat lapor-balik diterima"*) ;; *) reason="${reason:+$reason; }mandate not accepted" ;; esac
+  case "$body" in *"report-back mandate accepted"* | *"mandat lapor-balik diterima"*) ;; *) reason="${reason:+$reason; }mandate not accepted" ;; esac
   verdict="DONE"
   [ -n "$reason" ] && { verdict="REJECTED: $reason"; rejected=1; }
   tmp=$(mktemp) || die "mktemp failed"

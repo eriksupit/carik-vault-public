@@ -1,7 +1,7 @@
 ---
-title: Registri Sumber Raw KB
+title: Raw KB Source Registry
 date: 2026-11-23
-updated: 2026-11-23
+updated: 2026-12-02
 type: source-registry
 status: active
 tags:
@@ -10,19 +10,19 @@ tags:
   - sources
 ---
 
-# Registri Sumber Raw KB
+# Raw KB Source Registry
 
-Berkas ini mencatat setiap dokumen sumber mentah yang disimpan di `raw-kb/user-provided/` (diberikan pemilik) dan `raw-kb/agent-acquired/` (ditemukan agen saat riset).
+This file records every raw reference source stored under `raw-kb/user-provided/` (supplied by the owner) and `raw-kb/agent-acquired/` (discovered by the agent during authorized research).
 
-## Format Entri Sumber
+## Source Entry Format
 
 ```yaml
-source_id: <id-unik>
-local_path: raw-kb/<user-provided|agent-acquired>/<nama-berkas>
+source_id: <unique-id>
+local_path: raw-kb/<user-provided|agent-acquired>/<filename>
 provenance_class: <user-provided | agent-acquired>
 ingest_method: <local-copy | attachment | user-url | direct-drop | agent-research>
-original_creator_or_publisher: <penulis/penerbit atau unknown>
-original_url_or_attachment_record: <URL atau catatan lampiran>
+original_creator_or_publisher: <author/publisher or unknown>
+original_url_or_attachment_record: <URL or attachment note>
 date_added: YYYY-MM-DD
 file_format: <pdf | md | txt | html | ...>
 rights_status: <user-declared | unknown | public | licensed>
@@ -30,6 +30,6 @@ derived_files: []
 registration_status: registered
 ```
 
-## Sumber Terdaftar
+## Registered Sources
 
-Belum ada sumber yang terdaftar.
+No sources registered yet.
