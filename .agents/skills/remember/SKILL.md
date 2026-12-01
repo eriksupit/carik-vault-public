@@ -46,6 +46,7 @@ Menyimpan satu fakta permanen, keputusan, istilah, atau preferensi jangka panjan
 
 ## Rules & Boundaries
 
+- **Persona pemilik tidak disalin.** Bila `AGENTS.md` vault memuat aturan persona pemilik (`PERSONA-PEMILIK.md`), patuhi larangan menyalin di aturan itu: jangan menyalin, mengutip, atau memparafrasakan isi profil ke berkas `.agents/memory/`, indeks `.agents/Memory.md`, cermin memori aplikasi, atau keluaran yang akan dibagikan; jangan menyimpannya sebagai fakta, termasuk saat membaca catatan dari sesi pengisian profil. Jangan membuat indeks, snapshot, atau log sesi untuk pengisian profil.
 - Tanpa sumber yang sah, fakta tidak boleh ditulis.
 - Dilarang menyimpan data rahasia dalam bentuk teks terbuka di `.agents/memory/` atau `.agents/Memory.md`.
 - Dilarang mengarang atau menebak fakta saat menjawab pencarian memori.

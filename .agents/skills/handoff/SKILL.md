@@ -37,6 +37,7 @@ Menyusun paket serah-terima sesi yang terdiri dari **dua berkas wajib berpasanga
 
 ## Rules & Boundaries
 
+- **Persona pemilik tidak disalin.** Bila `AGENTS.md` vault memuat aturan persona pemilik (`PERSONA-PEMILIK.md`), patuhi larangan menyalin di aturan itu: jangan menyalin, mengutip, atau memparafrasakan isi profil ke berkas `HANDOFF-*.md`, `INITIAL-PROMPT-*.txt`, arsip handoff, scratchpad, cermin memori aplikasi, atau keluaran yang akan dibagikan, termasuk saat membaca catatan dari sesi pengisian profil. Jangan membuat indeks, snapshot, atau log sesi untuk pengisian profil.
 - Kedua berkas (`.md` dan `.txt`) sama-sama wajib; menghasilkan satu berkas saja berarti paket belum selesai.
 - Dilarang menimpa berkas handoff yang sudah ada tanpa persetujuan eksplisit pemilik.
 - Dilarang mengarang checksum SHA-256, hash commit, atau hasil tes.

@@ -34,6 +34,11 @@ FORBIDDEN_TOKENS = (
 )
 
 
+def is_private_owner_file(name: str) -> bool:
+    folded = name.casefold()
+    return folded == "persona-pemilik.md" or (folded.startswith("backup-") and folded.endswith(".zip"))
+
+
 class TestAssembleCarik(unittest.TestCase):
     def _run_assemble(self) -> str:
         res = subprocess.run(
@@ -101,6 +106,9 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertIn("carik-vault/.agents/skills/id-prose/scripts/check_sentences.py", names)
             self.assertIn("carik-vault/.agents/skills/carik-guided-goal/SKILL.md", names)
             self.assertIn("carik-vault/.agents/skills/scratchpad/SKILL.md", names)
+            private = [n for n in names if is_private_owner_file(n.rstrip("/").rsplit("/", 1)[-1])]
+            self.assertEqual([], private, "Persona or private backup in ZIP")
+        self.assertEqual([], [p for p in TARGET.rglob("*") if is_private_owner_file(p.name)])
 
     def test_sync_skills_check_passes_inside_assembled_package(self) -> None:
         self._run_assemble()
@@ -194,6 +202,8 @@ class TestAssembleCarik(unittest.TestCase):
         meta = json.loads((TARGET / ".agents" / "carik-release.json").read_text(encoding="utf-8"))
         self.assertEqual(meta["built_date"], "2026-11-26")
         self.assertIn("ATURAN-LOKAL.md", meta["protected_user_paths"])
+        self.assertIn("PERSONA-PEMILIK.md", meta["protected_user_paths"])
+        self.assertEqual([], [p for p in meta["upstream_owned_paths"] if p.casefold().startswith("persona-pemilik")])
         expected_docs = (
             "docs/01-CARA-KERJA-DAN-DIAGNOSIS.md",
             "docs/02-PANDUAN-HARNESS-POPULER.md",
@@ -421,6 +431,63 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertEqual((target_dir / "README.md").read_text(encoding="utf-8"), "# v1\n")
             self.assertEqual((target_dir / ".live-tree-marker").read_text(encoding="utf-8"), "v1-live")
             self.assertTrue((target_dir / "work" / "inbox").is_dir())
+
+    def test_private_owner_files_cannot_enter_release(self) -> None:
+        assemble_carik = self._import_assembler()
+        with tempfile.TemporaryDirectory(prefix="carik_private_") as tmp:
+            tmp_root = Path(tmp).resolve()
+            src = tmp_root / "work" / "build" / "carik-source"
+            src.mkdir(parents=True)
+            (src / "README.md").write_text("# Test\n", encoding="utf-8")
+            manifest = tmp_root / "work" / "build" / "carik-manifest.json"
+
+            def write_manifest(*extra: tuple[str, str]) -> None:
+                files = [{"src": "work/build/carik-source/README.md", "dst": "README.md"}]
+                files += [{"src": f"work/build/carik-source/{s}", "dst": d} for s, d in extra]
+                manifest.write_text(json.dumps({
+                    "schema_version": 1, "target_dir": "work/build/carik", "zip_output": "work/build/carik-vault-release.zip",
+                    "zip_prefix": "carik-vault", "zip_timestamp": [2026, 11, 26, 0, 0, 0], "files": files,
+                }), encoding="utf-8")
+
+            with mock.patch.object(assemble_carik, "ROOT", tmp_root), mock.patch.object(
+                assemble_carik, "BUILD_ROOT", (tmp_root / "work" / "build").resolve()
+            ):
+                write_manifest()
+                target_dir, zip_out, zip_before = assemble_carik.assemble(manifest)
+                for src_name, dst in (
+                    ("PERSONA-PEMILIK.md", "PERSONA-PEMILIK.md"),
+                    ("Persona-Pemilik.md", "notes/Persona-Pemilik.md"),
+                    ("backup-vault-contoh.zip", "work/archive/backup-vault-contoh.zip"),
+                ):
+                    with self.subTest(dst=dst):
+                        (src / src_name).write_text("SINTETIS-PERSONA", encoding="utf-8")
+                        write_manifest((src_name, dst))
+                        with self.assertRaisesRegex(ValueError, "Private owner file"):
+                            assemble_carik.assemble(manifest)
+                        self.assertEqual(zip_before, hashlib.sha256(zip_out.read_bytes()).hexdigest())
+                        self.assertEqual([], [p for p in target_dir.rglob("*") if is_private_owner_file(p.name)])
+
+
+class TestDistributorPersonaProtection(unittest.TestCase):
+    def test_persona_is_sovereign_under_any_spelling(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            import distribute_governance as dg
+        finally:
+            sys.path.pop(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp).resolve()
+            for spelling in ("PERSONA-PEMILIK.md", "persona-pemilik.md", "Persona-Pemilik.md"):
+                for present in (False, True):
+                    with self.subTest(spelling=spelling, present=present):
+                        if present:
+                            (vault / spelling).write_text("SINTETIS-PERSONA", encoding="utf-8")
+                        with self.assertRaisesRegex(dg.SovereignViolationError, "Sovereign Canon"):
+                            dg.assert_not_sovereign(vault, vault / spelling)
+                        for p in vault.iterdir():
+                            p.unlink()
+            for allowed in ("AGENTS.md", "scripts/tool.py", ".agents/hooks/guard.py"):
+                dg.assert_not_sovereign(vault, vault / allowed)
 
 
 if __name__ == "__main__":

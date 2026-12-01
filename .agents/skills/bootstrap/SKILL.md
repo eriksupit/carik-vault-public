@@ -25,8 +25,9 @@ Memulihkan konteks kerja sesi baru secara akurat dari pasangan handoff terbaru (
    ```
    Jika skrip berjalan dan melaporkan kegagalan paket atau store, hentikan dan laporkan galatnya. Jika `python3` tidak tersedia, lanjutkan dengan validasi manual langkah 2.
 4. **Baca tata kelola dan jangkar sesi aktif.** Baca `SCOPE.md` dan `.agents/Memory.md` (buka berkas fakta di `.agents/memory/` hanya yang relevan dengan tugas). Baca indeks heading (`## `) dan entri terbaru dari `.agents/Context.md` dan `.agents/Lessons.md` (bukan seluruh berkas bila sudah panjang).
-5. **Rekonsiliasi perbedaan keadaan.** Bandingkan klaim di handoff terhadap `.agents/Context.md` dan jalankan hanya pemeriksaan baca-saja yang diminta paket handoff. Jika ada selisih, jangkar sesi (`.agents/Context.md`) dan bukti berkas aktual mengungguli snapshot handoff untuk fakta yang sudah terjadi, sedangkan handoff memandu langkah lanjut yang direncanakan.
-6. **Baca berkas bacaan awal** yang tercantum di initial prompt secara berurutan, lalu mulai tugas pertama yang sudah diotorisasi pemilik.
+5. **Terapkan aturan persona pemilik lokal.** Bila `AGENTS.md` vault ini memuat aturan persona pemilik (`PERSONA-PEMILIK.md`), ikuti aturan itu apa adanya: syarat `.gitignore`, satu kali baca di akar vault, batas wewenang, dan larangan menyalin. Bila profil sudah dimuat pada sesi ini, jangan membacanya lagi. Jangan menyalin atau memparafrasakan isinya ke laporan bootstrap. Bila `AGENTS.md` tidak memuat aturan itu, lewati langkah ini.
+6. **Rekonsiliasi perbedaan keadaan.** Bandingkan klaim di handoff terhadap `.agents/Context.md` dan jalankan hanya pemeriksaan baca-saja yang diminta paket handoff. Jika ada selisih, jangkar sesi (`.agents/Context.md`) dan bukti berkas aktual mengungguli snapshot handoff untuk fakta yang sudah terjadi, sedangkan handoff memandu langkah lanjut yang direncanakan.
+7. **Baca berkas bacaan awal** yang tercantum di initial prompt secara berurutan, lalu mulai tugas pertama yang sudah diotorisasi pemilik.
 
 ## Rules & Boundaries
 

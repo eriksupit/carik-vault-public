@@ -25,7 +25,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from distribute_governance import extract_managed_block, splice_managed_block  # noqa: E402
 
-COPY_IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
+COPY_IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", "PERSONA-PEMILIK.md", "backup-*.zip")
 
 REQUIRED_OBSIDIAN_FILES = (
     "app.json",
@@ -62,6 +62,13 @@ def validate_target(
             return False, f"Target directory is not empty: contains {len(items)} item(s)"
 
     return True, None
+
+
+def archive_target_error(target_dir: Path) -> str | None:
+    """An archive must capture a fresh vault only, so --archive-zip needs an absent or empty target."""
+    if target_dir.exists() and (not target_dir.is_dir() or any(target_dir.iterdir())):
+        return f"--archive-zip requires an empty target; '{target_dir}' is not empty"
+    return None
 
 
 def render_template(content: str, project_name: str, today: str) -> str:
@@ -137,6 +144,8 @@ def spawn_vault(
     today_str = today or date.today().isoformat()
 
     # 1. Validation
+    if archive_zip_path and (archive_err := archive_target_error(target_dir)):
+        return False, archive_err
     is_valid, err = validate_target(target_dir, vault_root, allow_existing=allow_existing)
     if not is_valid:
         return False, err or "Invalid target"
@@ -509,6 +518,10 @@ def main() -> int:
     zip_path = args.archive_zip.resolve() if args.archive_zip else None
     if zip_path is not None and unauthorized_external(zip_path):
         print(f"[!] Ditolak: zip '{zip_path}' berada di luar vault tanpa izin (VAULT_ALLOW_EXTERNAL atau --allow-external).", file=sys.stderr)
+        return 1
+
+    if zip_path is not None and (archive_err := archive_target_error(target_dir)):
+        print(f"[!] Ditolak: {archive_err}", file=sys.stderr)
         return 1
 
     if unauthorized_external(target_dir):

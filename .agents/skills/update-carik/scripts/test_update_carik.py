@@ -288,6 +288,38 @@ class UpdateCarikTest(unittest.TestCase):
         code, out = self.run_main("--target", str(self.target), "--source", str(bad_zip))
         self.assertEqual((code, out["status"]), (1, "unavailable"))
 
+    def test_persona_never_written_or_backed_up_under_any_spelling(self) -> None:
+        def personas(root: Path) -> dict[str, bytes]:
+            return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.name.casefold() == "persona-pemilik.md"}
+
+        n = 0
+        for spelling in ("PERSONA-PEMILIK.md", "persona-pemilik.md", "Persona-Pemilik.md"):
+            claim = self.make_release(f"claim-{spelling}", "AGENTS v3\n", owned_extra=[spelling])
+            meta_path = claim / ".agents/carik-release.json"
+            meta = json.loads(meta_path.read_text())
+            meta["protected_user_paths"] = []  # source metadata must not be able to lift the protection
+            write(meta_path, json.dumps(meta))
+            for present in (False, True):
+                with self.subTest(spelling=spelling, present=present):
+                    n += 1
+                    self.target = self.root / f"persona-target-{n}"
+                    write(self.target / "AGENTS.md", "AGENTS v1\n")
+                    self.assertEqual(self.run_update(apply=True)["status"], "applied")
+                    if present:
+                        write(self.target / "PERSONA-PEMILIK.md", "SINTETIS-PERSONA\n")
+                    before = personas(self.target)
+                    for apply in (False, True):
+                        result = self.run_update(apply=apply, release=claim)
+                        written = result.get("added", []) + result.get("updated", [])
+                        self.assertEqual([], [p for p in written if p.casefold() == "persona-pemilik.md"], result)
+                        self.assertEqual(before, personas(self.target))
+                    if result["status"] == "rejected":
+                        result = self.run_update(apply=True, release=self.make_release(f"clean-{n}", "AGENTS v3\n"))
+                    self.assertEqual(result["status"], "applied", result)
+                    self.assertEqual((self.target / "AGENTS.md").read_text(), "AGENTS v3\n")
+                    self.assertEqual(before, personas(self.target))
+                    self.assertEqual({}, personas(self.target / result["backup_dir"]))
+
 
 if __name__ == "__main__":
     unittest.main()

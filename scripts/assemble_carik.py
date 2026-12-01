@@ -44,6 +44,12 @@ def _is_excluded(rel_path: Path, patterns: list[str]) -> bool:
     return False
 
 
+def _is_private_owner_file(name: str) -> bool:
+    """Owner persona and private backups belong to one vault and never ship, under any casing."""
+    folded = name.casefold()
+    return folded == "persona-pemilik.md" or fnmatch.fnmatch(folded, "backup-*.zip")
+
+
 def _copy_regular_file(src: Path, dst: Path, validate_json: bool = False) -> None:
     if src.is_symlink():
         raise ValueError(f"Refusing symlink source: {src}")
@@ -131,6 +137,9 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
         if zf.testzip() is not None:
             raise ValueError(f"ZIP CRC check failed: {zip_file}")
         actual = {name for name in zf.namelist() if not name.endswith("/")}
+        private = sorted(name for name in actual if _is_private_owner_file(name.rsplit("/", 1)[-1]))
+        if private:
+            raise ValueError(f"Private owner file in release: {private[:5]}")
         if actual != set(expected):
             raise ValueError(f"ZIP entries differ from staging tree: {sorted(actual ^ set(expected))[:5]}")
         for arc, path in expected.items():
@@ -255,6 +264,7 @@ def _populate_staging(
         "protected_user_paths": [
             "SCOPE.md",
             "ATURAN-LOKAL.md",
+            "PERSONA-PEMILIK.md",
             "work/",
             "notes/",
             "raw-kb/",
