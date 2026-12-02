@@ -34,14 +34,14 @@ Seluruh isi vault terbagi ke dalam dua zona supaya Anda tidak bingung saat membu
   - `raw-kb/` menyimpan bahan referensi asli (seperti PDF, transkrip, atau dokumen sumber di `user-provided/` dan hasil riset agen di `agent-acquired/`) beserta daftarnya di `raw-kb/SOURCES.md`.
   - `handoff/` menyimpan berkas serah-terima untuk menyambung pekerjaan pada sesi berikutnya.
 - **Zona Pendukung (referensi dan sistem di belakang layar):**
-  - `docs/` berisi pedoman user lengkap: [Cara Kerja dan Diagnosis](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md), [Panduan Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md), dan [Katalog 30 Skill](docs/03-KATALOG-SKILL-VAULT.md).
+  - `docs/` berisi pedoman user lengkap: [Cara Kerja dan Diagnosis](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md), [Panduan Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md), dan [Katalog 31 Skill](docs/03-KATALOG-SKILL-VAULT.md).
   - `writing-style/` berisi pedoman gaya penulisan prosa Bahasa Indonesia.
   - Berkas aturan di akar folder mencakup `AGENTS.md`, `WORKFLOW.md`, `SCOPE.md`, `README.md`, `CARIK-CHARTER.md`, `CREATIVE-LAW.md`, `CLAUDE.md`, serta `ATURAN-LOKAL.md` jika Anda membuat berkas aturan pribadi.
   - Folder teknis mencakup `.agents/`, `.obsidian/`, `.claude/`, `.codex/`, dan `scripts/`. Di macOS Finder, folder berawalan titik seperti `.agents/` dan `.obsidian/` tersembunyi secara bawaan (bila perlu ditampilkan, tekan `Command + Shift + .`). Di Windows File Explorer, folder berawalan titik tampil kasat mata karena Windows memakai atribut Hidden, bukan awalan titik. Anda tidak perlu membuka atau menyunting folder teknis itu secara manual karena agen AI yang membacanya.
 
 ## 2. Cara Membuka Vault di Aplikasi AI
 
-Anda tidak perlu memasang Python, terminal, atau aplikasi Obsidian untuk menjalankan 28 skill teks dan ingatan. Python atau alat lokal baru dibutuhkan untuk 2 skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) serta pengaman hook fisik opsional. Pilih aplikasi AI yang mendukung akses folder lokal, hubungkan folder vault ini sebagai ruang kerja, lalu kirim kalimat pembuka berikut:
+Anda tidak perlu memasang Python, terminal, atau aplikasi Obsidian untuk menjalankan 29 skill teks dan ingatan. Python atau alat lokal baru dibutuhkan untuk 2 skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) serta pengaman hook fisik opsional. Pilih aplikasi AI yang mendukung akses folder lokal, hubungkan folder vault ini sebagai ruang kerja, lalu kirim kalimat pembuka berikut:
 
 > "Baca AGENTS.md lalu bantu saya memulai pekerjaan hari ini."
 
@@ -90,9 +90,9 @@ Anda boleh menyimpan latar singkat tentang diri Anda di `PERSONA-PEMILIK.md` pad
 > Jika Anda memakai layanan AI online, isi catatan ini dikirim ke penyedia aplikasi saat agen membacanya pada awal setiap sesi. Penyedia dapat menyimpannya. Jangan masukkan data rahasia.
 
 - **Syarat aktif.** Agen hanya membaca atau menawarkan berkas ini bila `.gitignore` di akar vault memuat baris `PERSONA-PEMILIK.md` dan baris `backup-*.zip`. Vault baru sudah memuat keduanya. Bila salah satu baris hilang atau `.gitignore` tidak terbaca, agen bekerja tanpa persona dan menjelaskan alasannya bila Anda memintanya.
-- **Cara mengisi.** Katakan "Bantu saya mengisi persona pemilik." Agen menampilkan peringatan di atas sebelum bertanya, lalu menanyakan tiga hal yang boleh Anda lewati: "Anda ingin saya panggil apa?", "Pekerjaan atau kegiatan apa yang perlu saya pahami?", dan "Bagian mana yang baru Anda pelajari?" Contoh jawaban aman: "Rani", "mengajar matematika", dan "baru belajar anggaran". Agen hanya menyimpan ringkasan yang Anda setujui, paling besar 1 KiB. Bila vault memakai Git, agen atau Anda harus lebih dulu menjalankan `git check-ignore -v -- PERSONA-PEMILIK.md work/archive/backup-vault-contoh.zip` dari akar vault dan menunjukkan bahwa kedua jalur diabaikan; tanpa bukti itu agen tidak membuat berkasnya.
+- **Cara mengisi.** Jalankan `/owner-persona` atau katakan "Bantu saya mengisi persona pemilik" (lewat skill `owner-persona` di `.agents/skills/owner-persona/SKILL.md`). Agen menampilkan peringatan di atas sebelum bertanya, lalu menanyakan tiga hal yang boleh Anda lewati: "Anda ingin saya panggil apa?", "Pekerjaan atau kegiatan apa yang perlu saya pahami?", dan "Bagian mana yang baru Anda pelajari?" Contoh jawaban aman: "Rani", "mengajar matematika", dan "baru belajar anggaran". Agen hanya menyimpan ringkasan yang Anda setujui, paling besar 1 KiB. Bila vault memakai Git, agen atau Anda harus lebih dulu menjalankan `git check-ignore -v -- PERSONA-PEMILIK.md work/archive/backup-vault-contoh.zip` dari akar vault dan menunjukkan bahwa kedua jalur diabaikan; tanpa bukti itu agen tidak membuat berkasnya.
 - **Membuka sesi.** Bila aplikasi Anda tidak membaca aturan vault dengan sendirinya, tetap kirim kalimat pembuka biasa: "Baca AGENTS.md lalu bantu saya memulai pekerjaan hari ini." Anda tidak perlu menyebut persona.
-- **Mengubah atau menghapus.** Minta agen mengubah atau menghapus berkas ini kapan saja. Agen tidak membuat salinan baru. Penghapusan tidak menghapus isi dari cadangan lama atau riwayat yang mungkin disimpan layanan AI.
+- **Mengubah atau menghapus.** Jalankan `/owner-persona` atau minta agen mengubah atau menghapus berkas ini kapan saja. Agen tidak membuat salinan baru. Penghapusan tidak menghapus isi dari cadangan lama atau riwayat yang mungkin disimpan layanan AI.
 - **Hanya untuk vault pribadi.** Profil ini dipakai di vault milik satu orang. Bila Anda menerima vault dari orang lain, pindahkan dulu `PERSONA-PEMILIK.md` yang ikut terbawa keluar dari folder vault sebelum menghubungkannya ke aplikasi AI; Carik tidak menebak asal vault. Saat membagikan vault, buat salinan tanpa `PERSONA-PEMILIK.md` dan tanpa berkas `backup-*.zip`. Cadangan pribadi di Google Drive boleh memuat profil, tetapi jangan dibagikan.
 
 ## 6. Mulai Sekarang
@@ -105,4 +105,4 @@ Untuk pendalaman lebih lanjut, baca tiga berkas pedoman user di folder `docs/`:
 
 - [Cara Kerja Carik Vault dan Diagnosis Kendala](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md)
 - [Panduan Memakai Carik Vault di Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md)
-- [Katalog Lengkap 30 Skill Carik Vault dan Cara Pakainya](docs/03-KATALOG-SKILL-VAULT.md)
+- [Katalog Lengkap 31 Skill Carik Vault dan Cara Pakainya](docs/03-KATALOG-SKILL-VAULT.md)

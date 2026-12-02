@@ -42,7 +42,7 @@ def is_private_owner_file(name: str) -> bool:
 class TestAssembleCarik(unittest.TestCase):
     def _run_assemble(self) -> str:
         res = subprocess.run(
-            [sys.executable, str(ASSEMBLER)],
+            [sys.executable, "-B", str(ASSEMBLER)],
             capture_output=True,
             text=True,
             cwd=ROOT,
@@ -65,16 +65,17 @@ class TestAssembleCarik(unittest.TestCase):
             for bad in FORBIDDEN_TOKENS:
                 self.assertNotIn(bad, rp, f"Forbidden artifact in work/build/carik/: {rp}")
 
-        # Verify exact 30 skills, 3 commands, 4 hooks, 3 scripts
+        # Verify exact 31 skills, 4 commands, 4 hooks, 3 scripts
         skills = sorted(
             d.name for d in (TARGET / ".agents/skills").iterdir()
             if d.is_dir() and (d / "SKILL.md").is_file()
         )
-        self.assertEqual(len(skills), 30)
+        self.assertEqual(len(skills), 31)
         self.assertIn("carik-guided-goal", skills)
+        self.assertIn("owner-persona", skills)
         self.assertIn("scratchpad", skills)
         commands = sorted(p.name for p in (TARGET / ".agents/commands").iterdir() if p.is_file())
-        self.assertEqual(commands, ["bootstrap.md", "orient.md", "sepakat-atau-debat.md"])
+        self.assertEqual(commands, ["bootstrap.md", "orient.md", "owner-persona.md", "sepakat-atau-debat.md"])
         hooks = sorted(p.name for p in (TARGET / ".agents/hooks").iterdir() if p.is_file())
         self.assertEqual(
             hooks,
@@ -105,10 +106,16 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertIn("carik-vault/.agents/skills/id-prose/scripts/fact_diff.py", names)
             self.assertIn("carik-vault/.agents/skills/id-prose/scripts/check_sentences.py", names)
             self.assertIn("carik-vault/.agents/skills/carik-guided-goal/SKILL.md", names)
+            self.assertIn("carik-vault/.agents/skills/owner-persona/SKILL.md", names)
+            self.assertIn("carik-vault/.agents/commands/owner-persona.md", names)
             self.assertIn("carik-vault/.agents/skills/scratchpad/SKILL.md", names)
             private = [n for n in names if is_private_owner_file(n.rstrip("/").rsplit("/", 1)[-1])]
             self.assertEqual([], private, "Persona or private backup in ZIP")
         self.assertEqual([], [p for p in TARGET.rglob("*") if is_private_owner_file(p.name)])
+        agents_text = (TARGET / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("/owner-persona", agents_text)
+        self.assertIn(".agents/skills/owner-persona/SKILL.md", agents_text)
+        self.assertNotIn("If you use an online AI service", agents_text)
 
     def test_sync_skills_check_passes_inside_assembled_package(self) -> None:
         self._run_assemble()
@@ -121,7 +128,7 @@ class TestAssembleCarik(unittest.TestCase):
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("CHECK project=30 ", res.stdout)
+        self.assertIn("CHECK project=31 ", res.stdout)
         self.assertIn("errors=0", res.stdout)
 
     def test_public_pretool_hook_runs_inside_assembled_package(self) -> None:

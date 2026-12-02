@@ -63,11 +63,11 @@ python3 scripts/sync-skills.py --update-vault /absolute/vault/path --apply
 
 All local skills in this directory must conform to **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FORMAT.md)** as the sole Carik skill authoring standard: pure 2-field YAML frontmatter (`name` and `description <= 400` chars), `# <skill-name>` title, exactly 4 uniform sections (`## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`) in clear, concise English, native Python-free primary procedures (*Progressive Enhancement*), `0` `agents/openai.yaml` files, and `0` global dependencies.
 
-## Bundled Set (37 Active Local Skills)
+## Bundled Set (38 Active Local Skills)
 
-Summary of the 37 active local skills in `.agents/skills/`:
+Summary of the 38 active local skills in `.agents/skills/`:
 
-- **Daily Lay-User Workflows (9):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`.
+- **Daily Lay-User Workflows (10):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
 - **Integrity & Execution (4):** `anti-sycophancy`, `define-goal`, `goal`, `debate`.
 - **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
@@ -75,7 +75,7 @@ Summary of the 37 active local skills in `.agents/skills/`:
 - **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
 - **Software Engineering (`app-build`, 3):** `architect`, `grill-with-docs`, `to-prd`.
 - **Factory Operations (3):** `pane-management`, `deepseek-runner`, `branch-scope`.
-- **Active commands (`../commands/`, 4 files):** `bootstrap.md`, `buat-vault.md`, `orient.md`, `sepakat-atau-debat.md`.
+- **Active commands (`../commands/`, 5 files):** `bootstrap.md`, `buat-vault.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`.
 
 Domain — declared per profile in `profiles/<name>/profile.json` `bundled_skills`; both shipped profiles currently declare `[]`.
 

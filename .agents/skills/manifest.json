@@ -132,6 +132,11 @@
       "live_data": [],
       "publish_user": false
     },
+    "owner-persona": {
+      "generated": "universal",
+      "live_data": [],
+      "publish_user": false
+    },
     "pane-management": {
       "generated": "universal",
       "live_data": [],

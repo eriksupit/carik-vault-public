@@ -41,7 +41,7 @@ Welcome to **Carik Vault Public**, the standalone canonical repository and facto
 │   ├── review/          ── Self-reviews, owner reports, and independent audits
 │   └── TODO.txt         ── Task progress tracker
 ├── raw-kb/              ── Raw reference sources and SOURCES.md registry
-└── .agents/             ── 37 local skills, Class C safety hooks, and session continuity
+└── .agents/             ── 38 local skills, Class C safety hooks, and session continuity
 ```
 
 ## Getting Started
