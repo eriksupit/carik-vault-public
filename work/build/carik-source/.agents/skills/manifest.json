@@ -101,6 +101,11 @@
       "publish_user": false,
       "live_data": []
     },
+    "owner-persona": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": []
+    },
     "pdf-ocr": {
       "generated": "universal",
       "publish_user": false,

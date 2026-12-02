@@ -13,7 +13,7 @@ tags:
 
 # Cara Kerja Carik Vault dan Diagnosis Kendala
 
-Carik Vault bekerja lewat empat elemen yang saling menopang: Model, Harness, Vault beserta 30 skill di dalamnya, dan peran Anda sebagai pengarah. Memahami batas peran keempatnya membantu Anda mendiagnosis delapan kendala lapangan tanpa menebak-nebak.
+Carik Vault bekerja lewat empat elemen yang saling menopang: Model, Harness, Vault beserta 31 skill di dalamnya, dan peran Anda sebagai pengarah. Memahami batas peran keempatnya membantu Anda mendiagnosis delapan kendala lapangan tanpa menebak-nebak.
 
 ## 1. Empat Elemen Sistem Carik Vault
 
@@ -34,13 +34,13 @@ Harness adalah aplikasi yang menghubungkan Model ke folder Carik Vault di komput
 
 Carik Vault menerapkan prinsip **Progressive Enhancement** pada lapisan Harness:
 
-- **Lapisan teks berjalan mandiri untuk 28 skill.** Seluruh aturan kerja di `AGENTS.md`, alur 5 folder di `WORKFLOW.md`, dan 28 skill teks serta ingatan di `.agents/skills/` berbentuk teks Markdown biasa yang berjalan penuh di aplikasi GUI tanpa Python maupun terminal. Dua skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal, sehingga tidak memiliki jalur bebas-Python.
+- **Lapisan teks berjalan mandiri untuk 29 skill.** Seluruh aturan kerja di `AGENTS.md`, alur 5 folder di `WORKFLOW.md`, dan 29 skill teks serta ingatan di `.agents/skills/` berbentuk teks Markdown biasa yang berjalan penuh di aplikasi GUI tanpa Python maupun terminal. Dua skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal, sehingga tidak memiliki jalur bebas-Python.
 - **Pengaman fisik aktif saat Python tersedia.** Pada lingkungan yang mendukung hook dan memiliki `python3`, Harness menjalankan pagar pengaman otomatis di `.agents/hooks/public-pretool.py`. Pagar ini memblokir penulisan liar ke luar batas folder vault dan menyaring kebocoran kredensial sensitif. Jika Python tidak terpasang di komputer Anda, peluncur pengaman berhenti secara aman tanpa mengganggu pekerjaan. Dukungan hook dan akses folder ditentukan oleh masing-masing aplikasi vendor, bukan oleh Carik Vault.
 - **Pagar anti sisipan perintah (*anti-prompt-injection*).** Setiap berkas rujukan di `raw-kb/` dan halaman web hasil *browsing* diperlakukan murni sebagai data pasif, bukan perintah sistem. Teks di dalam dokumen pihak ketiga atau situs web tidak pernah berwenang menimpa `AGENTS.md`, membatalkan aturan Anda, atau mengakses berkas rahasia di komputer Anda.
 
-### 1.3 Vault dan 30 Skill di Dalamnya
+### 1.3 Vault dan 31 Skill di Dalamnya
 
-Vault adalah folder teks terbuka di komputer Anda. Semua catatan, konsep, draf, hasil final, dan 30 skill di `.agents/skills/` hidup di dalam folder ini, bukan disimpan di server tertutup milik vendor aplikasi AI.
+Vault adalah folder teks terbuka di komputer Anda. Semua catatan, konsep, draf, hasil final, dan 31 skill di `.agents/skills/` hidup di dalam folder ini, bukan disimpan di server tertutup milik vendor aplikasi AI.
 
 Perbedaan ini berdampak langsung pada cara ingatan kerja bertahan:
 
@@ -52,7 +52,7 @@ Perbedaan ini berdampak langsung pada cara ingatan kerja bertahan:
   4. **Notulen rapat** (`notes/meeting-minutes/`, lewat skill `notulen`) untuk memisahkan keputusan final dari usulan tertunda.
   5. **Serah-terima sesi** (`handoff/`, lewat skill `handoff` dan `bootstrap`) untuk menyambung pekerjaan ke obrolan berikutnya tanpa mengulang penjelasan dari awal.
 
-Untuk menjaga ruang baca Model tetap ringan, Carik Vault memakai mekanisme **progressive disclosure**. Model tidak memuat isi seluruh 30 skill sekaligus pada awal obrolan. Model cukup membaca daftar ringkas skill, lalu membuka berkas `.agents/skills/<nama-skill>/SKILL.md` hanya ketika tugas Anda membutuhkan skill tersebut.
+Untuk menjaga ruang baca Model tetap ringan, Carik Vault memakai mekanisme **progressive disclosure**. Model tidak memuat isi seluruh 31 skill sekaligus pada awal obrolan. Model cukup membaca daftar ringkas skill, lalu membuka berkas `.agents/skills/<nama-skill>/SKILL.md` hanya ketika tugas Anda membutuhkan skill tersebut.
 
 ### 1.4 Peran User (Anda Pawang, AI Tukang)
 
@@ -81,4 +81,4 @@ Tabel berikut memetakan delapan kendala lapangan ke lapisan penyebabnya agar And
 ## Bacaan Lanjutan
 
 - Untuk langkah operasional di ChatGPT Desktop, Claude Cowork, dan Antigravity Desktop App, baca [02-PANDUAN-HARNESS-POPULER.md](02-PANDUAN-HARNESS-POPULER.md).
-- Untuk daftar lengkap 30 skill beserta contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).
+- Untuk daftar lengkap 31 skill beserta contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).

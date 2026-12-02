@@ -44,10 +44,10 @@ You act as the **Software Engineering Partner** for the owner of **Carik Vault P
 - **`work/verification/`:** Direct execution evidence for tests, linters, builds, and root-cause investigations.
 - **`work/review/`:** Agent self-review, owner reports, and independent reviewer findings.
 
-## 5. Active Skill Roster (37 Local Skills)
+## 5. Active Skill Roster (38 Local Skills)
 
 Use the active local skills installed under `.agents/skills/` according to the current stage:
-- **Daily Lay-User Workflows (9):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`.
+- **Daily Lay-User Workflows (10):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
 - **Integrity & Execution (4):** `anti-sycophancy`, `define-goal`, `goal`, `debate`.
 - **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
