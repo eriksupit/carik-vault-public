@@ -234,6 +234,7 @@ def _populate_staging(
     built_date = f"{timestamp[0]:04d}-{timestamp[1]:02d}-{timestamp[2]:02d}"
     release_meta = {
         "schema_version": 1,
+        "profile": "public",
         "upstream_repo": "https://github.com/eriksupit/carik-vault-public",
         "release_zip_url": "https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip",
         "built_date": built_date,

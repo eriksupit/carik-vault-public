@@ -393,6 +393,67 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         if obs_path.is_dir():
             shutil.rmtree(obs_path)
 
+    # 6b. Profile release metadata for safe child vault updates (.agents/carik-release.json)
+    copied_skills = sorted(
+        d.name
+        for d in (agents_dir / "skills").iterdir()
+        if d.is_dir() and (d / "SKILL.md").is_file()
+    ) if (agents_dir / "skills").is_dir() else []
+    release_meta = {
+        "schema_version": 1,
+        "profile": profile,
+        "upstream_repo": "https://github.com/eriksupit/carik-vault-public",
+        "release_zip_url": "https://github.com/eriksupit/carik-vault-public/archive/refs/heads/main.zip",
+        "built_date": today_str,
+        "upstream_skills": copied_skills,
+        "upstream_owned_paths": [
+            "CARIK-CHARTER.md",
+            "CREATIVE-LAW.md",
+            ".agents/carik-release.json",
+            ".agents/commands/",
+            ".agents/hooks.json",
+            ".agents/hooks/",
+            ".agents/Indonesian-Logic-Language.md",
+            ".agents/skills/CARIK-SKILLS-FORMAT.md",
+            ".agents/skills/README.md",
+            ".agents/skills/manifest.json",
+            ".claude/settings.json",
+            ".codex/hooks.json",
+            "profiles/",
+            "scripts/",
+            "writing-style/",
+        ],
+        "protected_user_paths": [
+            "AGENTS.md",
+            "README.md",
+            "WORKFLOW.md",
+            "MULAI-DARI-SINI.md",
+            "CLAUDE.md",
+            "SCOPE.md",
+            "ATURAN-LOKAL.md",
+            "PERSONA-PEMILIK.md",
+            "work/",
+            "notes/",
+            "raw-kb/",
+            "handoff/",
+            "docs/",
+            ".agents/Memory.md",
+            ".agents/memory/",
+            ".agents/Context.md",
+            ".agents/Lessons.md",
+            ".agents/archive/",
+            ".agents/sessions/",
+            ".agents/incidents/",
+            ".obsidian/",
+        ],
+    }
+    release_meta_path = agents_dir / "carik-release.json"
+    release_meta_path.write_text(
+        json.dumps(release_meta, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    release_meta_path.chmod(0o644)
+
     # 7. Clean Continuity Stores
     context_content = f"""---
 title: Context Ledger — {project_name}

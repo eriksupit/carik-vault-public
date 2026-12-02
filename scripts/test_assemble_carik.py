@@ -207,7 +207,8 @@ class TestAssembleCarik(unittest.TestCase):
     def test_release_metadata_ownership_and_public_skill_overrides(self) -> None:
         self._run_assemble()
         meta = json.loads((TARGET / ".agents" / "carik-release.json").read_text(encoding="utf-8"))
-        self.assertEqual(meta["built_date"], "2026-11-26")
+        self.assertEqual(meta["profile"], "public")
+        self.assertEqual(meta["built_date"], "2026-12-02")
         self.assertIn("ATURAN-LOKAL.md", meta["protected_user_paths"])
         self.assertIn("PERSONA-PEMILIK.md", meta["protected_user_paths"])
         self.assertEqual([], [p for p in meta["upstream_owned_paths"] if p.casefold().startswith("persona-pemilik")])
