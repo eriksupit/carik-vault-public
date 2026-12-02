@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fnmatch
 import hashlib
 import json
 import os
@@ -31,6 +32,9 @@ from typing import Any
 
 DEFAULT_RELEASE_ZIP_URL = (
     "https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip"
+)
+DEFAULT_APP_BUILD_ZIP_URL = (
+    "https://github.com/eriksupit/carik-vault-public/archive/refs/heads/main.zip"
 )
 
 DEFAULT_PROTECTED_USER_PATHS = (
@@ -48,6 +52,51 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/archive/",
     ".obsidian/",
 )
+
+APP_BUILD_UPSTREAM_OWNED_PATHS = (
+    "CARIK-CHARTER.md",
+    "CREATIVE-LAW.md",
+    ".agents/carik-release.json",
+    ".agents/commands/",
+    ".agents/hooks.json",
+    ".agents/hooks/",
+    ".agents/Indonesian-Logic-Language.md",
+    ".agents/skills/CARIK-SKILLS-FORMAT.md",
+    ".agents/skills/README.md",
+    ".agents/skills/manifest.json",
+    ".claude/settings.json",
+    ".codex/hooks.json",
+    "profiles/",
+    "scripts/",
+    "writing-style/",
+)
+
+APP_BUILD_PROTECTED_USER_PATHS = (
+    "AGENTS.md",
+    "README.md",
+    "WORKFLOW.md",
+    "MULAI-DARI-SINI.md",
+    "CLAUDE.md",
+    "SCOPE.md",
+    "ATURAN-LOKAL.md",
+    "PERSONA-PEMILIK.md",
+    "work/",
+    "notes/",
+    "raw-kb/",
+    "handoff/",
+    "docs/",
+    ".agents/Memory.md",
+    ".agents/memory/",
+    ".agents/Context.md",
+    ".agents/Lessons.md",
+    ".agents/archive/",
+    ".agents/sessions/",
+    ".agents/incidents/",
+    ".obsidian/",
+)
+
+APP_BUILD_EXCLUDE_PATTERNS = ("test_*.py", "__pycache__", "*.pyc", ".DS_Store", "openai.yaml", ".git")
+APP_BUILD_EXCLUDE_PATHS = ("scripts/assemble_carik.py",)
 
 # Protected continuity files a migrated child vault may lack; copied only if absent.
 SEED_IF_MISSING = ("SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md")
@@ -88,6 +137,75 @@ def _is_upstream_allowed(
     return False
 
 
+def _is_app_build_source_root(path: Path) -> bool:
+    return (
+        (path / "profiles" / "app-build" / "profile.json").is_file()
+        and (path / ".agents" / "skills" / "manifest.json").is_file()
+        and not (path / ".agents" / "carik-release.json").is_file()
+    )
+
+
+def _is_app_build_excluded(rel_posix: str) -> bool:
+    if rel_posix in APP_BUILD_EXCLUDE_PATHS:
+        return True
+    parts = rel_posix.split("/")
+    for part in parts:
+        folded = part.casefold()
+        if folded == "persona-pemilik.md" or fnmatch.fnmatch(folded, "backup-*.zip"):
+            return True
+        for pat in APP_BUILD_EXCLUDE_PATTERNS:
+            if fnmatch.fnmatch(part, pat):
+                return True
+    return False
+
+
+def _detect_target_profile(target_root: Path, profile_override: str | None) -> str:
+    if profile_override is not None:
+        if profile_override not in ("public", "app-build"):
+            raise ValueError(f"Unsupported profile: {profile_override!r}")
+        return profile_override
+    local_meta = target_root / ".agents" / "carik-release.json"
+    if local_meta.is_file():
+        try:
+            meta = json.loads(local_meta.read_text(encoding="utf-8"))
+            prof = str(meta.get("profile", "public")).strip()
+            if prof:
+                return prof
+        except (OSError, ValueError):
+            pass
+    if (target_root / "profiles" / "app-build" / "profile.json").is_file():
+        return "app-build"
+    return "public"
+
+
+def _synthesize_app_build_meta(release_root: Path) -> dict[str, Any]:
+    built_date = dt.date.today().isoformat()
+    manifest_file = release_root / "work" / "build" / "carik-manifest.json"
+    if manifest_file.is_file():
+        try:
+            ts = json.loads(manifest_file.read_text(encoding="utf-8")).get("zip_timestamp")
+            if isinstance(ts, list) and len(ts) >= 3:
+                built_date = f"{int(ts[0]):04d}-{int(ts[1]):02d}-{int(ts[2]):02d}"
+        except (OSError, ValueError, TypeError):
+            pass
+    skills_dir = release_root / ".agents" / "skills"
+    upstream_skills = sorted(
+        d.name
+        for d in skills_dir.iterdir()
+        if d.is_dir() and (d / "SKILL.md").is_file()
+    ) if skills_dir.is_dir() else []
+    return {
+        "schema_version": 1,
+        "profile": "app-build",
+        "upstream_repo": "https://github.com/eriksupit/carik-vault-public",
+        "release_zip_url": DEFAULT_APP_BUILD_ZIP_URL,
+        "built_date": built_date,
+        "upstream_skills": upstream_skills,
+        "upstream_owned_paths": list(APP_BUILD_UPSTREAM_OWNED_PATHS),
+        "protected_user_paths": list(APP_BUILD_PROTECTED_USER_PATHS),
+    }
+
+
 def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> Path:
     dest_resolved = dest_dir.resolve()
     with zipfile.ZipFile(zip_path, "r") as zf:
@@ -110,10 +228,13 @@ def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> Path:
                     target.chmod(0o644)
 
     direct_meta = dest_dir / ".agents" / "carik-release.json"
-    if direct_meta.is_file():
+    if direct_meta.is_file() or _is_app_build_source_root(dest_dir):
         return dest_dir
     for child in sorted(dest_dir.iterdir()):
-        if child.is_dir() and (child / ".agents" / "carik-release.json").is_file():
+        if child.is_dir() and (
+            (child / ".agents" / "carik-release.json").is_file()
+            or _is_app_build_source_root(child)
+        ):
             return child
     raise FileNotFoundError("Release metadata .agents/carik-release.json not found in source package.")
 
@@ -122,10 +243,10 @@ def _resolve_release_root(source_path: Path, tmp_dir: Path) -> Path:
     if source_path.is_file() and source_path.suffix.lower() == ".zip":
         return _safe_extract_zip(source_path, tmp_dir / "extracted")
     if source_path.is_dir():
-        if (source_path / ".agents" / "carik-release.json").is_file():
+        if (source_path / ".agents" / "carik-release.json").is_file() or _is_app_build_source_root(source_path):
             return source_path
         raise FileNotFoundError(
-            f"Source folder does not contain .agents/carik-release.json: {source_path}"
+            f"Source folder does not contain .agents/carik-release.json or app-build profile source: {source_path}"
         )
     raise FileNotFoundError(f"Release source package not found: {source_path}")
 
@@ -291,22 +412,26 @@ def run_update(
     from_github: bool,
     github_url: str | None,
     apply: bool,
+    profile: str | None = None,
 ) -> dict[str, Any]:
     target_root = target_root.resolve()
     if not target_root.is_dir():
         raise FileNotFoundError(f"Target vault directory not found: {target_root}")
+
+    target_profile = _detect_target_profile(target_root, profile)
+    default_url = DEFAULT_APP_BUILD_ZIP_URL if target_profile == "app-build" else DEFAULT_RELEASE_ZIP_URL
 
     if not github_url:
         local_meta = target_root / ".agents" / "carik-release.json"
         if local_meta.is_file():
             try:
                 github_url = json.loads(local_meta.read_text(encoding="utf-8")).get(
-                    "release_zip_url", DEFAULT_RELEASE_ZIP_URL
+                    "release_zip_url", default_url
                 )
             except (OSError, ValueError):
-                github_url = DEFAULT_RELEASE_ZIP_URL
+                github_url = default_url
         else:
-            github_url = DEFAULT_RELEASE_ZIP_URL
+            github_url = default_url
 
     with tempfile.TemporaryDirectory(prefix="carik-update-") as tmp:
         tmp_dir = Path(tmp)
@@ -320,10 +445,40 @@ def run_update(
             release_root = _resolve_release_root(source_path.resolve(), tmp_dir)
             source_label = str(source_path.resolve())
 
-        release_meta = json.loads((release_root / ".agents" / "carik-release.json").read_text(encoding="utf-8"))
+        meta_file = release_root / ".agents" / "carik-release.json"
+        synthesized_meta = False
+        if meta_file.is_file():
+            release_meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            release_profile = str(release_meta.get("profile", "public")).strip() or "public"
+        elif _is_app_build_source_root(release_root):
+            release_meta = _synthesize_app_build_meta(release_root)
+            release_profile = "app-build"
+            synthesized_meta = True
+        else:
+            raise FileNotFoundError("Release metadata .agents/carik-release.json not found in source package.")
+
+        base = {
+            "source": source_label,
+            "target": str(target_root),
+            "target_profile": target_profile,
+            "release_profile": release_profile,
+        }
+        if target_profile != release_profile:
+            return {
+                **base,
+                "status": "rejected",
+                "reason": (
+                    f"profile-mismatch: target vault profile is '{target_profile}' "
+                    f"but release source profile is '{release_profile}'."
+                ),
+            }
+
         upstream_skills = set(release_meta.get("upstream_skills", []))
         upstream_owned_paths = list(release_meta.get("upstream_owned_paths", []))
-        protected_user_paths = list(release_meta.get("protected_user_paths", DEFAULT_PROTECTED_USER_PATHS))
+        default_protected = (
+            APP_BUILD_PROTECTED_USER_PATHS if release_profile == "app-build" else DEFAULT_PROTECTED_USER_PATHS
+        )
+        protected_user_paths = list(release_meta.get("protected_user_paths", default_protected))
 
         added: list[str] = []
         updated: list[str] = []
@@ -334,7 +489,13 @@ def run_update(
         symlinked: list[str] = [p for p in ("work", "work/archive") if _has_symlink(target_root, p)]
 
         for root_s, dirnames, filenames in os.walk(release_root, followlinks=False):
-            dirnames.sort()
+            if release_profile == "app-build":
+                dirnames[:] = [
+                    d for d in sorted(dirnames)
+                    if d not in (".git", "__pycache__") and not d.startswith(".carik.")
+                ]
+            else:
+                dirnames.sort()
             filenames.sort()
             cur = Path(root_s)
             for fname in filenames:
@@ -342,10 +503,12 @@ def run_update(
                 if src_file.is_symlink():
                     continue
                 rel_posix = src_file.relative_to(release_root).as_posix()
+                if release_profile == "app-build" and _is_app_build_excluded(rel_posix):
+                    continue
                 if _has_symlink(target_root, rel_posix):
                     symlinked.append(rel_posix)
                     continue
-                if rel_posix in SEED_IF_MISSING:
+                if release_profile == "public" and rel_posix in SEED_IF_MISSING:
                     if os.path.lexists(target_root / rel_posix):
                         skipped_protected.append(rel_posix)
                     else:
@@ -373,7 +536,22 @@ def run_update(
                 else:
                     unchanged.append(rel_posix)
 
-        base = {"source": source_label, "target": str(target_root)}
+        if synthesized_meta:
+            rel_meta = ".agents/carik-release.json"
+            if _has_symlink(target_root, rel_meta):
+                symlinked.append(rel_meta)
+            else:
+                meta_bytes = (json.dumps(release_meta, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+                dst_meta = target_root / rel_meta
+                if not dst_meta.exists():
+                    added.append(rel_meta)
+                    planned_writes.append((rel_meta, meta_bytes, False))
+                elif _sha256_bytes(dst_meta.read_bytes()) != _sha256_bytes(meta_bytes):
+                    updated.append(rel_meta)
+                    planned_writes.append((rel_meta, meta_bytes, False))
+                else:
+                    unchanged.append(rel_meta)
+
         if symlinked:
             return {**base, "status": "rejected", "reason": "Target path traverses a symlink: " + ", ".join(symlinked)}
 
@@ -391,6 +569,7 @@ def run_update(
 
         return {
             "status": "applied" if apply else "dry-run",
+            "profile": release_profile,
             "source": source_label,
             "release_built_date": release_meta.get("built_date"),
             "target": str(target_root),
@@ -411,9 +590,15 @@ def run_update(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fail-open updater for child Carik vaults.")
     parser.add_argument("--target", default=".", help="Path to child Carik vault root (default: .)")
-    parser.add_argument("--source", default=None, help="Path to carik-vault-release.zip or extracted release folder.")
+    parser.add_argument("--source", default=None, help="Path to release ZIP, extracted folder, or app-build repo root.")
     parser.add_argument("--from-github", action="store_true", help="Download official release ZIP from GitHub.")
     parser.add_argument("--url", default=None, help="Override GitHub release ZIP URL.")
+    parser.add_argument(
+        "--profile",
+        choices=("public", "app-build"),
+        default=None,
+        help="Override target vault profile detection (auto-detected from .agents/carik-release.json or profiles/app-build/).",
+    )
     parser.add_argument("--apply", action="store_true", help="Apply update after previewing (default is dry-run).")
     args = parser.parse_args(argv)
 
@@ -424,6 +609,7 @@ def main(argv: list[str] | None = None) -> int:
             from_github=bool(args.from_github),
             github_url=args.url,
             apply=bool(args.apply),
+            profile=args.profile,
         )
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0 if result["status"] in ("dry-run", "applied") else 1

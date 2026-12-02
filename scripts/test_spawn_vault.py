@@ -585,6 +585,14 @@ class TestSpawnVault(unittest.TestCase):
         )
         self.assertTrue(ok, msg)
         self.assertTrue((target / "AGENTS.md").is_file())
+        rel_meta_path = target / ".agents" / "carik-release.json"
+        self.assertTrue(rel_meta_path.is_file())
+        rel_meta = json.loads(rel_meta_path.read_text(encoding="utf-8"))
+        self.assertEqual(rel_meta["profile"], "app-build")
+        self.assertEqual(len(rel_meta["upstream_skills"]), 38)
+        self.assertIn("owner-persona", rel_meta["upstream_skills"])
+        for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md", "PERSONA-PEMILIK.md"):
+            self.assertIn(protected, rel_meta["protected_user_paths"])
         lines = (target / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("PERSONA-PEMILIK.md", lines)
         self.assertIn("backup-*.zip", lines)

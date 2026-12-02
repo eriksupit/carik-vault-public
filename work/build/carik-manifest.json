@@ -3,7 +3,7 @@
   "target_dir": "work/build/carik",
   "zip_output": "work/build/carik-vault-release.zip",
   "zip_prefix": "carik-vault",
-  "zip_timestamp": [2026, 11, 26, 0, 0, 0],
+  "zip_timestamp": [2026, 12, 2, 0, 0, 0],
   "exclude_patterns": [
     "test_*.py",
     "__pycache__",

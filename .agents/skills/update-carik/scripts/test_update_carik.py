@@ -320,6 +320,90 @@ class UpdateCarikTest(unittest.TestCase):
                     self.assertEqual(before, personas(self.target))
                     self.assertEqual({}, personas(self.target / result["backup_dir"]))
 
+    def make_app_build_source(self, name: str, built_ts=(2026, 12, 2, 0, 0, 0)) -> Path:
+        src = self.root / name
+        write(src / "profiles/app-build/profile.json", json.dumps({"name": "app-build", "pipeline": ["research"]}))
+        write(src / "work/build/carik-manifest.json", json.dumps({"zip_timestamp": list(built_ts)}))
+        write(src / "AGENTS.md", "FACTORY AGENTS MUST NEVER OVERWRITE PROJECT\n")
+        write(src / "README.md", "FACTORY README MUST NEVER OVERWRITE PROJECT\n")
+        write(src / "WORKFLOW.md", "FACTORY WORKFLOW MUST NEVER OVERWRITE PROJECT\n")
+        write(src / "SCOPE.md", "FACTORY SCOPE MUST NEVER SEED\n")
+        write(src / "CARIK-CHARTER.md", "CHARTER v2\n")
+        write(src / "CREATIVE-LAW.md", "LAW v2\n")
+        write(src / ".agents/commands/owner-persona.md", "# /owner-persona\n")
+        write(src / ".agents/hooks/vault-boundary-guard.py", "# guard v2\n", 0o755)
+        write(src / ".agents/hooks/test_guard.py", "# test must be excluded\n")
+        write(src / ".agents/skills/manifest.json", json.dumps({"schema_version": 1, "harness_owned": {"owner-persona": {"publish_user": False}}}))
+        write(src / ".agents/skills/owner-persona/SKILL.md", "---\nname: owner-persona\ndescription: test\n---\n# owner-persona\n")
+        write(src / "scripts/governance_store.py", "# store v2\n", 0o755)
+        write(src / "scripts/assemble_carik.py", "# factory-only must be excluded\n")
+        write(src / "scripts/test_spawn_vault.py", "# test must be excluded\n")
+        return src
+
+    def test_app_build_profile_update_preserves_project_customizations(self) -> None:
+        src = self.make_app_build_source("factory-src")
+        kohero = self.root / "kohero-sim"
+        # Existing app-build vault WITHOUT .agents/carik-release.json (like Kohero)
+        write(kohero / "profiles/app-build/profile.json", json.dumps({"name": "app-build", "pipeline": ["research"]}))
+        write(kohero / "AGENTS.md", "# Kohero\n## Section 8: Kohero Domain Rules\n")
+        write(kohero / "README.md", "# Kohero Custom README\n")
+        write(kohero / "WORKFLOW.md", "# Kohero Custom Workflow\n")
+        write(kohero / "SCOPE.md", "# Kohero Scope\n")
+        write(kohero / "CARIK-CHARTER.md", "CHARTER v1\n")
+        write(kohero / "scripts/governance_store.py", "# store v1\n", 0o755)
+        write(kohero / ".agents/skills/manifest.json", json.dumps({"schema_version": 1, "harness_owned": {"kohero-custom": {"publish_user": False}}}))
+        write(kohero / ".agents/skills/kohero-custom/SKILL.md", "custom skill\n")
+
+        dry = update_carik.run_update(kohero, src, False, None, False)
+        self.assertEqual(dry["status"], "dry-run")
+        self.assertEqual(dry["profile"], "app-build")
+        self.assertEqual(dry["release_built_date"], "2026-12-02")
+        self.assertIn(".agents/skills/owner-persona/SKILL.md", dry["added"])
+        self.assertIn(".agents/commands/owner-persona.md", dry["added"])
+        self.assertIn(".agents/carik-release.json", dry["added"])
+        self.assertIn("CARIK-CHARTER.md", dry["updated"])
+        for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md"):
+            self.assertNotIn(protected, dry["added"] + dry["updated"])
+
+        applied = update_carik.run_update(kohero, src, False, None, True)
+        self.assertEqual(applied["status"], "applied")
+        self.assertEqual((kohero / "AGENTS.md").read_text(), "# Kohero\n## Section 8: Kohero Domain Rules\n")
+        self.assertEqual((kohero / "README.md").read_text(), "# Kohero Custom README\n")
+        self.assertEqual((kohero / "WORKFLOW.md").read_text(), "# Kohero Custom Workflow\n")
+        self.assertEqual((kohero / "SCOPE.md").read_text(), "# Kohero Scope\n")
+        self.assertEqual((kohero / "CARIK-CHARTER.md").read_text(), "CHARTER v2\n")
+        self.assertTrue((kohero / ".agents/skills/owner-persona/SKILL.md").is_file())
+        self.assertTrue((kohero / ".agents/commands/owner-persona.md").is_file())
+        self.assertIn("kohero-custom", applied["preserved_user_skills"])
+        self.assertFalse((kohero / "scripts/assemble_carik.py").exists())
+        self.assertFalse((kohero / "scripts/test_spawn_vault.py").exists())
+        self.assertFalse((kohero / ".agents/hooks/test_guard.py").exists())
+        meta = json.loads((kohero / ".agents/carik-release.json").read_text())
+        self.assertEqual(meta["profile"], "app-build")
+        self.assertEqual(meta["built_date"], "2026-12-02")
+        merged_manifest = json.loads((kohero / ".agents/skills/manifest.json").read_text())
+        self.assertIn("kohero-custom", merged_manifest["harness_owned"])
+        self.assertIn("owner-persona", merged_manifest["harness_owned"])
+
+    def test_profile_mismatch_rejected_both_directions(self) -> None:
+        # 1. Public release applied to an app-build vault -> rejected
+        app_target = self.root / "app-target"
+        write(app_target / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(app_target / "AGENTS.md", "# Kohero\n")
+        before_app = snapshot(app_target)
+        code, out = self.run_main("--target", str(app_target), "--source", str(self.release), "--apply")
+        self.assertEqual((code, out["status"]), (1, "rejected"))
+        self.assertIn("profile-mismatch", out["reason"])
+        self.assertEqual(before_app, snapshot(app_target))
+
+        # 2. app-build source applied to a public vault -> rejected
+        app_src = self.make_app_build_source("app-src-mismatch")
+        before_pub = snapshot(self.target)
+        code, out = self.run_main("--target", str(self.target), "--source", str(app_src), "--apply")
+        self.assertEqual((code, out["status"]), (1, "rejected"))
+        self.assertIn("profile-mismatch", out["reason"])
+        self.assertEqual(before_pub, snapshot(self.target))
+
 
 if __name__ == "__main__":
     unittest.main()
