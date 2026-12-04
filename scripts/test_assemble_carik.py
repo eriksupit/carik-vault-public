@@ -494,6 +494,29 @@ class TestAssembleCarik(unittest.TestCase):
                         self.assertEqual(zip_before, hashlib.sha256(zip_out.read_bytes()).hexdigest())
                         self.assertEqual([], [p for p in target_dir.rglob("*") if is_private_owner_file(p.name)])
 
+    def test_verify_zip_names_each_zip_only_private_owner_leak(self) -> None:
+        assemble_carik = self._import_assembler()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            pkg_dir = tmp_root / "carik"
+            pkg_dir.mkdir()
+            (pkg_dir / "AGENTS.md").write_text("clean\n", encoding="utf-8")
+            zip_path = tmp_root / "release.zip"
+            leaks = (
+                "carik-vault/PERSONA-PEMILIK.md",
+                "carik-vault/work/archive/backup-2026-12-05.zip",
+            )
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                zf.writestr("carik-vault/AGENTS.md", "clean\n")
+                for leak in leaks:
+                    zf.writestr(leak, "LEAK")
+            with self.assertRaises(ValueError) as ctx:
+                assemble_carik._verify_zip(zip_path, pkg_dir, "carik-vault")
+            msg = str(ctx.exception)
+            self.assertIn("Private owner file in release", msg)
+            for leak in leaks:
+                self.assertIn(leak, msg)
+
 
 class TestSpawnVaultPersonaProtection(unittest.TestCase):
     def test_persona_is_excluded_case_insensitively(self) -> None:
