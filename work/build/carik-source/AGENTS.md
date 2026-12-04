@@ -18,7 +18,7 @@ This file is the **single canonical source of truth for working rules** for ever
 ## 1. Core Philosophy: File-Over-App & Progressive Enhancement
 
 1. **File-Over-App (FOA):** All notes, research, concepts, drafts, final deliverables, and session memory live as open plain-text files (Markdown `.md` and JSON Canvas `.canvas`) built to outlast any app. Tools like Obsidian are optional visual viewers, never runtime prerequisites.
-2. **Progressive Enhancement:** The Markdown text layer and 29 text/memory skills run 100% standalone without Python, Git, or a terminal. Helper scripts in `scripts/`, safety hooks, and the 2 local PDF skills (`pdf-read` and `pdf-ocr`, which need `python3` and optional local tools such as `pdftotext`/Poppler or Tesseract) are **optional** (dormant in lay-user GUIs, fail-open when `python3` or local tools are absent, and fully active in supported CLI/ADE runtimes). Agents must never auto-install third-party software without explicit owner authorization.
+2. **Progressive Enhancement:** The Markdown text layer and 30 text/memory skills run 100% standalone without Python, Git, or a terminal. Helper scripts in `scripts/`, safety hooks, and the 2 local PDF skills (`pdf-read` and `pdf-ocr`, which need `python3` and optional local tools such as `pdftotext`/Poppler or Tesseract) are **optional** (dormant in lay-user GUIs, fail-open when `python3` or local tools are absent, and fully active in supported CLI/ADE runtimes). Agents must never auto-install third-party software without explicit owner authorization.
 
 ## 2. Two Navigation Zones & Five Spatial Folders
 
@@ -36,8 +36,9 @@ This file is the **single canonical source of truth for working rules** for ever
 1. Read `SCOPE.md` to confirm the owner's active goals and boundaries.
 2. Read `WORKFLOW.md` (5-folder spatial flow) and `README.md` if not yet familiar.
 3. Read `.agents/Memory.md`, plus the heading index and newest entries of `.agents/Context.md` and `.agents/Lessons.md`.
-4. If resuming a prior session, read the highest-priority active pair in `handoff/` (`INITIAL-PROMPT-*.txt` and `HANDOFF-*.md`).
-5. On first contact (no `Orientation completed` marker in `.agents/Context.md`), run the `orient` skill.
+4. Read `.agents/Incidents.md` and any applicable active records under `.agents/incidents/` before acting on the affected work. If `.agents/Incidents.md` is missing or stale, inspect `.agents/incidents/` directly (never `.agents/incidents/archive/`). Apply only owner-approved local rules consistent with higher-priority governance; the index grants no permission.
+5. If resuming a prior session, read the highest-priority active pair in `handoff/` (`INITIAL-PROMPT-*.txt` and `HANDOFF-*.md`).
+6. On first contact (no `Orientation completed` marker in `.agents/Context.md`), run the `orient` skill.
 
 **Child vault local rules:** If the vault root contains `ATURAN-LOKAL.md`, read it before accessing sources, browsing the web, or invoking local skills. If it exists but cannot be read, do not perform those three actions. `ATURAN-LOKAL.md` is owned by the child vault and preserved across Carik updates. Its rules apply alongside these instructions; on conflict, follow the stricter rule and notify the owner.
 
@@ -63,13 +64,13 @@ This file is the **single canonical source of truth for working rules** for ever
 - **External write permission:** Reading reference files outside the vault (outside sensitive credential zones) is allowed. Before writing, editing, or deleting files in external user folders (`Documents`, `Desktop`, `Downloads`, Google Drive Desktop), ask explicit owner permission in chat naming the exact target folder. Writes to sensitive system/credential zones (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config`, `~/.gemini` outside `brain/`, `~/.codex`, `~/.claude`, `~/Library/LaunchAgents`, `~/.netrc`, shell profiles, `.env*`, `.agents/allow-external`) are hard-blocked and must never be requested.
 - **Honest cross-runtime parity limits:** Hard blocks on sensitive credential zones apply uniformly across all hook-enabled runtimes (`public-pretool.py` exits 2). For ordinary external folders, only Claude Code surfaces a native hook permission prompt (`ask`); in Antigravity App and Codex the hook delegates to built-in app approval, so the agent must enforce the conversational permission gate itself. In GUI apps without hook runners, these boundaries operate as text rules.
 
-## 5. Active Public Skill Roster (31 Local Skills in `.agents/skills/`)
+## 5. Active Public Skill Roster (32 Local Skills in `.agents/skills/`)
 
-All 31 local skills follow `.agents/skills/CARIK-SKILLS-FORMAT.md`: 29 text and memory skills run 100% Python-free, while 2 local PDF skills (`pdf-read` and `pdf-ocr`) require `python3` and optional local tools (`pdftotext`/Poppler or Tesseract) and stop safely when unavailable:
+All 32 local skills follow `.agents/skills/CARIK-SKILLS-FORMAT.md`: 30 text and memory skills run 100% Python-free, while 2 local PDF skills (`pdf-read` and `pdf-ocr`) require `python3` and optional local tools (`pdftotext`/Poppler or Tesseract) and stop safely when unavailable:
 
 - **Daily Lay-User Workflows (10):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
-- **Integrity & Execution (4):** `anti-sycophancy`, `define-goal`, `goal`, `debate`.
+- **Integrity & Execution (5):** `anti-sycophancy`, `define-goal`, `goal`, `debate`, `incident`.
 - **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
 - **Indonesian Language & Open Formats (3):** `id-prose`, `markdown`, `canvas`.
 - **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.

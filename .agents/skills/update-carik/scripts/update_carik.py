@@ -49,6 +49,8 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/memory/",
     ".agents/Context.md",
     ".agents/Lessons.md",
+    ".agents/Incidents.md",
+    ".agents/incidents/",
     ".agents/archive/",
     ".obsidian/",
 )
@@ -89,6 +91,7 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     ".agents/memory/",
     ".agents/Context.md",
     ".agents/Lessons.md",
+    ".agents/Incidents.md",
     ".agents/archive/",
     ".agents/sessions/",
     ".agents/incidents/",
@@ -106,12 +109,14 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _matches_prefix(rel_posix: str, rules: list[str] | tuple[str, ...]) -> bool:
+def _matches_prefix(rel_posix: str, rules: list[str] | tuple[str, ...], *, casefold: bool = False) -> bool:
+    target = rel_posix.casefold() if casefold else rel_posix
     for rule in rules:
-        if rule.endswith("/"):
-            if rel_posix.startswith(rule) or rel_posix == rule.rstrip("/"):
+        cand = rule.casefold() if casefold else rule
+        if cand.endswith("/"):
+            if target.startswith(cand) or target == cand.rstrip("/"):
                 return True
-        elif rel_posix == rule:
+        elif target == cand:
             return True
     return False
 
@@ -124,9 +129,9 @@ def _is_upstream_allowed(
 ) -> bool:
     if rel_posix.casefold() == "persona-pemilik.md":
         return False
-    if _matches_prefix(rel_posix, protected_user_paths):
+    if _matches_prefix(rel_posix, protected_user_paths, casefold=True):
         return False
-    if _matches_prefix(rel_posix, DEFAULT_PROTECTED_USER_PATHS):
+    if _matches_prefix(rel_posix, DEFAULT_PROTECTED_USER_PATHS, casefold=True):
         return False
     if _matches_prefix(rel_posix, upstream_owned_paths):
         return True

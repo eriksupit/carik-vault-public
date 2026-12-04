@@ -653,5 +653,74 @@ class ArchiveHandoffTest(unittest.TestCase):
         self.cli("archive-handoff")
 
 
+class IncidentsStoreTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / ".agents" / "incidents").mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def cli(self, *args: str, ok: bool = True) -> subprocess.CompletedProcess[str]:
+        result = subprocess.run(["python3", str(SCRIPT), *args, "--root", str(self.root)], text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        return result
+
+    def _record(self, rec_id: str, title: str, *, status: str = "active", tclass: str = "rule_only", pred: str = "") -> str:
+        pred_block = f"activation_predicate:\n  {pred}\n" if pred else ""
+        return (
+            f"---\nid: {rec_id}\nstatus: {status}\ntrigger_class: {tclass}\n{pred_block}---\n\n"
+            f"# {title}\n\n## WHEN\n\nWhen condition holds.\n\n## DO\n\nDo the right action.\n\n## VERIFY\n\nCheck the output.\n"
+        )
+
+    def test_empty_refresh_and_check_incidents(self) -> None:
+        self.assertIn("MISSING_INCIDENTS_INDEX", self.cli("check-incidents", ok=False).stdout)
+        self.cli("refresh-incidents")
+        expected = "# Incidents\n\n## Active incidents\n\nNo active incidents.\n"
+        self.assertEqual((self.root / ".agents/Incidents.md").read_text(encoding="utf-8"), expected)
+        self.cli("check-incidents")
+
+    def test_active_archive_drift_refresh_idempotence_and_nonmutation(self) -> None:
+        active = self.root / ".agents/incidents/INC-0002-confirm-target.md"
+        active.write_text(self._record("INC-0002", "Confirm the review target"), encoding="utf-8")
+        arch_dir = self.root / ".agents/incidents/archive"
+        arch_dir.mkdir(parents=True)
+        closed = arch_dir / "INC-0001-old-rule.md"
+        closed.write_text(self._record("INC-0001", "Old closed rule", status="closed"), encoding="utf-8")
+
+        active_before = active.read_bytes()
+        closed_before = closed.read_bytes()
+
+        self.cli("refresh-incidents")
+        index_path = self.root / ".agents/Incidents.md"
+        first = index_path.read_bytes()
+        self.assertEqual(
+            first.decode("utf-8"),
+            "# Incidents\n\n## Active incidents\n\n- [INC-0002](incidents/INC-0002-confirm-target.md) Confirm the review target\n",
+        )
+        self.cli("check-incidents")
+        self.cli("refresh-incidents")
+        self.assertEqual(first, index_path.read_bytes())
+        self.assertEqual(active_before, active.read_bytes())
+        self.assertEqual(closed_before, closed.read_bytes())
+
+        # Deliberate drift detected, then repaired
+        index_path.write_text("# Incidents\n\n## Active incidents\n\nNo active incidents.\n", encoding="utf-8")
+        self.assertIn("STALE_INCIDENTS_INDEX", self.cli("check-incidents", ok=False).stdout)
+        self.cli("refresh-incidents")
+        self.cli("check-incidents")
+
+    def test_duplicate_id_and_invalid_record_fail(self) -> None:
+        (self.root / ".agents/incidents/INC-0001-one.md").write_text(self._record("INC-0001", "One"), encoding="utf-8")
+        arch_dir = self.root / ".agents/incidents/archive"
+        arch_dir.mkdir(parents=True)
+        (arch_dir / "INC-0001-dup.md").write_text(self._record("INC-0001", "Dup", status="closed"), encoding="utf-8")
+        self.assertIn("DUPLICATE_INCIDENT_ID", self.cli("check-incidents", ok=False).stdout)
+        (arch_dir / "INC-0001-dup.md").unlink()
+        (self.root / ".agents/incidents/INC-0002-bad.md").write_text("---\nid: INC-0002\nstatus: active\ntrigger_class: rule_only\n---\n# Missing sections\n", encoding="utf-8")
+        self.assertIn("INVALID_INCIDENT_BODY", self.cli("check-incidents", ok=False).stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

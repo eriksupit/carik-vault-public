@@ -404,6 +404,63 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIn("profile-mismatch", out["reason"])
         self.assertEqual(before_pub, snapshot(self.target))
 
+    def test_incidents_and_index_never_written_or_seeded_under_any_casing(self) -> None:
+        # 1. Public profile: overbroad release claiming .agents/Incidents.md and .agents/incidents/ (mixed case)
+        for present in (True, False):
+            with self.subTest(profile="public", present=present):
+                tgt = self.root / f"pub-inc-{present}"
+                write(tgt / "AGENTS.md", "AGENTS v1\n")
+                if present:
+                    write(tgt / ".agents/Incidents.md", "LOCAL INDEX\n")
+                    write(tgt / ".agents/incidents/INC-0001-local.md", "LOCAL ACTIVE\n")
+                    write(tgt / ".agents/incidents/archive/INC-0002-old.md", "LOCAL ARCHIVED\n")
+                rel = self.make_release(
+                    f"pub-rel-{present}",
+                    "AGENTS v2\n",
+                    owned_extra=[".agents/Incidents.md", ".AGENTS/INCIDENTS.MD", ".agents/incidents/INC-0001-local.md", ".Agents/Incidents/INC-9999-bad.md"],
+                )
+                meta_path = rel / ".agents/carik-release.json"
+                meta = json.loads(meta_path.read_text())
+                meta["protected_user_paths"] = []  # must not lift DEFAULT_PROTECTED_USER_PATHS
+                write(meta_path, json.dumps(meta))
+
+                for apply in (False, True):
+                    res = update_carik.run_update(tgt, rel, False, None, apply)
+                    self.assertEqual(res["status"], "applied" if apply else "dry-run", res)
+                    written = res["added"] + res["updated"]
+                    self.assertEqual([], [p for p in written if "incidents" in p.casefold()], res)
+                self.assertEqual((tgt / "AGENTS.md").read_text(), "AGENTS v2\n")
+                if present:
+                    self.assertEqual((tgt / ".agents/Incidents.md").read_text(), "LOCAL INDEX\n")
+                    self.assertEqual((tgt / ".agents/incidents/INC-0001-local.md").read_text(), "LOCAL ACTIVE\n")
+                    self.assertEqual((tgt / ".agents/incidents/archive/INC-0002-old.md").read_text(), "LOCAL ARCHIVED\n")
+                else:
+                    self.assertFalse((tgt / ".agents/Incidents.md").exists())
+                    self.assertFalse((tgt / ".agents/incidents").exists())
+
+        # 2. App-build profile: factory source with active/archived incidents and index never touches child
+        app_src = self.make_app_build_source("app-src-inc")
+        write(app_src / ".agents/Incidents.md", "FACTORY INDEX\n")
+        write(app_src / ".agents/incidents/INC-0001-factory.md", "FACTORY INC\n")
+        write(app_src / ".agents/incidents/archive/INC-0002-factory.md", "FACTORY ARCH\n")
+        for present in (True, False):
+            with self.subTest(profile="app-build", present=present):
+                tgt = self.root / f"app-inc-{present}"
+                write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+                write(tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+                if present:
+                    write(tgt / ".agents/Incidents.md", "CHILD INDEX\n")
+                    write(tgt / ".agents/incidents/INC-0001-child.md", "CHILD ACTIVE\n")
+                res = update_carik.run_update(tgt, app_src, False, None, True)
+                self.assertEqual(res["status"], "applied", res)
+                self.assertEqual((tgt / "CARIK-CHARTER.md").read_text(), "CHARTER v2\n")
+                if present:
+                    self.assertEqual((tgt / ".agents/Incidents.md").read_text(), "CHILD INDEX\n")
+                    self.assertEqual((tgt / ".agents/incidents/INC-0001-child.md").read_text(), "CHILD ACTIVE\n")
+                else:
+                    self.assertFalse((tgt / ".agents/Incidents.md").exists())
+                    self.assertFalse((tgt / ".agents/incidents").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

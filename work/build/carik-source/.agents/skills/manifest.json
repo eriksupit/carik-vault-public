@@ -81,6 +81,11 @@
       "publish_user": false,
       "live_data": []
     },
+    "incident": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": []
+    },
     "make-pdf": {
       "generated": "universal",
       "publish_user": false,

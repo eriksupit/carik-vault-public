@@ -39,6 +39,7 @@ REQUIRED_OBSIDIAN_FILES = (
     "appearance.json",
     "core-plugins.json",
 )
+STERILE_INCIDENTS_INDEX = "# Incidents\n\n## Active incidents\n\nNo active incidents.\n"
 
 
 def validate_target(
@@ -347,13 +348,22 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
 
     for rel in (
         ".agents/Indonesian-Logic-Language.md",
-        ".agents/incidents/.gitkeep",
         "raw-kb/SOURCES-TEMPLATE.md",
     ):
         src_r = vault_root / rel
         if src_r.is_file():
             (target_dir / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src_r, target_dir / rel)
+
+    # Sterile incident store: write b"" directly to .gitkeep and sterile index (never copy factory incidents/index)
+    incidents_dir = target_dir / ".agents" / "incidents"
+    incidents_dir.mkdir(parents=True, exist_ok=True)
+    incidents_gitkeep = incidents_dir / ".gitkeep"
+    if not incidents_gitkeep.exists():
+        incidents_gitkeep.write_bytes(b"")
+    incidents_index = target_dir / ".agents" / "Incidents.md"
+    if not incidents_index.exists():
+        incidents_index.write_bytes(STERILE_INCIDENTS_INDEX.encode("utf-8"))
 
     # Copy clean templates and profiles so child vault can also spawn vaults
     if templates_dir.is_dir():
@@ -441,6 +451,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             ".agents/memory/",
             ".agents/Context.md",
             ".agents/Lessons.md",
+            ".agents/Incidents.md",
             ".agents/archive/",
             ".agents/sessions/",
             ".agents/incidents/",
