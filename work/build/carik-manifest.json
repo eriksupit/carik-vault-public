@@ -23,6 +23,7 @@
     "work/archive",
     ".agents/memory",
     ".agents/archive",
+    ".agents/incidents",
     "docs"
   ],
   "files": [
@@ -49,6 +50,7 @@
     {"src": "work/build/carik-source/.agents/skills/README.md", "dst": ".agents/skills/README.md"},
     {"src": "work/build/carik-source/.agents/skills/manifest.json", "dst": ".agents/skills/manifest.json", "validate_json": true},
     {"src": ".agents/commands/bootstrap.md", "dst": ".agents/commands/bootstrap.md"},
+    {"src": ".agents/commands/incident.md", "dst": ".agents/commands/incident.md"},
     {"src": "work/build/carik-source/.agents/commands/orient.md", "dst": ".agents/commands/orient.md"},
     {"src": ".agents/commands/owner-persona.md", "dst": ".agents/commands/owner-persona.md"},
     {"src": "work/build/carik-source/.agents/commands/sepakat-atau-debat.md", "dst": ".agents/commands/sepakat-atau-debat.md"},
@@ -56,6 +58,7 @@
     {"src": ".agents/hooks/interview_credential_redactor.py", "dst": ".agents/hooks/interview_credential_redactor.py"},
     {"src": ".agents/hooks/vault-boundary-guard.py", "dst": ".agents/hooks/vault-boundary-guard.py"},
     {"src": ".agents/hooks/git-scope-guard.py", "dst": ".agents/hooks/git-scope-guard.py"},
+    {"src": ".agents/hooks/incident-gate.py", "dst": ".agents/hooks/incident-gate.py"},
     {"src": "work/build/carik-source/.claude/settings.json", "dst": ".claude/settings.json", "validate_json": true},
     {"src": "work/build/carik-source/.codex/hooks.json", "dst": ".codex/hooks.json", "validate_json": true},
     {"src": "work/build/carik-source/.agents/hooks.json", "dst": ".agents/hooks.json", "validate_json": true},
@@ -85,6 +88,7 @@
     "goal",
     "handoff",
     "id-prose",
+    "incident",
     "make-pdf",
     "markdown",
     "notulen",

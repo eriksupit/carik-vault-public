@@ -65,22 +65,24 @@ class TestAssembleCarik(unittest.TestCase):
             for bad in FORBIDDEN_TOKENS:
                 self.assertNotIn(bad, rp, f"Forbidden artifact in work/build/carik/: {rp}")
 
-        # Verify exact 31 skills, 4 commands, 4 hooks, 3 scripts
+        # Verify exact 32 skills, 5 commands, 5 hooks, 3 scripts
         skills = sorted(
             d.name for d in (TARGET / ".agents/skills").iterdir()
             if d.is_dir() and (d / "SKILL.md").is_file()
         )
-        self.assertEqual(len(skills), 31)
+        self.assertEqual(len(skills), 32)
         self.assertIn("carik-guided-goal", skills)
+        self.assertIn("incident", skills)
         self.assertIn("owner-persona", skills)
         self.assertIn("scratchpad", skills)
         commands = sorted(p.name for p in (TARGET / ".agents/commands").iterdir() if p.is_file())
-        self.assertEqual(commands, ["bootstrap.md", "orient.md", "owner-persona.md", "sepakat-atau-debat.md"])
+        self.assertEqual(commands, ["bootstrap.md", "incident.md", "orient.md", "owner-persona.md", "sepakat-atau-debat.md"])
         hooks = sorted(p.name for p in (TARGET / ".agents/hooks").iterdir() if p.is_file())
         self.assertEqual(
             hooks,
             [
                 "git-scope-guard.py",
+                "incident-gate.py",
                 "interview_credential_redactor.py",
                 "public-pretool.py",
                 "vault-boundary-guard.py",
@@ -106,6 +108,19 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertIn("carik-vault/.agents/skills/id-prose/scripts/fact_diff.py", names)
             self.assertIn("carik-vault/.agents/skills/id-prose/scripts/check_sentences.py", names)
             self.assertIn("carik-vault/.agents/skills/carik-guided-goal/SKILL.md", names)
+            self.assertIn("carik-vault/.agents/skills/incident/SKILL.md", names)
+            self.assertIn("carik-vault/.agents/commands/incident.md", names)
+            self.assertIn("carik-vault/.agents/hooks/incident-gate.py", names)
+            self.assertIn("carik-vault/.agents/incidents/", names)
+            self.assertEqual(
+                [],
+                [n for n in names if n.startswith("carik-vault/.agents/incidents/") and n != "carik-vault/.agents/incidents/"],
+                "ZIP .agents/incidents/ must be strictly empty (no .gitkeep or factory records)",
+            )
+            self.assertEqual(
+                zf.read("carik-vault/.agents/Incidents.md"),
+                b"# Incidents\n\n## Active incidents\n\nNo active incidents.\n",
+            )
             self.assertIn("carik-vault/.agents/skills/owner-persona/SKILL.md", names)
             self.assertIn("carik-vault/.agents/commands/owner-persona.md", names)
             self.assertIn("carik-vault/.agents/skills/scratchpad/SKILL.md", names)
@@ -128,7 +143,7 @@ class TestAssembleCarik(unittest.TestCase):
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("CHECK project=31 ", res.stdout)
+        self.assertIn("CHECK project=32 ", res.stdout)
         self.assertIn("errors=0", res.stdout)
 
     def test_public_pretool_hook_runs_inside_assembled_package(self) -> None:
@@ -211,6 +226,8 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertEqual(meta["built_date"], "2026-12-02")
         self.assertIn("ATURAN-LOKAL.md", meta["protected_user_paths"])
         self.assertIn("PERSONA-PEMILIK.md", meta["protected_user_paths"])
+        self.assertIn(".agents/Incidents.md", meta["protected_user_paths"])
+        self.assertIn(".agents/incidents/", meta["protected_user_paths"])
         self.assertEqual([], [p for p in meta["upstream_owned_paths"] if p.casefold().startswith("persona-pemilik")])
         expected_docs = (
             "docs/01-CARA-KERJA-DAN-DIAGNOSIS.md",

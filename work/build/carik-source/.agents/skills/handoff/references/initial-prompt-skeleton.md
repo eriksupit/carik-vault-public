@@ -25,7 +25,7 @@ Paired handoff: handoff/HANDOFF-<same-suffix>.md
 
 1. Read the paired handoff in full: `handoff/HANDOFF-<same-suffix>.md`.
 2. Read `SCOPE.md` and `.agents/Memory.md`.
-3. Read the heading index (`## `) and newest entries of `.agents/Context.md` and `.agents/Lessons.md`.
+3. Read the heading index (`## `) and newest entries of `.agents/Context.md` and `.agents/Lessons.md`, then read `.agents/Incidents.md` (and any applicable active records under `.agents/incidents/`; if the index is missing or stale, inspect `.agents/incidents/` directly, never `archive/`).
 4. Read the active work artifacts relevant to this task: `<list specific paths under work/ or raw-kb/>`.
 
 ## Queue & State Reconciliation (Read-Only)

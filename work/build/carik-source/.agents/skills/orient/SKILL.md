@@ -14,10 +14,10 @@ Build complete understanding of Carik Vault's structure and working rules on **f
 
 1. **Read the 9 core files in order internally.** Never skip files or rely on model recall:
    - Core governance: `SCOPE.md`, `README.md`, `WORKFLOW.md`, and `AGENTS.md` (plus `ATURAN-LOKAL.md` if present at the vault root).
-   - Memory and session logs: `.agents/Memory.md`, `.agents/Context.md`, and `.agents/Lessons.md` (open `.agents/memory/*.md` files only when relevant to the active task).
+   - Memory and session logs: `.agents/Memory.md`, `.agents/Context.md`, `.agents/Lessons.md`, and `.agents/Incidents.md` (open `.agents/memory/*.md` and active `.agents/incidents/*.md` files only when relevant to the active task; never load `.agents/incidents/archive/`).
    - Style guide and source registry: `writing-style/prose-writing-style.md` and `raw-kb/SOURCES.md`.
    - If resuming prior work, also read the highest-priority active pair in `handoff/`.
-2. **Verify 9 governance points internally (do not dump them into chat):** confirm directly from the files (1) `AGENTS.md` as the single cross-app instruction source, (2) mandatory pre-work reading order, (3) **Daily Work Zone** vs **Support Zone**, (4) 5-folder spatial flow under `work/` (`inbox`, `concept`, `drafts`, `canon`, `archive`), (5) *File-Over-App* and *Progressive Enhancement*, (6) `raw-kb/SOURCES.md` provenance and PDF conversion rules, (7) roles of `.agents/{Context,Lessons,Memory}.md`, (8) direct prose without option menus or validation questions, and (9) the 31 public skills under `CARIK-SKILLS-FORMAT.md`. Show `file:line` citations in chat **only** when the owner explicitly asks.
+2. **Verify 9 governance points internally (do not dump them into chat):** confirm directly from the files (1) `AGENTS.md` as the single cross-app instruction source, (2) mandatory pre-work reading order, (3) **Daily Work Zone** vs **Support Zone**, (4) 5-folder spatial flow under `work/` (`inbox`, `concept`, `drafts`, `canon`, `archive`), (5) *File-Over-App* and *Progressive Enhancement*, (6) `raw-kb/SOURCES.md` provenance and PDF conversion rules, (7) roles of `.agents/{Context,Lessons,Memory,Incidents}.md`, (8) direct prose without option menus or validation questions, and (9) the 32 public skills under `CARIK-SKILLS-FORMAT.md`. Show `file:line` citations in chat **only** when the owner explicitly asks.
 3. **Append the completion marker concisely to `.agents/Context.md`.** Add one entry at the bottom of `.agents/Context.md`:
    ```markdown
    ## [YYYY-MM-DD] Orientation completed

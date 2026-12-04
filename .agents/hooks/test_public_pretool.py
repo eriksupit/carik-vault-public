@@ -17,6 +17,7 @@ HOOK_FILES = (
     "interview_credential_redactor.py",
     "vault-boundary-guard.py",
     "git-scope-guard.py",
+    "incident-gate.py",
 )
 
 SECRET_SAMPLES = {
@@ -555,6 +556,196 @@ class TestPublicPretool(unittest.TestCase):
         )
         self.assertEqual(res_deny.stderr.decode("utf-8").strip(), "provider-token-prefix")
         self.assertNotIn(secret_val, res_deny.stdout.decode("utf-8") + res_deny.stderr.decode("utf-8"))
+
+    def _write_incident(self, name: str, content: str) -> Path:
+        inc_dir = self.tmp / ".agents" / "incidents"
+        inc_dir.mkdir(parents=True, exist_ok=True)
+        p = inc_dir / name
+        p.write_text(content, encoding="utf-8")
+        return p
+
+    def test_incident_guard_dormancy_skips_subprocess(self) -> None:
+        # Replace incident-gate.py with a script that exports INCIDENT_PATTERN
+        # but exits 99 if executed as a subprocess.
+        sentinel = (
+            "import re, sys\n"
+            "INCIDENT_PATTERN = re.compile(r'^INC-\\d{4}-[\\w-]+\\.md$')\n"
+            "if __name__ == '__main__':\n"
+            "    sys.stderr.write('SHOULD_NOT_RUN\\n')\n"
+            "    sys.exit(99)\n"
+        )
+        (self.tmp / ".agents" / "hooks" / "incident-gate.py").write_text(sentinel, encoding="utf-8")
+        safe_payload = {"tool_name": "Bash", "tool_input": {"command": "echo safe"}}
+
+        # 1. Absent .agents/incidents/
+        self.assertEqual(self._run(safe_payload).returncode, 0)
+
+        # 2. Empty .agents/incidents/
+        inc_dir = self.tmp / ".agents" / "incidents"
+        inc_dir.mkdir(parents=True)
+        self.assertEqual(self._run(safe_payload).returncode, 0)
+
+        # 3. Non-candidate files only
+        (inc_dir / ".gitkeep").write_bytes(b"")
+        (inc_dir / "notes.md").write_text("not an incident", encoding="utf-8")
+        self.assertEqual(self._run(safe_payload).returncode, 0)
+
+        # 4. Symlink-only matching candidate
+        outside = self.tmp / "outside.md"
+        outside.write_text("dummy", encoding="utf-8")
+        (inc_dir / "INC-0001-link.md").symlink_to(outside)
+        self.assertEqual(self._run(safe_payload).returncode, 0)
+
+        # 5. Non-directory registry (file or symlink) fails closed rc=2 with Antigravity deny
+        shutil.rmtree(inc_dir)
+        inc_dir.write_text("not a dir", encoding="utf-8")
+        res_agy = self._run({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo hi"}}})
+        self.assertEqual(res_agy.returncode, 2)
+        self.assertEqual(json.loads(res_agy.stdout.decode("utf-8")), {"decision": "deny", "reason": "incident-gate-failure"})
+
+    def test_incident_guard_blocks_command_and_paths_without_patch_text_false_positive(self) -> None:
+        self._write_incident(
+            "INC-0001-cmd.md",
+            "---\nid: INC-0001\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'FORBIDDEN_CMD_99'\n---\n",
+        )
+        self._write_incident(
+            "INC-0002-path.md",
+            "---\nid: INC-0002\nstatus: active\ntrigger_class: pre_tool_path\nactivation_predicate:\n  glob: 'notes/locked-*.md'\n---\n",
+        )
+        self._write_incident(
+            "INC-0003-nb.md",
+            "---\nid: INC-0003\nstatus: active\ntrigger_class: pre_tool_path\nactivation_predicate:\n  token: 'analysis.ipynb'\n---\n",
+        )
+
+        # Bash command matches INC-0001 across Claude/Codex and Antigravity
+        res_bash = self._run({"tool_name": "Bash", "tool_input": {"command": "echo FORBIDDEN_CMD_99"}})
+        self.assertEqual(res_bash.returncode, 2)
+        self.assertIn("[INC-0001]", res_bash.stderr.decode("utf-8"))
+        self.assertNotIn("FORBIDDEN_CMD_99", res_bash.stderr.decode("utf-8"))
+
+        res_agy = self._run({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo FORBIDDEN_CMD_99"}}})
+        self.assertEqual(res_agy.returncode, 2)
+        out = json.loads(res_agy.stdout.decode("utf-8"))
+        self.assertEqual(out["decision"], "deny")
+        self.assertIn("[INC-0001]", out["reason"])
+
+        # apply_patch containing FORBIDDEN_CMD_99 in patch text does NOT block as command
+        patch_cmd_text = "*** Begin Patch\n*** Add File: notes/safe.md\n+FORBIDDEN_CMD_99\n*** End Patch\n"
+        res_patch_ok = self._run({"tool_name": "apply_patch", "tool_input": {"command": patch_cmd_text}})
+        self.assertEqual(res_patch_ok.returncode, 0, res_patch_ok.stderr.decode("utf-8", "replace"))
+
+        # apply_patch second target matches INC-0002
+        patch_second = (
+            "*** Begin Patch\n"
+            "*** Add File: notes/first.md\n+ok\n"
+            "*** Add File: notes/locked-second.md\n+nope\n"
+            "*** End Patch\n"
+        )
+        res_second = self._run({"tool_name": "apply_patch", "tool_input": {"patch": patch_second}})
+        self.assertEqual(res_second.returncode, 2)
+        self.assertIn("[INC-0002]", res_second.stderr.decode("utf-8"))
+
+        # apply_patch Move to matches both source and destination
+        for src, dst in (("notes/locked-src.md", "notes/moved.md"), ("notes/src.md", "notes/locked-dst.md")):
+            patch_move = f"*** Begin Patch\n*** Update File: {src}\n*** Move to: {dst}\n+line\n*** End Patch\n"
+            res_mv = self._run({"tool_name": "apply_patch", "tool_input": {"patch": patch_move}})
+            self.assertEqual(res_mv.returncode, 2, f"Move {src} -> {dst} must block")
+            self.assertIn("[INC-0002]", res_mv.stderr.decode("utf-8"))
+
+        # NotebookEdit notebook_path matches INC-0003
+        res_nb = self._run({
+            "tool_name": "NotebookEdit",
+            "tool_input": {"notebook_path": str(self.tmp / "notes" / "analysis.ipynb"), "new_source": "x = 1"},
+        })
+        self.assertEqual(res_nb.returncode, 2)
+        self.assertIn("[INC-0003]", res_nb.stderr.decode("utf-8"))
+
+    def test_incident_block_suppresses_claude_ask_and_child_errors_fail_closed(self) -> None:
+        outside = Path.home() / "Documents" / "outside-incident-block.md"
+        self._write_incident(
+            "INC-0004-ext.md",
+            "---\nid: INC-0004\nstatus: active\ntrigger_class: pre_tool_path\nactivation_predicate:\n  token: 'outside-incident-block.md'\n---\n",
+        )
+        res = self._run(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(outside), "content": "hello"},
+            },
+            env_overrides={"CLAUDE_PROJECT_DIR": str(self.tmp)},
+        )
+        self.assertEqual(res.returncode, 2)
+        self.assertEqual(res.stdout, b"", "incident block must never emit Claude permission ask JSON")
+        self.assertIn("[INC-0004]", res.stderr.decode("utf-8"))
+
+        # Child exit code 1 with raw traceback is translated to fixed diagnostic
+        crashing_gate = (
+            "import re, sys\n"
+            "INCIDENT_PATTERN = re.compile(r'^INC-\\d{4}-[\\w-]+\\.md$')\n"
+            "if __name__ == '__main__':\n"
+            "    sys.stderr.write('Traceback (most recent call last): raw_secret_leak\\n')\n"
+            "    sys.exit(1)\n"
+        )
+        (self.tmp / ".agents" / "hooks" / "incident-gate.py").write_text(crashing_gate, encoding="utf-8")
+        res_err = self._run({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo ok"}}})
+        self.assertEqual(res_err.returncode, 2)
+        self.assertEqual(res_err.stderr.decode("utf-8").strip(), "incident-gate-failure")
+        self.assertNotIn("raw_secret_leak", res_err.stderr.decode("utf-8") + res_err.stdout.decode("utf-8"))
+        self.assertEqual(json.loads(res_err.stdout.decode("utf-8")), {"decision": "deny", "reason": "incident-gate-failure"})
+
+    def test_symlinked_vault_unresolved_path_matches_vault_relative_glob(self) -> None:
+        self._write_incident(
+            "INC-0005-canon.md",
+            "---\nid: INC-0005\nstatus: active\ntrigger_class: pre_tool_path\nactivation_predicate:\n  glob: 'work/canon/*'\n---\n",
+        )
+        link_parent = Path(tempfile.mkdtemp(prefix="carik_symlink_parent_"))
+        self.addCleanup(shutil.rmtree, link_parent, True)
+        link_vault = link_parent / "vault-link"
+        link_vault.symlink_to(self.tmp, target_is_directory=True)
+
+        unresolved_target = str(link_vault / "work" / "canon" / "final.md")
+        link_hook = link_vault / ".agents" / "hooks" / "public-pretool.py"
+
+        # Case 1: Invoked via symlinked vault root with raw unresolved file_path
+        env1 = os.environ.copy()
+        for k in ("CLAUDE_PROJECT_DIR", "AGENT_PROJECT_DIR", "CARIK_VAULT_ROOT", "CODEX_SANDBOX", "CODEX_THREAD_ID"):
+            env1.pop(k, None)
+        env1["PWD"] = str(link_vault)
+        res1 = subprocess.run(
+            [sys.executable, "-B", str(link_hook)],
+            input=json.dumps({
+                "tool_name": "Write",
+                "tool_input": {"file_path": unresolved_target, "content": "hello"},
+            }).encode("utf-8"),
+            capture_output=True,
+            cwd=link_vault,
+            env=env1,
+            timeout=20,
+            check=False,
+        )
+        self.assertEqual(res1.returncode, 2, res1.stderr.decode("utf-8", "replace"))
+        self.assertIn("[INC-0005]", res1.stderr.decode("utf-8"))
+
+        # Case 2: Antigravity cwd at <symlink>/.agents with resolved script path and PWD=<symlink>/.agents
+        env2 = dict(env1)
+        env2["PWD"] = str(link_vault / ".agents")
+        res2 = subprocess.run(
+            [sys.executable, "-B", str(self.entrypoint.resolve())],
+            input=json.dumps({
+                "toolCall": {
+                    "name": "write_to_file",
+                    "args": {"TargetFile": unresolved_target, "CodeContent": "hello"},
+                }
+            }).encode("utf-8"),
+            capture_output=True,
+            cwd=link_vault / ".agents",
+            env=env2,
+            timeout=20,
+            check=False,
+        )
+        self.assertEqual(res2.returncode, 2, res2.stderr.decode("utf-8", "replace"))
+        self.assertIn("[INC-0005]", res2.stderr.decode("utf-8"))
+        self.assertEqual(json.loads(res2.stdout.decode("utf-8"))["decision"], "deny")
 
 
 if __name__ == "__main__":

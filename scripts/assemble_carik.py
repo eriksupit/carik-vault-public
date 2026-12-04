@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = ROOT / "work" / "build" / "carik-manifest.json"
 BUILD_ROOT = (ROOT / "work" / "build").resolve()
+STERILE_INCIDENTS_INDEX = "# Incidents\n\n## Active incidents\n\nNo active incidents.\n"
 
 
 def _assert_safe_rel(rel_str: str) -> Path:
@@ -142,6 +143,16 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
             raise ValueError(f"Private owner file in release: {private[:5]}")
         if actual != set(expected):
             raise ValueError(f"ZIP entries differ from staging tree: {sorted(actual ^ set(expected))[:5]}")
+        inc_prefix = f"{zip_prefix}/.agents/incidents/"
+        leaked_inc = sorted(name for name in actual if name.startswith(inc_prefix))
+        if leaked_inc:
+            raise ValueError(f"Incident data leaked into release ZIP: {leaked_inc[:5]}")
+        if (package_dir / ".agents" / "incidents").is_dir():
+            if inc_prefix not in zf.namelist():
+                raise ValueError(f"Missing empty incident directory entry in ZIP: {inc_prefix}")
+            inc_index_arc = f"{zip_prefix}/.agents/Incidents.md"
+            if inc_index_arc not in actual or zf.read(inc_index_arc) != STERILE_INCIDENTS_INDEX.encode("utf-8"):
+                raise ValueError(f"Sterile .agents/Incidents.md missing or non-sterile in ZIP: {inc_index_arc}")
         for arc, path in expected.items():
             if zf.read(arc) != path.read_bytes():
                 raise ValueError(f"ZIP entry differs from staging bytes: {arc}")
@@ -211,7 +222,7 @@ def _populate_staging(
         dst_d = staging_dir / _assert_safe_rel(entry["dst"])
         _copy_tree_filtered(src_d, dst_d, exclude_patterns)
 
-    # 3. 31 public skills from factory .agents/skills/
+    # 3. 32 public skills from factory .agents/skills/
     for skill_name in manifest.get("skills", []):
         _assert_safe_rel(skill_name)
         src_skill = ROOT / ".agents" / "skills" / skill_name
@@ -229,6 +240,16 @@ def _populate_staging(
         src_f = ROOT / _assert_safe_rel(entry["src"])
         dst_f = staging_dir / _assert_safe_rel(entry["dst"])
         _copy_regular_file(src_f, dst_f)
+
+    # 5a. Generate exact sterile .agents/Incidents.md independently of factory registry
+    if ".agents/incidents" in manifest.get("empty_dirs", []):
+        inc_dir = staging_dir / ".agents" / "incidents"
+        if any(inc_dir.iterdir()):
+            raise ValueError(f"Staging incident directory must be empty: {inc_dir}")
+        inc_index = staging_dir / ".agents" / "Incidents.md"
+        inc_index.parent.mkdir(parents=True, exist_ok=True)
+        inc_index.write_bytes(STERILE_INCIDENTS_INDEX.encode("utf-8"))
+        inc_index.chmod(0o644)
 
     # 5b. Deterministic release metadata for child vault updates (.agents/carik-release.json)
     built_date = f"{timestamp[0]:04d}-{timestamp[1]:02d}-{timestamp[2]:02d}"
@@ -274,6 +295,8 @@ def _populate_staging(
             ".agents/memory/",
             ".agents/Context.md",
             ".agents/Lessons.md",
+            ".agents/Incidents.md",
+            ".agents/incidents/",
             ".agents/archive/",
             ".obsidian/",
         ],

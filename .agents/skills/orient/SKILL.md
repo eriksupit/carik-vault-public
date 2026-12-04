@@ -15,7 +15,7 @@ Establish complete comprehension of the vault's structure and governance on **fi
 1. **Detect vault environment.** Check whether `work/WORKFLOW.md` exists at the vault root (`generated` if present, `harness` if absent) and capture short Git HEAD (`git rev-parse --short HEAD`) when Git is available (or `no-git` otherwise).
 2. **Read canonical files in order.** Never skip files or guess from model recall:
    - Core governance: `SCOPE.md` → `README.md` → `WORKFLOW.md` → `AGENTS.md`.
-   - Session continuity: `.agents/Memory.md`, plus heading index (`## `) and newest entries of `.agents/Context.md` and `.agents/Lessons.md` (open `.agents/memory/*.md` fact files only when relevant).
+   - Session continuity: `.agents/Memory.md`, plus heading index (`## `) and newest entries of `.agents/Context.md` and `.agents/Lessons.md` (open `.agents/memory/*.md` fact files only when relevant), and `.agents/Incidents.md` (plus any applicable active records under `.agents/incidents/`, never `archive/`).
    - Domain layer: `work/WORKFLOW.md` and `docs/design/README.md` (for `generated`) or `profiles/*/profile.json` (for `harness`).
    - If resuming a prior session, also read the highest-priority active pair in `handoff/`.
 3. **Pass the `file:line`-cited comprehension check (mandatory gate).** Prove direct reading of live files for all 11 items — if any item lacks a valid `file:line` citation, re-read the source file before continuing:

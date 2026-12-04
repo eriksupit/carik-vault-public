@@ -30,6 +30,10 @@ HANDOFF_PROMPT_RE = re.compile(r"^INITIAL-PROMPT-([A-Za-z0-9][A-Za-z0-9._-]*)\.t
 HANDOFF_FILE_RE = re.compile(r"^HANDOFF-([A-Za-z0-9][A-Za-z0-9._-]*)\.md$")
 HANDOFF_NEW_SUFFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})--(.+)$")
 HANDOFF_LEGACY_SUFFIX_RE = re.compile(r"^(.+)-(\d{4}-\d{2}-\d{2})-(\d{6})$")
+INCIDENT_FILENAME_RE = re.compile(r"^(INC-\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
+INCIDENT_CANDIDATE_RE = re.compile(r"^INC-\d{4}-[\w-]+\.md$")
+INCIDENT_STATUSES = frozenset({"active", "closed", "archived"})
+INCIDENT_TRIGGER_CLASSES = frozenset({"rule_only", "pre_tool_command", "pre_tool_path", "stop_token", "bash_command", "file_path"})
 
 
 class StoreError(ValueError):
@@ -778,6 +782,156 @@ def command_prune_archive(root: Path, location: str) -> None:
     atomic_write(log_path, "\n".join(kept_lines) + "\n")
 
 
+def _parse_incident_record(path: Path) -> tuple[str, str, str]:
+    """Validate an incident record and return (id, status, title)."""
+    if path.is_symlink():
+        raise StoreError("SYMLINK_INCIDENT", path, "incident records must not be symlinks")
+    match = INCIDENT_FILENAME_RE.fullmatch(path.name)
+    if not match:
+        raise StoreError("INVALID_INCIDENT_FILENAME", path, "expected INC-NNNN-<lowercase-slug>.md")
+    expected_id = match.group(1)
+    try:
+        text = path.read_text(encoding="utf-8-sig", errors="strict")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise StoreError("INVALID_INCIDENT_ENCODING", path, str(exc)) from exc
+
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise StoreError("INVALID_INCIDENT_FRONTMATTER", path, "missing opening delimiter")
+    try:
+        close = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
+    except StopIteration as exc:
+        raise StoreError("INVALID_INCIDENT_FRONTMATTER", path, "missing closing delimiter") from exc
+
+    meta: dict[str, object] = {}
+    current_parent: str | None = None
+    for idx, raw_line in enumerate(lines[1:close], 2):
+        line = raw_line.rstrip()
+        if not line or line.strip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if "\t" in line[: len(line) - len(line.lstrip())] or ":" not in line.strip():
+            raise StoreError("INVALID_INCIDENT_FRONTMATTER", path, f"malformed line {idx}")
+        key, raw_val = line.strip().split(":", 1)
+        key = key.strip()
+        val = raw_val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        if indent == 0:
+            if key in meta:
+                raise StoreError("DUPLICATE_INCIDENT_FIELD", path, key)
+            if not raw_val.strip():
+                current_parent = key
+                meta[key] = {}
+            else:
+                current_parent = None
+                meta[key] = val
+        elif indent > 0 and current_parent and isinstance(meta.get(current_parent), dict):
+            if key in meta[current_parent]:
+                raise StoreError("DUPLICATE_INCIDENT_FIELD", path, f"{current_parent}.{key}")
+            meta[current_parent][key] = val
+        else:
+            raise StoreError("INVALID_INCIDENT_FRONTMATTER", path, f"unexpected indentation at line {idx}")
+
+    rec_id = str(meta.get("id") or "")
+    if rec_id != expected_id:
+        raise StoreError("INCIDENT_ID_MISMATCH", path, f"expected {expected_id}, got {rec_id!r}")
+    status = str(meta.get("status") or "")
+    if status not in INCIDENT_STATUSES:
+        raise StoreError("INVALID_INCIDENT_STATUS", path, status or "<missing>")
+    tclass = str(meta.get("trigger_class") or "")
+    if tclass not in INCIDENT_TRIGGER_CLASSES:
+        raise StoreError("INVALID_INCIDENT_CLASS", path, tclass or "<missing>")
+
+    if tclass == "rule_only":
+        if "activation_predicate" in meta:
+            raise StoreError("INVALID_INCIDENT_PREDICATE", path, "rule_only must omit activation_predicate")
+    else:
+        pred = meta.get("activation_predicate")
+        if not isinstance(pred, dict) or not pred:
+            raise StoreError("INVALID_INCIDENT_PREDICATE", path, "missing or empty activation_predicate")
+        if tclass in {"pre_tool_command", "bash_command", "stop_token"}:
+            if set(pred.keys()) != {"token"} or not str(pred.get("token") or ""):
+                raise StoreError("INVALID_INCIDENT_PREDICATE", path, "expected non-empty token")
+        elif tclass == "pre_tool_path":
+            if not set(pred.keys()).issubset({"token", "glob"}) or len(pred) != 1 or not all(str(v) for v in pred.values()):
+                raise StoreError("INVALID_INCIDENT_PREDICATE", path, "expected exactly one of token or glob")
+        elif tclass == "file_path":
+            if not set(pred.keys()).issubset({"token", "glob"}) or not all(str(v) for v in pred.values()):
+                raise StoreError("INVALID_INCIDENT_PREDICATE", path, "invalid legacy file_path predicate")
+
+    body_lines = lines[close + 1 :]
+    h1s = [ln[2:].strip() for ln in body_lines if ln.startswith("# ") and not ln.startswith("## ")]
+    if len(h1s) != 1 or not h1s[0]:
+        raise StoreError("INVALID_INCIDENT_BODY", path, "expected exactly one non-empty H1 title")
+    h2_indices = [(i, ln[3:].strip()) for i, ln in enumerate(body_lines) if ln.startswith("## ")]
+    if [name for _, name in h2_indices] != ["WHEN", "DO", "VERIFY"]:
+        raise StoreError("INVALID_INCIDENT_BODY", path, "expected H2 sections WHEN, DO, VERIFY in order")
+    for pos, (start_idx, sec_name) in enumerate(h2_indices):
+        end_idx = h2_indices[pos + 1][0] if pos + 1 < len(h2_indices) else len(body_lines)
+        sec_body = "\n".join(body_lines[start_idx + 1 : end_idx]).strip()
+        if not sec_body:
+            raise StoreError("INVALID_INCIDENT_BODY", path, f"empty {sec_name} section")
+
+    return expected_id, status, h1s[0]
+
+
+def render_incidents_index(root: Path) -> str:
+    """Validate all active and archived INC-NNNN-*.md records and render .agents/Incidents.md."""
+    inc_dir = root / ".agents" / "incidents"
+    if inc_dir.is_symlink() or (inc_dir.exists() and not inc_dir.is_dir()):
+        raise StoreError("INVALID_INCIDENTS_DIR", inc_dir, "must be a real directory")
+
+    seen_ids: dict[str, Path] = {}
+    active_rows: list[tuple[str, str, str]] = []
+
+    if inc_dir.is_dir():
+        for entry in sorted(inc_dir.iterdir(), key=lambda p: p.name):
+            if not INCIDENT_CANDIDATE_RE.match(entry.name):
+                continue
+            rec_id, status, title = _parse_incident_record(entry)
+            if rec_id in seen_ids:
+                raise StoreError("DUPLICATE_INCIDENT_ID", entry, rec_id)
+            seen_ids[rec_id] = entry
+            if status == "active":
+                active_rows.append((rec_id, entry.name, title))
+
+        arch_dir = inc_dir / "archive"
+        if arch_dir.is_symlink() or (arch_dir.exists() and not arch_dir.is_dir()):
+            raise StoreError("INVALID_INCIDENTS_ARCHIVE", arch_dir, "must be a real directory")
+        if arch_dir.is_dir():
+            for entry in sorted(arch_dir.iterdir(), key=lambda p: p.name):
+                if not INCIDENT_CANDIDATE_RE.match(entry.name):
+                    continue
+                rec_id, status, _title = _parse_incident_record(entry)
+                if rec_id in seen_ids:
+                    raise StoreError("DUPLICATE_INCIDENT_ID", entry, rec_id)
+                seen_ids[rec_id] = entry
+                if status == "active":
+                    raise StoreError("ACTIVE_INCIDENT_IN_ARCHIVE", entry, rec_id)
+
+    active_rows.sort(key=lambda row: row[0])
+    header = "# Incidents\n\n## Active incidents\n\n"
+    if not active_rows:
+        return header + "No active incidents.\n"
+    body = "\n".join(f"- [{rec_id}](incidents/{fname}) {title}" for rec_id, fname, title in active_rows)
+    return header + body + "\n"
+
+
+def command_refresh_incidents(root: Path) -> None:
+    expected = render_incidents_index(root)
+    atomic_write(root / ".agents" / "Incidents.md", expected)
+
+
+def command_check_incidents(root: Path) -> None:
+    expected = render_incidents_index(root)
+    index_path = root / ".agents" / "Incidents.md"
+    if not index_path.is_file() or index_path.is_symlink():
+        raise StoreError("MISSING_INCIDENTS_INDEX", index_path, "run refresh-incidents")
+    if index_path.read_text(encoding="utf-8-sig") != expected:
+        raise StoreError("STALE_INCIDENTS_INDEX", index_path, "run refresh-incidents")
+
+
 def command_check(root: Path) -> None:
     facts = load_facts(root)
     validate_facts(facts, root)
@@ -796,7 +950,21 @@ def command_check(root: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check", "refresh-memory", "rotate-anchors", "archive-handoff", "archive-docs", "check-retention", "compact-archive", "prune-archive"))
+    parser.add_argument(
+        "command",
+        choices=(
+            "check",
+            "refresh-memory",
+            "rotate-anchors",
+            "archive-handoff",
+            "archive-docs",
+            "check-retention",
+            "compact-archive",
+            "prune-archive",
+            "refresh-incidents",
+            "check-incidents",
+        ),
+    )
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--timestamp", default=datetime.now().strftime("%Y%m%dT%H%M%S"))
     parser.add_argument("--location", choices=tuple(sorted(ARCHIVE_LOCATIONS)))
@@ -809,6 +977,14 @@ def main() -> int:
         print("SKIP check (no .agents/Memory.md or .agents/memory/; public clone without governance store)")
         return 0
     try:
+        if args.command == "refresh-incidents":
+            command_refresh_incidents(root)
+            print(f"OK {args.command}")
+            return 0
+        if args.command == "check-incidents":
+            command_check_incidents(root)
+            print(f"OK {args.command}")
+            return 0
         facts = load_facts(root)
         validate_facts(facts, root)
         if args.command == "refresh-memory":

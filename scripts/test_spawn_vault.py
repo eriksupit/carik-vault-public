@@ -333,12 +333,12 @@ class TestSpawnVault(unittest.TestCase):
         policy_data = json.loads((target / ".agents" / "policy.json").read_text(encoding="utf-8"))
         self.assertEqual(policy_data.get("evidence_bearing"), [])
 
-        # 4. AGENTS.md is self-contained with 38 local skills and 5 operational invariants
+        # 4. AGENTS.md is self-contained with 39 local skills and 5 operational invariants
         agents_text = (target / "AGENTS.md").read_text(encoding="utf-8")
         for leaked in ("CORE_GOVERNANCE", "hatta", "vault-orientation", "summary-first-gate.py", "skill-gate.py"):
             self.assertNotIn(leaked.lower(), agents_text.lower(), f"AGENTS.md leaked forbidden string: {leaked}")
         child_skills = {p.name for p in (target / ".agents" / "skills").iterdir() if p.is_dir()}
-        self.assertEqual(38, len(child_skills))
+        self.assertEqual(39, len(child_skills))
         self.assertTrue((target / ".agents" / "skills" / "owner-persona" / "SKILL.md").is_file())
         self.assertTrue((target / ".agents" / "commands" / "owner-persona.md").is_file())
         self.assertIn("/owner-persona", agents_text)
@@ -381,7 +381,7 @@ class TestSpawnVault(unittest.TestCase):
 
     def test_agents_skill_parity_across_root_template_and_spawned(self):
         """Root AGENTS.md, app-build template AGENTS.md, and spawned AGENTS.md must match
-        the exact 38 local skills in .agents/skills/ (1:1) and remain free of legacy tokens."""
+        the exact 39 local skills in .agents/skills/ (1:1) and remain free of legacy tokens."""
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
@@ -389,7 +389,7 @@ class TestSpawnVault(unittest.TestCase):
             p.parent.name
             for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
         }
-        self.assertEqual(38, len(actual_skills))
+        self.assertEqual(39, len(actual_skills))
 
         target = self.temp_dir / "parity-vault"
         ok, msg = spawn_vault.spawn_vault(
@@ -428,7 +428,7 @@ class TestSpawnVault(unittest.TestCase):
 
     def test_manifest_skill_parity_source_and_spawned(self):
         """Source and spawned .agents/skills/manifest.json must match actual local
-        skills 1:1 (38 skills) with an empty global_only list."""
+        skills 1:1 (39 skills) with an empty global_only list."""
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
@@ -436,7 +436,7 @@ class TestSpawnVault(unittest.TestCase):
             p.parent.name
             for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
         }
-        self.assertEqual(38, len(actual_skills))
+        self.assertEqual(39, len(actual_skills))
 
         target = self.temp_dir / "manifest-parity-vault"
         ok, msg = spawn_vault.spawn_vault(
@@ -509,7 +509,7 @@ class TestSpawnVault(unittest.TestCase):
 
         root_skills = {p.name for p in (VAULT_ROOT / ".agents/skills").iterdir() if p.is_dir()}
         child_skills = {p.name for p in (target / ".agents/skills").iterdir() if p.is_dir()}
-        self.assertEqual(38, len(child_skills))
+        self.assertEqual(39, len(child_skills))
         self.assertEqual(root_skills, child_skills)
 
         litter = [str(p.relative_to(target)) for p in target.rglob("*") if p.name in ("__pycache__", ".DS_Store") or p.suffix == ".pyc"]
@@ -589,9 +589,9 @@ class TestSpawnVault(unittest.TestCase):
         self.assertTrue(rel_meta_path.is_file())
         rel_meta = json.loads(rel_meta_path.read_text(encoding="utf-8"))
         self.assertEqual(rel_meta["profile"], "app-build")
-        self.assertEqual(len(rel_meta["upstream_skills"]), 38)
+        self.assertEqual(len(rel_meta["upstream_skills"]), 39)
         self.assertIn("owner-persona", rel_meta["upstream_skills"])
-        for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md", "PERSONA-PEMILIK.md"):
+        for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md", "PERSONA-PEMILIK.md", ".agents/Incidents.md", ".agents/incidents/"):
             self.assertIn(protected, rel_meta["protected_user_paths"])
         lines = (target / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("PERSONA-PEMILIK.md", lines)
@@ -637,6 +637,39 @@ class TestSpawnVault(unittest.TestCase):
                 self.assertEqual(["stray.txt"], [p.name for p in target.iterdir()])
                 self.assertEqual(b"OLD-ZIP", zip_out.read_bytes())
                 self.assertEqual(["proj.zip"], [p.name for p in zip_out.parent.iterdir()])
+
+    def test_spawned_vault_has_sterile_incident_store_ignoring_factory_canaries(self):
+        source = self._source_with_cache_litter()
+        # Plant synthetic factory incident active/archived records, non-empty .gitkeep, and dirty index
+        src_inc = source / ".agents" / "incidents"
+        src_inc.mkdir(parents=True, exist_ok=True)
+        (src_inc / ".gitkeep").write_bytes(b"NON-EMPTY-SENTINEL")
+        (src_inc / "INC-0001-canary.md").write_text("CANARY_ACTIVE_INCIDENT", encoding="utf-8")
+        (src_inc / "archive").mkdir(exist_ok=True)
+        (src_inc / "archive" / "INC-0002-canary.md").write_text("CANARY_ARCHIVED_INCIDENT", encoding="utf-8")
+        (source / ".agents" / "Incidents.md").write_text("CANARY_FACTORY_INDEX", encoding="utf-8")
+
+        target = self.temp_dir / "sterile-inc"
+        ok, msg = spawn_vault.spawn_vault(target_dir=target, project_name="Sterile Inc", vault_source=source)
+        self.assertTrue(ok, msg)
+
+        inc_dir = target / ".agents" / "incidents"
+        self.assertEqual([".gitkeep"], [p.name for p in inc_dir.iterdir()])
+        self.assertEqual(b"", (inc_dir / ".gitkeep").read_bytes())
+        self.assertEqual(
+            b"# Incidents\n\n## Active incidents\n\nNo active incidents.\n",
+            (target / ".agents" / "Incidents.md").read_bytes(),
+        )
+        self.assertTrue((target / ".agents" / "skills" / "incident" / "SKILL.md").is_file())
+        self.assertTrue((target / ".agents" / "commands" / "incident.md").is_file())
+        self.assertTrue((target / ".agents" / "hooks" / "incident-gate.py").is_file())
+
+        # Missing source .gitkeep still creates zero-byte .gitkeep
+        (src_inc / ".gitkeep").unlink()
+        target2 = self.temp_dir / "sterile-inc-missing-keep"
+        ok2, msg2 = spawn_vault.spawn_vault(target_dir=target2, project_name="Sterile Inc 2", vault_source=source)
+        self.assertTrue(ok2, msg2)
+        self.assertEqual(b"", (target2 / ".agents" / "incidents" / ".gitkeep").read_bytes())
 
 
 if __name__ == "__main__":

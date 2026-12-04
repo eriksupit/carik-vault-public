@@ -12,7 +12,7 @@ tags:
 
 # Carik Vault Local Skill Store
 
-`.agents/skills/` stores **31 portable local skills** that travel with the vault folder to any computer or AI application with zero dependency on global installs.
+`.agents/skills/` stores **32 portable local skills** that travel with the vault folder to any computer or AI application with zero dependency on global installs.
 
 ## Format Standard (`CARIK-SKILLS-FORMAT.md`)
 
@@ -20,14 +20,14 @@ Every skill in this directory follows **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FO
 
 To create a new custom skill for your workflow, use the `create-carik-skill` skill.
 
-## Roster of 31 Public Skills & 4 Quick Commands
+## Roster of 32 Public Skills & 5 Quick Commands
 
 - **Daily Lay-User Workflows (10):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
-- **Integrity & Execution (4):** `anti-sycophancy`, `define-goal`, `goal`, `debate`.
+- **Integrity & Execution (5):** `anti-sycophancy`, `define-goal`, `goal`, `debate`, `incident`.
 - **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
 - **Indonesian Language & Open Formats (3):** `id-prose`, `markdown`, `canvas`.
 - **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
-- **Quick commands (`../commands/`, 4 files):** `bootstrap.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`.
+- **Quick commands (`../commands/`, 5 files):** `bootstrap.md`, `incident.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`.
 
 If your AI app lacks an automatic skill loader, open `.agents/skills/<skill-name>/SKILL.md` directly and follow its `## Procedure`.

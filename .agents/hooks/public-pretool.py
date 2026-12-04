@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Public Class C PreToolUse entrypoint for Carik Vault.
 
-Runs three deterministic filesystem/security guards in order:
+Runs four deterministic filesystem/security guards in order:
   1. vault-boundary-guard.py  (2-layer external boundary: hard-deny sensitive
      system/credential zones; interactive permission for ordinary work folders)
   2. git-scope-guard.py       (auto-dormant when ROOT_PAKET/.git is absent)
   3. interview_credential_redactor.py (fail-closed scan on persisted bytes)
+  4. incident-gate.py         (auto-dormant when no regular candidate incident
+     records exist under ROOT_PAKET/.agents/incidents/)
 
 Normalizes stdin JSON payloads from Claude Code, Antigravity, and Codex.
-Never leaks secret values, payloads, hashes, or tracebacks on credential block.
+Never leaks secret values, payloads, hashes, or tracebacks on block.
 """
 from __future__ import annotations
 
@@ -207,6 +209,62 @@ def _load_redactor():
     return mod
 
 
+def _load_incident_pattern():
+    spec = importlib.util.spec_from_file_location(
+        "incident_gate",
+        HOOKS_DIR / "incident-gate.py",
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("incident-gate-failure")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    pattern = getattr(mod, "INCIDENT_PATTERN", None)
+    if pattern is None:
+        raise RuntimeError("incident-gate-failure")
+    return pattern
+
+
+def _has_active_incident_candidates() -> bool:
+    """Return False when .agents/incidents/ is absent or has zero regular non-symlink
+    files matching incident-gate.py's INCIDENT_PATTERN. Raises on non-directory
+    registry (including symlink) or I/O/loader failure."""
+    inc_dir = ROOT_PAKET / ".agents" / "incidents"
+    if not inc_dir.exists() and not inc_dir.is_symlink():
+        return False
+    if inc_dir.is_symlink() or not inc_dir.is_dir():
+        raise RuntimeError("incident-gate-failure")
+    pattern = _load_incident_pattern()
+    for entry in inc_dir.iterdir():
+        if entry.is_symlink():
+            continue
+        if not entry.is_file():
+            continue
+        if pattern.match(entry.name):
+            return True
+    return False
+
+
+def _build_incident_payload(canon_tool: str, canon_input: dict, persist: dict) -> dict:
+    inc_input: dict[str, object] = {}
+    if canon_tool == "Bash":
+        cmd = canon_input.get("command")
+        if isinstance(cmd, str) and cmd:
+            inc_input["command"] = cmd
+    paths: list[str] = []
+    raw_fp = persist.get("file_path")
+    if isinstance(raw_fp, str) and raw_fp.strip():
+        paths.append(raw_fp)
+    patch_paths = persist.get("patch_paths")
+    if isinstance(patch_paths, list):
+        for pp in patch_paths:
+            if isinstance(pp, str) and pp.strip() and pp not in paths:
+                paths.append(pp)
+    if paths:
+        inc_input["paths"] = paths
+    return {"tool_name": canon_tool, "tool_input": inc_input}
+
+
 def _emit_antigravity(is_agy: bool, decision: str, reason: str | None = None) -> None:
     if not is_agy:
         return
@@ -339,11 +397,12 @@ def _normalize_payload(raw: dict) -> tuple[bool, str, dict, dict]:
             persist["patch"] = patch_text
             persist["patch_targets"] = patch_targets
             persist["patch_paths"] = patch_paths
-        elif canon_tool in ("Write", "Edit"):
+        elif canon_tool in ("Write", "Edit", "NotebookEdit"):
             fpath = str(
                 args.get("TargetFile")
                 or args.get("Path")
                 or args.get("file_path")
+                or args.get("notebook_path")
                 or ""
             )
             if fpath:
@@ -375,6 +434,7 @@ def _normalize_payload(raw: dict) -> tuple[bool, str, dict, dict]:
             fpath = str(args.get("AbsolutePath") or args.get("Path") or args.get("file_path") or "")
             if fpath:
                 canon_input["file_path"] = fpath
+                persist["file_path"] = fpath
         return True, canon_tool, canon_input, persist
 
     # Claude Code / Codex envelope
@@ -416,11 +476,42 @@ def _normalize_payload(raw: dict) -> tuple[bool, str, dict, dict]:
     return False, canon_tool, canon_input, persist
 
 
+def _unresolved_vault_root() -> str:
+    """Return an unresolved lexical vault root (via os.path.abspath, never Path.resolve)
+    that resolves to ROOT_PAKET, handling Antigravity's .agents cwd."""
+    raw_candidates: list[str] = []
+    for var in ("CARIK_VAULT_ROOT", "CLAUDE_PROJECT_DIR", "AGENT_PROJECT_DIR"):
+        val = os.environ.get(var, "").strip()
+        if val:
+            raw_candidates.append(val)
+    raw_candidates.append(str(Path(os.path.abspath(__file__)).parents[2]))
+    for cwd_val in (os.environ.get("PWD", "").strip(), os.getcwd()):
+        if not cwd_val:
+            continue
+        abs_cwd = os.path.abspath(cwd_val)
+        if os.path.basename(abs_cwd) == ".agents":
+            raw_candidates.append(os.path.dirname(abs_cwd))
+        raw_candidates.append(abs_cwd)
+
+    fallback = str(ROOT_PAKET)
+    for cand in raw_candidates:
+        abs_cand = os.path.abspath(os.path.expanduser(cand))
+        try:
+            if Path(abs_cand).resolve() == ROOT_PAKET:
+                if abs_cand != fallback:
+                    return abs_cand
+        except OSError:
+            continue
+    return fallback
+
+
 def _run_guard(script_name: str, canonical_payload: dict) -> subprocess.CompletedProcess[str]:
     script_path = (HOOKS_DIR / script_name).resolve()
     env = os.environ.copy()
     env.setdefault("CLAUDE_PROJECT_DIR", str(ROOT_PAKET))
     env.setdefault("AGENT_PROJECT_DIR", str(ROOT_PAKET))
+    if script_name == "incident-gate.py":
+        env["CARIK_VAULT_ROOT"] = _unresolved_vault_root()
     return subprocess.run(
         [sys.executable, "-B", str(script_path)],
         input=json.dumps(canonical_payload),
@@ -613,6 +704,29 @@ def main() -> int:
             family = getattr(exc, "family", "scanner-failure")
             sys.stderr.write(f"{family}\n")
             _emit_antigravity(is_agy, "deny", family)
+            return 2
+
+    # (d) incident-gate.py — dormant when .agents/incidents/ has no candidate records
+    try:
+        has_candidates = _has_active_incident_candidates()
+    except Exception:
+        sys.stderr.write("incident-gate-failure\n")
+        _emit_antigravity(is_agy, "deny", "incident-gate-failure")
+        return 2
+
+    if has_candidates:
+        inc_payload = _build_incident_payload(canon_tool, canon_input, persist)
+        try:
+            ig = _run_guard("incident-gate.py", inc_payload)
+        except Exception:
+            sys.stderr.write("incident-gate-failure\n")
+            _emit_antigravity(is_agy, "deny", "incident-gate-failure")
+            return 2
+        if ig.returncode != 0:
+            first_line = ig.stderr.strip().splitlines()[0] if ig.stderr.strip() else ""
+            reason = first_line if first_line.startswith("[incident-gate] ") else "incident-gate-failure"
+            sys.stderr.write(f"{reason}\n")
+            _emit_antigravity(is_agy, "deny", reason)
             return 2
 
     if claude_ask_targets is not None:

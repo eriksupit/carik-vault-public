@@ -1,7 +1,7 @@
 ---
 title: Panduan Memakai Carik Vault di Harness Populer
 date: 2026-11-26
-updated: 2026-11-26
+updated: 2026-12-05
 type: guide
 status: active
 tags:
@@ -15,7 +15,7 @@ tags:
 
 # Panduan Memakai Carik Vault di Harness Populer
 
-Carik Vault dirancang agar satu folder yang sama bisa dibuka di berbagai aplikasi AI tanpa mengubah format catatan Anda. Aturan kerja (`AGENTS.md`), alur 5 folder, dan 31 skill adalah perilaku Carik Vault, sedangkan cara menghubungkan folder lokal, tampilan antarmuka, dan dukungan hook adalah perilaku aplikasi vendor yang dapat berubah sewaktu-waktu (informasi vendor di bawah mengacu pada keadaan per 2026-11-26).
+Carik Vault dirancang agar satu folder yang sama bisa dibuka di berbagai aplikasi AI tanpa mengubah format catatan Anda. Carik menyediakan aturan kerja (`AGENTS.md`), alur 5 folder, 32 skill (30 tanpa Python), dan 5 perintah singkat. Cara menghubungkan folder, tampilan, dan dukungan hook bergantung pada aplikasi. Informasi tentang aplikasi di bawah mengacu pada keadaan 26 November 2026.
 
 Ikuti panduan berbasis kapabilitas di bawah untuk tiga aplikasi GUI populer, lalu pastikan koneksi selalu lewat Tes Koneksi 10 Detik.
 
@@ -73,7 +73,9 @@ Selain tiga aplikasi GUI di atas, seluruh 9 lingkungan CLI dan editor kode berik
 - **OhMyPi/Pi (`omp`):** berjalan lewat lapisan teks Markdown tanpa adapter hook bawaan.
 - **Cursor, Windsurf, Kiro, Zed, dan DeepSeek Harness:** memakai `AGENTS.md` sebagai sumber aturan bersama dan belum diuji perangkat secara penuh. Paket publik tidak menyertakan berkas pointer khusus di luar berkas yang tercatat pada [README.md](../README.md).
 
+Untuk mencatat kesalahan yang berulang, ketik `/incident` atau “catat insiden”. Di aplikasi tanpa hook, agen membaca aturan yang relevan melalui `.agents/Incidents.md` dan mengikutinya sebagai panduan teks. Di aplikasi yang menjalankan hook `PreToolUse` dengan Python, hanya kondisi teknis perintah atau jalur yang cocok yang dapat memblokir panggilan alat sebelum dijalankan.
+
 ## Bacaan Lanjutan
 
 - Untuk memahami cara kerja empat elemen sistem dan solusi delapan kendala harian, baca [01-CARA-KERJA-DAN-DIAGNOSIS.md](01-CARA-KERJA-DAN-DIAGNOSIS.md).
-- Untuk melihat daftar lengkap 31 skill dan contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).
+- Untuk melihat daftar lengkap 32 skill dan contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).
