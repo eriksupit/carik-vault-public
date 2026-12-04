@@ -226,8 +226,10 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertEqual(meta["built_date"], "2026-12-02")
         self.assertIn("ATURAN-LOKAL.md", meta["protected_user_paths"])
         self.assertIn("PERSONA-PEMILIK.md", meta["protected_user_paths"])
+        self.assertIn(".agents/SOUL.md", meta["protected_user_paths"])
         self.assertIn(".agents/Incidents.md", meta["protected_user_paths"])
         self.assertIn(".agents/incidents/", meta["protected_user_paths"])
+        self.assertTrue((TARGET / ".agents" / "SOUL.md").is_file(), "Missing assembled .agents/SOUL.md")
         self.assertEqual([], [p for p in meta["upstream_owned_paths"] if p.casefold().startswith("persona-pemilik")])
         expected_docs = (
             "docs/01-CARA-KERJA-DAN-DIAGNOSIS.md",

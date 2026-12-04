@@ -24,7 +24,7 @@ Struktur paket dibagi menjadi dua zona yang seragam di seluruh dokumentasi (`MUL
 - **Zona Pendukung:**
   - Referensi dan pedoman: `docs/` ([Cara Kerja dan Diagnosis](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md), [Panduan Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md), [Katalog 32 Skill](docs/03-KATALOG-SKILL-VAULT.md)) dan `writing-style/prose-writing-style.md`.
   - Berkas aturan akar: `AGENTS.md`, `WORKFLOW.md`, `SCOPE.md`, `README.md`, `CARIK-CHARTER.md`, `CREATIVE-LAW.md`, `CLAUDE.md`, serta `ATURAN-LOKAL.md` (berkas opsional milik user untuk aturan pribadi).
-  - Folder teknis di belakang layar: `.agents/skills/` (32 skill lokal), `.agents/commands/` (5 perintah cepat: `bootstrap.md`, `incident.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`), `.agents/hooks/` (pengaman fisik batas folder, kredensial, dan aturan insiden lokal yang hanya aktif di lingkungan pendukung; bila Python tidak terpasang, peluncur keluar aman tanpa menghambat kerja), `.obsidian/`, `.claude/`, `.codex/`, dan `scripts/`.
+  - Folder teknis di belakang layar: `.agents/SOUL.md` (jiwa dan pembagian 8 peran agnostik-domain untuk kerja *non-coding* maupun *coding*, dilindungi saat pembaruan), `.agents/skills/` (32 skill lokal), `.agents/commands/` (5 perintah cepat: `bootstrap.md`, `incident.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`), `.agents/hooks/` (pengaman fisik batas folder, kredensial, dan aturan insiden lokal yang hanya aktif di lingkungan pendukung; bila Python tidak terpasang, peluncur keluar aman tanpa menghambat kerja), `.obsidian/`, `.claude/`, `.codex/`, dan `scripts/`.
 
 ## Status Kompatibilitas 12 Harness
 

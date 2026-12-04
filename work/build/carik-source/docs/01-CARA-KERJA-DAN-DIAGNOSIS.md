@@ -56,6 +56,8 @@ Untuk menjaga ruang baca Model tetap ringan, Carik Vault memakai mekanisme **pro
 
 Paket publik juga menyertakan 5 perintah singkat: `/bootstrap`, `/incident`, `/orient`, `/owner-persona`, dan `/sepakat-atau-debat`. Jika aplikasi tidak mengenali perintah `/incident`, ketik “catat insiden” untuk membuka alur yang sama.
 
+Untuk tugas bertahap atau lintas sudut pandang—baik kerja *non-coding* (riset, penulisan, strategi, materi kreatif) maupun *coding*—Carik Vault menyertakan **`.agents/SOUL.md`**. Berkas teks bebas-Python ini memuat 8 peran kanonis (`supervisor`, `scout`, `researcher`, `worker`, `writer`, `reviewer`, `redteam`, `integrator`) beserta aktivasi bertingkat (Solo / Standar / Penuh). Pemilik vault dapat menyesuaikan `.agents/SOUL.md` sesuai kebutuhan domainnya dan berkas ini dilindungi agar tidak tertimpa saat `update-carik`.
+
 ### 1.4 Peran User (Anda Pawang, AI Tukang)
 
 Anda memegang kedaulatan penuh atas tujuan, keputusan penting, dan penilaian hasil akhir. Sistem tidak berjalan optimal tanpa empat disiplin dasar dari Anda:

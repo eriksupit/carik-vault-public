@@ -1,6 +1,8 @@
 # Roster Archetypes & Boundary Rules
 
-One role catalogue for all harnesses. A role says *what* an agent does; `engine` (`omp`, `pi`, or `agy`) says *which harness* runs it. Any role can run on any engine, but every Gemini model runs on `agy` (§2).
+One role catalogue for all harnesses, aligned with `.agents/SOUL.md` (the vault's domain-agnostic eight-role soul covering both probabilistic non-coding work and deterministic coding work). A role says *what* an agent does; `engine` (`omp`, `pi`, or `agy`) says *which harness* runs it. Any role can run on any engine, but every Gemini model runs on `agy` (§2).
+
+Canonical `.agents/SOUL.md` role aliases in CLI `pane-management`: `writer` (alias `doc-writer`), `redteam` (alias `auditor-redteam`), and `integrator` (strictly `[".git/"]` in Git CLI mode; non-coding Google Drive backups stay gated by `backup-drive` and never share `.git/`).
 
 ## 1. Role catalogue
 
@@ -56,9 +58,9 @@ Example paths are placeholders: replace them with the project's real directories
 ### E. Research & proposal
 - `<prefix>-internal-researcher` (read-only), `<prefix>-market-researcher` (`vault/raw-kb/research/`), `<prefix>-proposal-redteam` (read-only)
 
-### F. Full lifecycle to merge (2 tabs)
-- Tab 1: `<prefix>-researcher` (`vault/raw-kb/research/`), `<prefix>-oracle` (read-only), `<prefix>-worker` (`<feature paths>`), `<prefix>-reviewer` (read-only)
-- Tab 2: `<prefix>-auditor-redteam` (read-only), `<prefix>-integrator` (`.git/`)
+### F. Full lifecycle to merge (2 tabs, aligned with `.agents/SOUL.md` Tier 3 — 8 roles)
+- Tab 1: `<prefix>-scout` (read-only), `<prefix>-researcher` (`raw-kb/`, `work/research/`), `<prefix>-worker` (`<production paths>`), `<prefix>-writer` (`docs/`, `notes/`, `handoff/`, `SCOPE.md`)
+- Tab 2: `<prefix>-reviewer` (read-only), `<prefix>-redteam` (read-only), `<prefix>-integrator` (`.git/`)
 
 Any roster whose goal includes commit, push, PR, or merge MUST contain an `integrator`: no other agent can write `.git/`, and the supervisor never runs mutating git/gh commands.
 

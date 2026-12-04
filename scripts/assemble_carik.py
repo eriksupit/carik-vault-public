@@ -295,6 +295,7 @@ def _populate_staging(
             ".agents/memory/",
             ".agents/Context.md",
             ".agents/Lessons.md",
+            ".agents/SOUL.md",
             ".agents/Incidents.md",
             ".agents/incidents/",
             ".agents/archive/",

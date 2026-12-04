@@ -49,6 +49,7 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/memory/",
     ".agents/Context.md",
     ".agents/Lessons.md",
+    ".agents/SOUL.md",
     ".agents/Incidents.md",
     ".agents/incidents/",
     ".agents/archive/",
@@ -91,6 +92,7 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     ".agents/memory/",
     ".agents/Context.md",
     ".agents/Lessons.md",
+    ".agents/SOUL.md",
     ".agents/Incidents.md",
     ".agents/archive/",
     ".agents/sessions/",
@@ -102,7 +104,8 @@ APP_BUILD_EXCLUDE_PATTERNS = ("test_*.py", "__pycache__", "*.pyc", ".DS_Store", 
 APP_BUILD_EXCLUDE_PATHS = ("scripts/assemble_carik.py",)
 
 # Protected continuity files a migrated child vault may lack; copied only if absent.
-SEED_IF_MISSING = ("SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md")
+SEED_IF_MISSING = ("SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md", ".agents/SOUL.md")
+APP_BUILD_SEED_IF_MISSING = (".agents/SOUL.md",)
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -513,7 +516,8 @@ def run_update(
                 if _has_symlink(target_root, rel_posix):
                     symlinked.append(rel_posix)
                     continue
-                if release_profile == "public" and rel_posix in SEED_IF_MISSING:
+                seed_set = SEED_IF_MISSING if release_profile == "public" else APP_BUILD_SEED_IF_MISSING
+                if rel_posix in seed_set:
                     if os.path.lexists(target_root / rel_posix):
                         skipped_protected.append(rel_posix)
                     else:
