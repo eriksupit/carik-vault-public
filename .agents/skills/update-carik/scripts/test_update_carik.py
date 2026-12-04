@@ -461,6 +461,55 @@ class UpdateCarikTest(unittest.TestCase):
                     self.assertFalse((tgt / ".agents/Incidents.md").exists())
                     self.assertFalse((tgt / ".agents/incidents").exists())
 
+    def test_soul_seeded_if_missing_and_preserved_when_customized(self) -> None:
+        self.assertIn(".agents/SOUL.md", update_carik.SEED_IF_MISSING)
+        self.assertIn(".agents/SOUL.md", update_carik.DEFAULT_PROTECTED_USER_PATHS)
+        self.assertIn(".agents/SOUL.md", update_carik.APP_BUILD_PROTECTED_USER_PATHS)
+
+        # 1. Public profile: seeds when missing; preserves custom SOUL.md even against case-variant release entry
+        for present in (False, True):
+            with self.subTest(profile="public", present=present):
+                tgt = self.root / f"pub-soul-{present}"
+                write(tgt / "AGENTS.md", "AGENTS v1\n")
+                if present:
+                    write(tgt / ".agents/SOUL.md", "OWNER CUSTOM SOUL\n")
+                    rel = self.make_release(
+                        f"pub-rel-soul-{present}",
+                        "AGENTS v2\n",
+                        owned_extra=[".AGENTS/SOUL.MD"],
+                    )
+                else:
+                    rel = self.make_release(
+                        f"pub-rel-soul-{present}",
+                        "AGENTS v2\n",
+                    )
+                    write(rel / ".agents/SOUL.md", "DEFAULT UPSTREAM SOUL\n")
+                res = update_carik.run_update(tgt, rel, False, None, True)
+                self.assertEqual(res["status"], "applied", res)
+                if present:
+                    self.assertEqual((tgt / ".agents/SOUL.md").read_text(), "OWNER CUSTOM SOUL\n")
+                    self.assertNotIn(".agents/SOUL.md", res["updated"])
+                else:
+                    self.assertEqual((tgt / ".agents/SOUL.md").read_text(), "DEFAULT UPSTREAM SOUL\n")
+                    self.assertIn(".agents/SOUL.md", res["added"])
+
+        # 2. App-build profile: seeds when missing; preserves custom SOUL.md
+        app_src = self.make_app_build_source("app-src-soul")
+        write(app_src / ".agents/SOUL.md", "FACTORY DEFAULT SOUL\n")
+        for present in (False, True):
+            with self.subTest(profile="app-build", present=present):
+                tgt = self.root / f"app-soul-{present}"
+                write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+                write(tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+                if present:
+                    write(tgt / ".agents/SOUL.md", "CHILD CUSTOM SOUL\n")
+                res = update_carik.run_update(tgt, app_src, False, None, True)
+                self.assertEqual(res["status"], "applied", res)
+                if present:
+                    self.assertEqual((tgt / ".agents/SOUL.md").read_text(), "CHILD CUSTOM SOUL\n")
+                else:
+                    self.assertEqual((tgt / ".agents/SOUL.md").read_text(), "FACTORY DEFAULT SOUL\n")
+
 
 if __name__ == "__main__":
     unittest.main()

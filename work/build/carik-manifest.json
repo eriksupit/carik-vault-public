@@ -45,6 +45,7 @@
     {"src": "work/build/carik-source/.agents/Memory.md", "dst": ".agents/Memory.md"},
     {"src": "work/build/carik-source/.agents/Context.md", "dst": ".agents/Context.md"},
     {"src": "work/build/carik-source/.agents/Lessons.md", "dst": ".agents/Lessons.md"},
+    {"src": ".agents/SOUL.md", "dst": ".agents/SOUL.md"},
     {"src": "work/build/carik-source/raw-kb/SOURCES.md", "dst": "raw-kb/SOURCES.md"},
     {"src": ".agents/skills/CARIK-SKILLS-FORMAT.md", "dst": ".agents/skills/CARIK-SKILLS-FORMAT.md"},
     {"src": "work/build/carik-source/.agents/skills/README.md", "dst": ".agents/skills/README.md"},

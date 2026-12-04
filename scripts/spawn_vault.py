@@ -348,6 +348,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
 
     for rel in (
         ".agents/Indonesian-Logic-Language.md",
+        ".agents/SOUL.md",
         "raw-kb/SOURCES-TEMPLATE.md",
     ):
         src_r = vault_root / rel
@@ -451,6 +452,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             ".agents/memory/",
             ".agents/Context.md",
             ".agents/Lessons.md",
+            ".agents/SOUL.md",
             ".agents/Incidents.md",
             ".agents/archive/",
             ".agents/sessions/",

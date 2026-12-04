@@ -75,6 +75,8 @@ Selain tiga aplikasi GUI di atas, seluruh 9 lingkungan CLI dan editor kode berik
 
 Untuk mencatat kesalahan yang berulang, ketik `/incident` atau “catat insiden”. Di aplikasi tanpa hook, agen membaca aturan yang relevan melalui `.agents/Incidents.md` dan mengikutinya sebagai panduan teks. Di aplikasi yang menjalankan hook `PreToolUse` dengan Python, hanya kondisi teknis perintah atau jalur yang cocok yang dapat memblokir panggilan alat sebelum dijalankan.
 
+Untuk pembagian kerja multi-peran melalui `.agents/SOUL.md`: di lingkungan CLI dengan Herdr (`HERDR_ENV=1`) tim berjalan lewat `pane-management`; di aplikasi desktop atau ADE yang mendukung *subagent* (Antigravity App, Claude Code, Codex, Cursor, Pi/OMP) agen mendelegasikan peran lewat *subagent*; sedangkan di aplikasi GUI awam tanpa *subagent* bawaan (ChatGPT Desktop, Claude Cowork, DeepSeek Harness), agen menjalankan peran yang dibutuhkan secara berurutan di satu utas percakapan tanpa Python.
+
 ## Bacaan Lanjutan
 
 - Untuk memahami cara kerja empat elemen sistem dan solusi delapan kendala harian, baca [01-CARA-KERJA-DAN-DIAGNOSIS.md](01-CARA-KERJA-DAN-DIAGNOSIS.md).
