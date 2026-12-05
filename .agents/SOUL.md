@@ -13,7 +13,7 @@ tags: [roles, progressive-enhancement]
 
 ## Activation and routing
 
-Use Solo for a small lookup, edit, or question. For multi-step or substantive work, Standard uses supervisor, worker, writer, and reviewer; add integrator only for commits or delivery. Full adds the remaining roles for high-risk, cross-domain, or greenfield projects. Under Herdr with macOS `sandbox-exec`, use `pane-management`: at most four workers per tab and two tabs, with disjoint OS-enforced writes. In an environment with native subagents, send each agent its scope, specialty, and prohibitions. In a lay-user GUI without subagents, switch roles sequentially in the same conversation without Python; never claim independent agent review for that simulation.
+Use `harness-aware` to identify the active host (CLI vs. Desktop App/ADE) and load its single reference card before choosing a delegation mode. Use Solo for a small lookup, edit, or question. For multi-step or substantive work, Standard uses supervisor, worker, writer, and reviewer; add integrator only for commits or delivery. Full adds the remaining roles for high-risk, cross-domain, or greenfield projects. Under Herdr with macOS `sandbox-exec`, use `pane-management`: at most four workers per tab and two tabs, with disjoint OS-enforced writes. In an environment with native subagents, send each agent its scope, specialty, and prohibitions. In a lay-user GUI without subagents, switch roles sequentially in the same conversation without Python; never claim independent agent review for that simulation.
 
 ## Eight roles
 
