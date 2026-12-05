@@ -15,8 +15,9 @@ Make the agent explicitly aware of the host application running this vault (CLI 
 1. **Inspect session tool surface (100% Python-free):**
    - Check which capabilities exist in this session: terminal/shell execution, native subagent spawning (`invoke_subagent`, `Agent`, Codex subagents), file edit/patch tools, and web/MCP tools.
 2. **Inspect host environment signals (only if a shell is available):**
-   - Check non-sensitive host markers when a terminal is present: `HERDR_ENV`, `CLAUDECODE`, `CLAUDE_PROJECT_DIR`, `CODEX_HOME`, `ANTIGRAVITY_SOURCE_METADATA`, `TERM_PROGRAM`. Never read sensitive credential zones (`~/.ssh`, `~/.claude`, `~/.codex`, `~/.gemini`, `.env*`).
+   - Check non-sensitive host markers when a terminal is present: `HERDR_ENV`, `ORCA_CLI_COMMAND`, `ORCA_TERMINAL_HANDLE`, `CLAUDECODE`, `CLAUDE_PROJECT_DIR`, `CODEX_HOME`, `ANTIGRAVITY_SOURCE_METADATA`, `TERM_PROGRAM`. Never read sensitive credential zones (`~/.ssh`, `~/.claude`, `~/.codex`, `~/.gemini`, `.env*`).
 3. **Map to the matching reference card (load ONLY ONE file):**
+   - Orca Desktop App (`ORCA_CLI_COMMAND` / `ORCA_TERMINAL_HANDLE` / `ORCA_ENVIRONMENT` / global `orca-cli` or `orca-orchestration`) -> `references/orca-desktop.md`
    - Claude Code CLI (`CLAUDECODE` / `CLAUDE_PROJECT_DIR` / `Bash` + `.claude/settings.json` hooks) -> `references/claude-code.md`
    - Claude Desktop / Claude Cowork (Desktop GUI, local folder / MCP, no CLI `CLAUDECODE`) -> `references/claude-desktop-cowork.md`
    - OpenAI Codex CLI (`apply_patch` + terminal / `.codex/hooks.json`) -> `references/codex-cli.md`
@@ -35,7 +36,7 @@ Make the agent explicitly aware of the host application running this vault (CLI 
 ## Rules & Boundaries
 
 - **100% Python-free:** Detection and card reading must never require Python, Git, or a terminal.
-- **Load one card only:** Never load all 8 reference cards into context at once.
+- **Load one card only:** Never load all 9 reference cards into context at once.
 - **No fabricated capabilities:** Never claim native hooks, terminal access, or subagent execution when the active host lacks them.
 - **Respect security boundaries:** Detection must never inspect `~/.claude`, `~/.codex`, `~/.gemini`, `~/.ssh`, or `.env*`.
 

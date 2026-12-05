@@ -74,6 +74,7 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertIn("harness-aware", skills)
         self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "claude-code.md").is_file())
         self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "chatgpt-desktop.md").is_file())
+        self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "orca-desktop.md").is_file())
         self.assertIn("carik-guided-goal", skills)
         self.assertIn("incident", skills)
         self.assertIn("owner-persona", skills)
