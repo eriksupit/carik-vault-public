@@ -6,9 +6,11 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -509,6 +511,145 @@ class UpdateCarikTest(unittest.TestCase):
                     self.assertEqual((tgt / ".agents/SOUL.md").read_text(), "CHILD CUSTOM SOUL\n")
                 else:
                     self.assertEqual((tgt / ".agents/SOUL.md").read_text(), "FACTORY DEFAULT SOUL\n")
+
+    def test_profile_mismatch_markers_fail_closed(self) -> None:
+        rel_pub = self.make_release("rel-pub-mismatch-marker", "PUBLIC AGENTS\n")
+        for idx, marker in enumerate(update_carik.APP_BUILD_MARKERS):
+            with self.subTest(marker=marker):
+                tgt = self.root / f"misconfigured-app-{idx}"
+                write(tgt / "AGENTS.md", "CUSTOM APP-BUILD AGENTS\n")
+                write(
+                    tgt / ".agents/carik-release.json",
+                    json.dumps(
+                        {
+                            "profile": "public",
+                            "release_zip_url": update_carik.DEFAULT_RELEASE_ZIP_URL,
+                            "upstream_owned_paths": ["AGENTS.md"],
+                            "upstream_skills": [],
+                        }
+                    ),
+                )
+                write(tgt / marker, "# app-build marker\n")
+                before = snapshot(tgt)
+                code, out = self.run_main("--target", str(tgt), "--source", str(rel_pub), "--apply")
+                self.assertEqual((code, out["status"]), (1, "rejected"))
+                self.assertIn("profile-mismatch-markers", out["reason"])
+                self.assertIn("--profile app-build", out["reason"])
+                self.assertEqual(before, snapshot(tgt))
+
+    def test_profile_correction_override_fixes_url_and_bypasses_stale_public_drift(self) -> None:
+        app_src = self.make_app_build_source("app-src-correction")
+        write(app_src / ".agents/hooks/antigravity-adapter.py", "# adapter v2\n")
+
+        tgt = self.root / "misconfigured-app-recover"
+        write(tgt / "AGENTS.md", "CHILD CUSTOM AGENTS\n")
+        write(tgt / "WORKFLOW.md", "CHILD CUSTOM WORKFLOW\n")
+        write(tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+        write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(tgt / ".agents/hooks/antigravity-adapter.py", "# adapter v1\n")
+        write(
+            tgt / ".agents/carik-release.json",
+            json.dumps(
+                {
+                    "profile": "public",
+                    "release_zip_url": update_carik.DEFAULT_RELEASE_ZIP_URL,
+                    "upstream_owned_paths": ["AGENTS.md", "CARIK-CHARTER.md"],
+                    "upstream_skills": [],
+                }
+            ),
+        )
+
+        # 1. Explicit --profile app-build via --from-github must select DEFAULT_APP_BUILD_ZIP_URL, not stale public URL
+        seen_urls: list[str] = []
+        orig_download = update_carik._download_github_zip
+        try:
+            def fake_download(url: str, dest: Path) -> Path:
+                seen_urls.append(url)
+                zpath = dest / "fake-app-build.zip"
+                with zipfile.ZipFile(zpath, "w") as zf:
+                    for p in app_src.rglob("*"):
+                        if p.is_file():
+                            zf.write(p, f"carik-vault-public-main/{p.relative_to(app_src).as_posix()}")
+                return zpath
+
+            update_carik._download_github_zip = fake_download  # type: ignore[assignment]
+            res = update_carik.run_update(tgt, None, True, None, True, profile="app-build")
+        finally:
+            update_carik._download_github_zip = orig_download  # type: ignore[assignment]
+
+        self.assertEqual(seen_urls, [update_carik.DEFAULT_APP_BUILD_ZIP_URL])
+        self.assertEqual(res["status"], "applied", res)
+        self.assertEqual(res["profile"], "app-build")
+        self.assertEqual((tgt / "AGENTS.md").read_text(), "CHILD CUSTOM AGENTS\n")
+        self.assertEqual((tgt / "WORKFLOW.md").read_text(), "CHILD CUSTOM WORKFLOW\n")
+        self.assertEqual((tgt / "CARIK-CHARTER.md").read_text(), "CHARTER v2\n")
+        self.assertEqual((tgt / ".agents/hooks/antigravity-adapter.py").read_text(), "# adapter v2\n")
+        updated_meta = json.loads((tgt / ".agents/carik-release.json").read_text())
+        self.assertEqual(updated_meta["profile"], "app-build")
+        self.assertIn("AGENTS.md", res["protected_with_upstream_changes"])
+
+    def test_local_update_protect_txt_preserves_modified_upstream_files_and_self(self) -> None:
+        self.assertIn(".agents/update-protect.txt", update_carik.DEFAULT_PROTECTED_USER_PATHS)
+        self.assertIn(".agents/update-protect.txt", update_carik.APP_BUILD_PROTECTED_USER_PATHS)
+
+        tgt = self.root / "pub-local-protect"
+        write(tgt / "AGENTS.md", "CUSTOM AGENTS\n")
+        write(tgt / "CARIK-CHARTER.md", "CUSTOM CHARTER\n")
+        write(tgt / ".agents/skills/demo/SKILL.md", "CUSTOM DEMO SKILL\n")
+        protect_content = "# Local opt-out rules\n\nagents.md\n.agents/skills/demo/\n"
+        write(tgt / ".agents/update-protect.txt", protect_content)
+
+        rel = self.make_release(
+            "pub-rel-local-protect",
+            "UPSTREAM AGENTS v2\n",
+            owned_extra=[".agents/update-protect.txt", "CARIK-CHARTER.md"],
+        )
+        write(rel / "CARIK-CHARTER.md", "UPSTREAM CHARTER v2\n")
+        write(rel / ".agents/skills/demo/SKILL.md", "UPSTREAM DEMO SKILL v2\n")
+        write(rel / ".agents/update-protect.txt", "OVERWRITTEN PROTECT\n")
+
+        res = update_carik.run_update(tgt, rel, False, None, True)
+        self.assertEqual(res["status"], "applied", res)
+        self.assertEqual((tgt / "AGENTS.md").read_text(), "CUSTOM AGENTS\n")
+        self.assertEqual((tgt / ".agents/skills/demo/SKILL.md").read_text(), "CUSTOM DEMO SKILL\n")
+        self.assertEqual((tgt / ".agents/update-protect.txt").read_text(), protect_content)
+        self.assertEqual((tgt / "CARIK-CHARTER.md").read_text(), "UPSTREAM CHARTER v2\n")
+        self.assertEqual(res["local_protected_rules"], ["agents.md", ".agents/skills/demo/"])
+        self.assertIn("AGENTS.md", res["protected_with_upstream_changes"])
+        self.assertIn(".agents/skills/demo/SKILL.md", res["protected_with_upstream_changes"])
+
+    def test_ownership_drift_rejection_mentions_update_protect_hint(self) -> None:
+        self.run_update(apply=True)
+        write(self.target / "LOCAL-ONLY.md", "MY LOCAL FILE\n")
+        rel = self.make_release("rel-drift-hint", "AGENTS v2\n", owned_extra=["LOCAL-ONLY.md"])
+        write(rel / "LOCAL-ONLY.md", "UPSTREAM CLAIMS THIS\n")
+        res = update_carik.run_update(self.target, rel, False, None, False)
+        self.assertEqual(res["status"], "rejected")
+        self.assertIn("LOCAL-ONLY.md", res["reason"])
+        self.assertIn(".agents/update-protect.txt", res["reason"])
+
+    def test_dirty_git_warning_reports_uncommitted_changes(self) -> None:
+        rel = self.make_release("rel-git-warn", "AGENTS v2\n")
+        # 1. Non-git vault -> None
+        res_non_git = update_carik.run_update(self.target, rel, False, None, False)
+        self.assertIsNone(res_non_git["dirty_git_warning"])
+
+        # 2. Clean git repo -> None; dirty git repo -> populated warning
+        git_tgt = self.root / "git-vault"
+        write(git_tgt / "AGENTS.md", "AGENTS v1\n")
+        subprocess.run(["git", "init", str(git_tgt)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(git_tgt), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(git_tgt), "config", "user.name", "Test"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(git_tgt), "add", "AGENTS.md"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(git_tgt), "commit", "-m", "init"], check=True, capture_output=True)
+
+        res_clean = update_carik.run_update(git_tgt, rel, False, None, False)
+        self.assertIsNone(res_clean["dirty_git_warning"])
+
+        write(git_tgt / "untracked.md", "dirty\n")
+        res_dirty = update_carik.run_update(git_tgt, rel, False, None, False)
+        self.assertIsNotNone(res_dirty["dirty_git_warning"])
+        self.assertIn("1 uncommitted Git path(s)", res_dirty["dirty_git_warning"])
 
 
 if __name__ == "__main__":
