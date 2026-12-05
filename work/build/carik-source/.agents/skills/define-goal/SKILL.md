@@ -16,7 +16,8 @@ Turn a multi-step or ambiguous request into one concise, verifiable **Goal Contr
 2. **Restate the objective accurately.** Capture what the owner actually requested in one sentence without expanding or narrowing scope.
 3. **Convert quality adjectives into observable done criteria.** Replace subjective judgment with verifiable facts (e.g., target file written, all required sections present, every number cited in `raw-kb/SOURCES.md`). Two independent readers must agree on whether the condition holds.
 4. **Name the evaluator and out-of-scope boundary.** Choose an objective verification method (file readback, checklist verification, or command output) and name at least one explicit exclusion to prevent scope drift. Cross-check against `SCOPE.md` when present.
-5. **Close factual gaps before posting.** Read relevant vault files first. If the owner has not stated an `Ultimate goal`, write `not yet defined by user` rather than inventing one.
+5. **Close factual gaps before posting.** Read relevant vault files first.
+   **Decide `Ultimate goal` yourself; never leave it open or write a placeholder.** Check in order: (a) the owner's words in this session; (b) the latest handoff's `Ultimate Goal`, `SCOPE.md`, `.agents/Context.md`, or README, skipping any value that is only a placeholder; (c) otherwise infer the objective one level above `Objective` (why this task is worth doing) and mark it `(inferred from <source>; correct me if wrong)`. It must sit above `Objective`, not restate it.
 6. **Post the `## Goal Contract` block verbatim in chat** before the first mutating action:
    ```markdown
    ## Goal Contract
@@ -25,7 +26,7 @@ Turn a multi-step or ambiguous request into one concise, verifiable **Goal Contr
    - **Completion condition:** <verifiable true/false condition>
    - **Evaluator:** <file check, checklist, or deterministic test>
    - **Out of scope:** <explicit exclusions>
-   - **Ultimate goal:** <larger objective, or "not yet defined by user">
+   - **Ultimate goal:** <larger objective, always decided by the agent per step 5>
    ```
 7. **Hand off to execution.** Pass the `Completion condition` verbatim to `goal` or the next workflow step. Examples for common task types live in `references/examples.md`.
 8. **Revise transparently if direction changes.** If the owner shifts scope mid-task, post an updated `## Goal Contract` explaining the change.
@@ -42,4 +43,5 @@ Turn a multi-step or ambiguous request into one concise, verifiable **Goal Contr
 
 1. The `## Goal Contract` block is posted visibly in chat before any file is created or edited.
 2. All five literal English labels are present, `## Goal` is not used, and `Completion condition` is objectively testable.
+   `Ultimate goal` holds a real objective above `Objective`, never a placeholder.
 3. Contract scope aligns with `SCOPE.md` and no mutating work was executed inside this skill.

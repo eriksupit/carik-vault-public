@@ -21,11 +21,13 @@ bugs survive a fix.
 - **Completion condition:** The documented reproduction (10 consecutive logins with an expired refresh token) produces zero 401s, AND a regression test covering that path passes in CI.
 - **Evaluator:** `npm test -- auth/refresh` exits 0; the repro script logs 10/10 successes.
 - **Out of scope:** Session-timeout UX, refresh-token rotation policy, other auth endpoints.
-- **Ultimate goal:** not yet defined by user
+- **Ultimate goal:** Users stay signed in across token expiry without forced re-login (inferred from the bug report; correct me if wrong).
 ```
 
 **What sharpening did:** turned "flaky" into a count (10 consecutive), and added the
 regression test — without it, "stops reproducing" is satisfiable by luck.
+The user named no larger aim, so the agent inferred one from the bug report and
+marked it as an inference instead of leaving the field open.
 
 ---
 
@@ -95,7 +97,7 @@ Resolved as "reformat only":
 - **Completion condition:** Every file under `docs/` has valid frontmatter, one H1, and heading levels that descend without skipping. No prose claim is altered.
 - **Evaluator:** The docs linter exits 0; `git diff` shows no changes inside prose paragraphs.
 - **Out of scope:** Correcting stale or wrong content; adding missing docs; restructuring the navigation.
-- **Ultimate goal:** not yet defined by user
+- **Ultimate goal:** Keep `docs/` consistent enough that later edits need no reformatting pass (inferred from the request; correct me if wrong).
 ```
 
 **What sharpening did:** the `git diff` evaluator makes the boundary between "reformat"

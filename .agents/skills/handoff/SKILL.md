@@ -12,7 +12,7 @@ Produce a paired session-transition package consisting of **two mandatory compan
 
 ## Procedure
 
-1. **Confirm required inputs in one pass.** Establish four items (ask once with sensible defaults if any are missing): target directory (`handoff/`), one shared suffix (`YYYY-MM-DD--<topic>` or `<slug>-YYYY-MM-DD-HHMMSS`), session scope, and both `Session Goal` and `Ultimate Goal` (write `not yet defined by user` if `Ultimate Goal` is unset).
+1. **Confirm required inputs in one pass.** Establish four items (ask once with sensible defaults if any are missing): target directory (`handoff/`), one shared suffix (`YYYY-MM-DD--<topic>` or `<slug>-YYYY-MM-DD-HHMMSS`), session scope, and both `Session Goal` and `Ultimate Goal`. Decide `Ultimate Goal` yourself, never as a placeholder: the owner's words; else the prior handoff, `SCOPE.md`, `.agents/Context.md`, or README/PRD (skipping placeholder values); else infer the objective one level above the Session Goal and mark it `(inferred from <source>; correct me if wrong)`.
 2. **Check overwrite safety and same-day coexistence.**
    - Inspect `handoff/` for existing pairs. Never overwrite an existing handoff file without explicit owner confirmation.
    - Check every existing top-level `HANDOFF-*.md` frontmatter `status` (`active | queued | completed | superseded | archived`) and `priority` (`high | normal | low`, default `normal`):
@@ -24,7 +24,7 @@ Produce a paired session-transition package consisting of **two mandatory compan
    ## Goal
 
    - **Session Goal:** <one measurable completion condition for the next session>
-   - **Ultimate Goal:** <project-level goal, or "not yet defined by user">
+   - **Ultimate Goal:** <project-level goal, always decided per step 1>
    - **Linkage:** <one sentence linking Session Goal to Ultimate Goal>
    ```
 5. **Write both paired files (primary Python-free path).**

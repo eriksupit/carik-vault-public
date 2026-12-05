@@ -18,7 +18,7 @@ Paired handoff: handoff/HANDOFF-<same-suffix>.md
 ## Goal
 
 - **Session Goal:** <One measurable completion condition verifiable directly at the end of this session.>
-- **Ultimate Goal:** <The owner's larger project goal, or "not yet defined by user".>
+- **Ultimate Goal:** <The owner's larger project goal; if unstated, the agent's inference marked "(inferred from <source>; correct me if wrong)". Never a placeholder.>
 - **Linkage:** <One sentence explaining how the Session Goal advances the Ultimate Goal.>
 
 ## Mandatory Reading Order

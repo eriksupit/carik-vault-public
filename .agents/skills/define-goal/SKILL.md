@@ -16,7 +16,8 @@ Convert any non-trivial request into one concise, verifiable **Goal Contract** p
 2. **Restate the objective accurately.** Capture what the owner actually asked for in one sentence without expanding or narrowing scope.
 3. **Turn quality words into observable done conditions.** Replace subjective judgment with directly checkable facts (file exists, test command exits 0, every claim cites evidence). Two independent observers must agree on whether the condition holds.
 4. **Name the evaluator and out-of-scope boundary.** Pick an objective check the agent can run directly (command, file inspection, diff) and name at least one explicit exclusion to prevent scope drift. Cross-check against `SCOPE.md` when present.
-5. **Close factual gaps before posting.** Read relevant project files first. If `Ultimate goal` has not been stated by the owner, write `not yet defined by user` rather than inventing one.
+5. **Close factual gaps before posting.** Read relevant project files first.
+   **Decide `Ultimate goal` yourself; never leave it open or write a placeholder.** Check in order: (a) the owner's words in this session; (b) the latest handoff's `Ultimate Goal`, `SCOPE.md`, `.agents/Context.md`, or README/PRD, skipping any value that is only a placeholder; (c) otherwise infer the objective one level above `Objective` (why this task is worth doing) and mark it `(inferred from <source>; correct me if wrong)`. It must sit above `Objective`, not restate it.
 6. **Post the `## Goal Contract` block verbatim in chat** before the first mutating action:
    ```markdown
    ## Goal Contract
@@ -25,7 +26,7 @@ Convert any non-trivial request into one concise, verifiable **Goal Contract** p
    - **Completion condition:** <directly verifiable true/false statement>
    - **Evaluator:** <command, file inspection, or deterministic check>
    - **Out of scope:** <explicit exclusions>
-   - **Ultimate goal:** <larger objective, or "not yet defined by user">
+   - **Ultimate goal:** <larger objective, always decided by the agent per step 5>
    ```
 7. **Hand off to execution.** Pass `Completion condition` verbatim to `goal` or the receiving subagent. Worked examples live in `references/examples.md`.
 8. **Revise openly if direction shifts.** If the owner changes goals mid-task, post an updated `## Goal Contract` stating the reason for the change.
@@ -42,4 +43,5 @@ Convert any non-trivial request into one concise, verifiable **Goal Contract** p
 
 1. The `## Goal Contract` block is posted visibly in chat before the first write/edit command runs.
 2. All five literal English labels are present, `## Goal` is not used, and `Completion condition` is objectively testable.
+   `Ultimate goal` holds a real objective above `Objective`, never a placeholder.
 3. Zero mutating work ran before posting the contract, and scope aligns with `SCOPE.md`.
