@@ -22,6 +22,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import tempfile
 import urllib.error
 import urllib.parse
@@ -50,6 +51,7 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/Context.md",
     ".agents/Lessons.md",
     ".agents/SOUL.md",
+    ".agents/update-protect.txt",
     ".agents/Incidents.md",
     ".agents/incidents/",
     ".agents/archive/",
@@ -93,6 +95,7 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     ".agents/Context.md",
     ".agents/Lessons.md",
     ".agents/SOUL.md",
+    ".agents/update-protect.txt",
     ".agents/Incidents.md",
     ".agents/archive/",
     ".agents/sessions/",
@@ -167,23 +170,89 @@ def _is_app_build_excluded(rel_posix: str) -> bool:
     return False
 
 
-def _detect_target_profile(target_root: Path, profile_override: str | None) -> str:
-    if profile_override is not None:
-        if profile_override not in ("public", "app-build"):
-            raise ValueError(f"Unsupported profile: {profile_override!r}")
-        return profile_override
+APP_BUILD_MARKERS = (
+    "profiles/app-build/profile.json",
+    "work/WORKFLOW.md",
+    ".agents/hooks/antigravity-adapter.py",
+)
+LOCAL_PROTECT_FILE = ".agents/update-protect.txt"
+
+
+def _find_app_build_markers(target_root: Path) -> list[str]:
+    return [rel for rel in APP_BUILD_MARKERS if (target_root / rel).is_file()]
+
+
+def _load_local_protected_paths(target_root: Path) -> list[str]:
+    protect_file = target_root / LOCAL_PROTECT_FILE
+    if not protect_file.is_file() or protect_file.is_symlink():
+        return []
+    rules: list[str] = []
+    try:
+        for raw_line in protect_file.read_text(encoding="utf-8-sig").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            norm = line.replace("\\", "/")
+            while norm.startswith("./"):
+                norm = norm[2:]
+            norm = norm.lstrip("/")
+            if norm and ".." not in Path(norm).parts:
+                rules.append(norm)
+    except OSError:
+        return []
+    return rules
+
+
+def _check_dirty_git_tree(target_root: Path) -> list[str]:
+    if not (target_root / ".git").exists():
+        return []
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(target_root), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return []
+        return [line for line in proc.stdout.splitlines() if line.strip()]
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def _detect_target_profile(target_root: Path, profile_override: str | None) -> tuple[str, str | None, str | None]:
+    """Return (resolved_profile, stored_profile, mismatch_reason)."""
+    stored_profile: str | None = None
     local_meta = target_root / ".agents" / "carik-release.json"
     if local_meta.is_file():
         try:
             meta = json.loads(local_meta.read_text(encoding="utf-8"))
-            prof = str(meta.get("profile", "public")).strip()
+            prof = str(meta.get("profile", "")).strip()
             if prof:
-                return prof
+                stored_profile = prof
         except (OSError, ValueError):
             pass
-    if (target_root / "profiles" / "app-build" / "profile.json").is_file():
-        return "app-build"
-    return "public"
+
+    if profile_override is not None:
+        if profile_override not in ("public", "app-build"):
+            raise ValueError(f"Unsupported profile: {profile_override!r}")
+        return profile_override, stored_profile, None
+
+    markers = _find_app_build_markers(target_root)
+    if stored_profile == "public" and markers:
+        return (
+            "public",
+            stored_profile,
+            "profile-mismatch-markers: .agents/carik-release.json declares profile 'public', "
+            f"but this vault contains app-build markers ({', '.join(markers)}). "
+            "Refusing to downgrade an app-build vault with a public release; re-run with --profile app-build.",
+        )
+    if stored_profile:
+        return stored_profile, stored_profile, None
+    if markers:
+        return "app-build", None, None
+    return "public", None, None
 
 
 def _synthesize_app_build_meta(release_root: Path) -> dict[str, Any]:
@@ -426,12 +495,21 @@ def run_update(
     if not target_root.is_dir():
         raise FileNotFoundError(f"Target vault directory not found: {target_root}")
 
-    target_profile = _detect_target_profile(target_root, profile)
+    target_profile, stored_profile, mismatch_reason = _detect_target_profile(target_root, profile)
+    if mismatch_reason:
+        return {
+            "status": "rejected",
+            "target": str(target_root),
+            "target_profile": target_profile,
+            "reason": mismatch_reason,
+        }
+
+    profile_correction = bool(profile is not None and stored_profile and stored_profile != target_profile)
     default_url = DEFAULT_APP_BUILD_ZIP_URL if target_profile == "app-build" else DEFAULT_RELEASE_ZIP_URL
 
     if not github_url:
         local_meta = target_root / ".agents" / "carik-release.json"
-        if local_meta.is_file():
+        if local_meta.is_file() and not profile_correction:
             try:
                 github_url = json.loads(local_meta.read_text(encoding="utf-8")).get(
                     "release_zip_url", default_url
@@ -486,12 +564,14 @@ def run_update(
         default_protected = (
             APP_BUILD_PROTECTED_USER_PATHS if release_profile == "app-build" else DEFAULT_PROTECTED_USER_PATHS
         )
-        protected_user_paths = list(release_meta.get("protected_user_paths", default_protected))
+        local_protected = _load_local_protected_paths(target_root)
+        protected_user_paths = list(release_meta.get("protected_user_paths", default_protected)) + local_protected
 
         added: list[str] = []
         updated: list[str] = []
         unchanged: list[str] = []
         skipped_protected: list[str] = []
+        protected_with_upstream_changes: list[str] = []
 
         planned_writes: list[tuple[str, bytes, bool]] = []
         symlinked: list[str] = [p for p in ("work", "work/archive") if _has_symlink(target_root, p)]
@@ -520,6 +600,9 @@ def run_update(
                 if rel_posix in seed_set:
                     if os.path.lexists(target_root / rel_posix):
                         skipped_protected.append(rel_posix)
+                        dst_existing = target_root / rel_posix
+                        if dst_existing.is_file() and _sha256_bytes(dst_existing.read_bytes()) != _sha256_bytes(src_file.read_bytes()):
+                            protected_with_upstream_changes.append(rel_posix)
                     else:
                         added.append(rel_posix)
                         planned_writes.append((rel_posix, src_file.read_bytes(), False))
@@ -528,6 +611,9 @@ def run_update(
                     rel_posix, upstream_owned_paths, upstream_skills, protected_user_paths
                 ):
                     skipped_protected.append(rel_posix)
+                    dst_existing = target_root / rel_posix
+                    if dst_existing.is_file() and _sha256_bytes(dst_existing.read_bytes()) != _sha256_bytes(src_file.read_bytes()):
+                        protected_with_upstream_changes.append(rel_posix)
                     continue
 
                 dst_file = target_root / rel_posix
@@ -564,11 +650,20 @@ def run_update(
         if symlinked:
             return {**base, "status": "rejected", "reason": "Target path traverses a symlink: " + ", ".join(symlinked)}
 
-        drift = _ownership_drift(target_root, [p for p, _, _ in planned_writes], release_meta)
+        drift = [] if profile_correction else _ownership_drift(target_root, [p for p, _, _ in planned_writes], release_meta)
         if drift:
-            return {**base, "status": "rejected", "reason": "Release package claims existing local paths: " + ", ".join(drift)}
+            return {
+                **base,
+                "status": "rejected",
+                "reason": (
+                    "Release package claims existing local paths: "
+                    + ", ".join(drift)
+                    + ". To keep your local versions untouched, add those paths to .agents/update-protect.txt."
+                ),
+            }
 
         custom_skills = _detect_user_custom_skills(target_root, upstream_skills)
+        dirty_git = _check_dirty_git_tree(target_root)
         backup_dir_rel: str | None = None
 
         if apply and planned_writes:
@@ -588,11 +683,19 @@ def run_update(
                 "updated": len(updated),
                 "unchanged": len(unchanged),
                 "skipped_protected": len(skipped_protected),
+                "protected_with_upstream_changes": len(protected_with_upstream_changes),
             },
             "added": added,
             "updated": updated,
             "preserved_user_skills": custom_skills,
+            "local_protected_rules": local_protected,
             "skipped_protected": skipped_protected,
+            "protected_with_upstream_changes": protected_with_upstream_changes,
+            "dirty_git_warning": (
+                f"Target vault has {len(dirty_git)} uncommitted Git path(s); commit or stash before --apply to keep diffs clean."
+                if dirty_git
+                else None
+            ),
         }
 
 

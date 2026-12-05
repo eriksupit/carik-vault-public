@@ -453,6 +453,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             ".agents/Context.md",
             ".agents/Lessons.md",
             ".agents/SOUL.md",
+            ".agents/update-protect.txt",
             ".agents/Incidents.md",
             ".agents/archive/",
             ".agents/sessions/",

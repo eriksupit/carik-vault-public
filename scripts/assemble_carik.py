@@ -296,6 +296,7 @@ def _populate_staging(
             ".agents/Context.md",
             ".agents/Lessons.md",
             ".agents/SOUL.md",
+            ".agents/update-protect.txt",
             ".agents/Incidents.md",
             ".agents/incidents/",
             ".agents/archive/",
