@@ -76,6 +76,11 @@
       "publish_user": false,
       "live_data": []
     },
+    "harness-aware": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": []
+    },
     "id-prose": {
       "generated": "universal",
       "publish_user": false,

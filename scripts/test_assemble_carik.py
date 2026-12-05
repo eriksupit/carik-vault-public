@@ -65,12 +65,15 @@ class TestAssembleCarik(unittest.TestCase):
             for bad in FORBIDDEN_TOKENS:
                 self.assertNotIn(bad, rp, f"Forbidden artifact in work/build/carik/: {rp}")
 
-        # Verify exact 32 skills, 5 commands, 5 hooks, 3 scripts
+        # Verify exact 33 skills, 5 commands, 5 hooks, 3 scripts
         skills = sorted(
             d.name for d in (TARGET / ".agents/skills").iterdir()
             if d.is_dir() and (d / "SKILL.md").is_file()
         )
-        self.assertEqual(len(skills), 32)
+        self.assertEqual(len(skills), 33)
+        self.assertIn("harness-aware", skills)
+        self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "claude-code.md").is_file())
+        self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "chatgpt-desktop.md").is_file())
         self.assertIn("carik-guided-goal", skills)
         self.assertIn("incident", skills)
         self.assertIn("owner-persona", skills)
@@ -143,7 +146,7 @@ class TestAssembleCarik(unittest.TestCase):
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("CHECK project=32 ", res.stdout)
+        self.assertIn("CHECK project=33 ", res.stdout)
         self.assertIn("errors=0", res.stdout)
 
     def test_public_pretool_hook_runs_inside_assembled_package(self) -> None:

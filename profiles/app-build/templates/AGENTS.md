@@ -55,10 +55,10 @@ You act as the **Software Engineering Partner** for the owner of **{{PROJECT_NAM
 - **`work/verification/`:** Direct execution evidence for tests, linters, builds, and root-cause investigations.
 - **`work/review/`:** Agent self-review, owner reports, and independent reviewer findings.
 
-## 6. Active Skill Roster (39 Local Skills)
+## 6. Active Skill Roster (40 Local Skills)
 
 Use the active local skills installed under `.agents/skills/` according to the current stage:
-- **Daily Lay-User Workflows (10):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`.
+- **Daily Lay-User Workflows (11):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
 - **Integrity & Execution (5):** `anti-sycophancy`, `define-goal`, `goal`, `debate`, `incident`.
 - **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.

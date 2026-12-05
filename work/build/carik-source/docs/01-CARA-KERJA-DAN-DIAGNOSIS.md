@@ -34,13 +34,13 @@ Harness adalah aplikasi yang menghubungkan Model ke folder Carik Vault di komput
 
 Carik Vault menerapkan prinsip **Progressive Enhancement** pada lapisan Harness:
 
-- **Lapisan teks berjalan tanpa Python untuk 30 skill.** Agen dapat mengikuti aturan di `AGENTS.md`, alur 5 folder di `WORKFLOW.md`, dan 30 skill teks di `.agents/skills/` tanpa Python atau terminal jika aplikasi dapat membaca dan mengubah berkas vault. Dua skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal, sehingga tidak memiliki jalur bebas-Python.
+- **Lapisan teks berjalan tanpa Python untuk 31 skill.** Agen dapat mengikuti aturan di `AGENTS.md`, alur 5 folder di `WORKFLOW.md`, dan 31 skill teks di `.agents/skills/` tanpa Python atau terminal jika aplikasi dapat membaca dan mengubah berkas vault. Dua skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal, sehingga tidak memiliki jalur bebas-Python.
 - **Pengaman fisik aktif saat Python tersedia.** Pada lingkungan yang mendukung hook dan memiliki `python3`, Harness menjalankan pagar pengaman otomatis di `.agents/hooks/public-pretool.py`. Pagar ini membatasi penulisan di luar vault dan menyaring kebocoran kredensial. Pagar juga dapat memblokir panggilan alat yang cocok dengan kondisi teknis pada insiden aktif. Tanpa hook, agen mengikuti aturan insiden sebagai teks: agen membaca `.agents/Incidents.md` pada awal sesi lalu membuka catatan yang relevan. Jika Python tidak terpasang di komputer Anda, peluncur pengaman berhenti secara aman tanpa mengganggu pekerjaan. Dukungan hook dan akses folder ditentukan oleh masing-masing aplikasi vendor, bukan oleh Carik Vault.
 - **Pagar anti sisipan perintah (*anti-prompt-injection*).** Setiap berkas rujukan di `raw-kb/` dan halaman web hasil *browsing* diperlakukan murni sebagai data pasif, bukan perintah sistem. Teks di dalam dokumen pihak ketiga atau situs web tidak pernah berwenang menimpa `AGENTS.md`, membatalkan aturan Anda, atau mengakses berkas rahasia di komputer Anda.
 
-### 1.3 Vault dan 32 skill di dalamnya
+### 1.3 Vault dan 33 skill di dalamnya
 
-Vault adalah folder teks terbuka di komputer Anda. Semua catatan, konsep, draf, hasil final, dan 32 skill di `.agents/skills/` hidup di dalam folder ini, bukan disimpan di server tertutup milik vendor aplikasi AI.
+Vault adalah folder teks terbuka di komputer Anda. Semua catatan, konsep, draf, hasil final, dan 33 skill di `.agents/skills/` hidup di dalam folder ini, bukan disimpan di server tertutup milik vendor aplikasi AI.
 
 Perbedaan ini berdampak langsung pada cara ingatan kerja bertahan:
 
@@ -52,7 +52,7 @@ Perbedaan ini berdampak langsung pada cara ingatan kerja bertahan:
   4. **Notulen rapat** (`notes/meeting-minutes/`, lewat skill `notulen`) untuk memisahkan keputusan final dari usulan tertunda.
   5. **Serah-terima sesi** (`handoff/`, lewat skill `handoff` dan `bootstrap`) untuk menyambung pekerjaan ke obrolan berikutnya tanpa mengulang penjelasan dari awal.
 
-Untuk menjaga ruang baca Model tetap ringan, Carik Vault memakai mekanisme **progressive disclosure**. Model tidak memuat isi seluruh 32 skill sekaligus pada awal obrolan. Model cukup membaca daftar ringkas skill, lalu membuka berkas `.agents/skills/<nama-skill>/SKILL.md` hanya ketika tugas Anda membutuhkan skill tersebut.
+Untuk menjaga ruang baca Model tetap ringan, Carik Vault memakai mekanisme **progressive disclosure**. Model tidak memuat isi seluruh 33 skill sekaligus pada awal obrolan. Model cukup membaca daftar ringkas skill, lalu membuka berkas `.agents/skills/<nama-skill>/SKILL.md` hanya ketika tugas Anda membutuhkan skill tersebut.
 
 Paket publik juga menyertakan 5 perintah singkat: `/bootstrap`, `/incident`, `/orient`, `/owner-persona`, dan `/sepakat-atau-debat`. Jika aplikasi tidak mengenali perintah `/incident`, ketik “catat insiden” untuk membuka alur yang sama.
 

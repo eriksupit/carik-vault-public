@@ -80,4 +80,4 @@ Untuk pembagian kerja multi-peran melalui `.agents/SOUL.md`: di lingkungan CLI d
 ## Bacaan Lanjutan
 
 - Untuk memahami cara kerja empat elemen sistem dan solusi delapan kendala harian, baca [01-CARA-KERJA-DAN-DIAGNOSIS.md](01-CARA-KERJA-DAN-DIAGNOSIS.md).
-- Untuk melihat daftar lengkap 32 skill dan contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).
+- Untuk melihat daftar lengkap 33 skill (termasuk `harness-aware` untuk mengenali kapabilitas aplikasi yang sedang aktif) dan contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).

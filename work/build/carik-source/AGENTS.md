@@ -18,7 +18,7 @@ This file is the **single canonical source of truth for working rules** for ever
 ## 1. Core Philosophy: File-Over-App & Progressive Enhancement
 
 1. **File-Over-App (FOA):** All notes, research, concepts, drafts, final deliverables, and session memory live as open plain-text files (Markdown `.md` and JSON Canvas `.canvas`) built to outlast any app. Tools like Obsidian are optional visual viewers, never runtime prerequisites.
-2. **Progressive Enhancement:** The Markdown text layer and 30 text/memory skills run 100% standalone without Python, Git, or a terminal. Helper scripts in `scripts/`, safety hooks, and the 2 local PDF skills (`pdf-read` and `pdf-ocr`, which need `python3` and optional local tools such as `pdftotext`/Poppler or Tesseract) are **optional** (dormant in lay-user GUIs, fail-open when `python3` or local tools are absent, and fully active in supported CLI/ADE runtimes). Agents must never auto-install third-party software without explicit owner authorization.
+2. **Progressive Enhancement:** The Markdown text layer and 31 text/memory skills run 100% standalone without Python, Git, or a terminal. Helper scripts in `scripts/`, safety hooks, and the 2 local PDF skills (`pdf-read` and `pdf-ocr`, which need `python3` and optional local tools such as `pdftotext`/Poppler or Tesseract) are **optional** (dormant in lay-user GUIs, fail-open when `python3` or local tools are absent, and fully active in supported CLI/ADE runtimes). Agents must never auto-install third-party software without explicit owner authorization.
 
 ## 2. Two Navigation Zones & Five Spatial Folders
 
@@ -67,11 +67,11 @@ This file is the **single canonical source of truth for working rules** for ever
 - **External write permission:** Reading reference files outside the vault (outside sensitive credential zones) is allowed. Before writing, editing, or deleting files in external user folders (`Documents`, `Desktop`, `Downloads`, Google Drive Desktop), ask explicit owner permission in chat naming the exact target folder. Writes to sensitive system/credential zones (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config`, `~/.gemini` outside `brain/`, `~/.codex`, `~/.claude`, `~/Library/LaunchAgents`, `~/.netrc`, shell profiles, `.env*`, `.agents/allow-external`) are hard-blocked and must never be requested.
 - **Honest cross-runtime parity limits:** Hard blocks on sensitive credential zones apply uniformly across all hook-enabled runtimes (`public-pretool.py` exits 2). For ordinary external folders, only Claude Code surfaces a native hook permission prompt (`ask`); in Antigravity App and Codex the hook delegates to built-in app approval, so the agent must enforce the conversational permission gate itself. In GUI apps without hook runners, these boundaries operate as text rules.
 
-## 5. Active Public Skill Roster (32 Local Skills in `.agents/skills/`)
+## 5. Active Public Skill Roster (33 Local Skills in `.agents/skills/`)
 
-All 32 local skills follow `.agents/skills/CARIK-SKILLS-FORMAT.md`: 30 text and memory skills run 100% Python-free, while 2 local PDF skills (`pdf-read` and `pdf-ocr`) require `python3` and optional local tools (`pdftotext`/Poppler or Tesseract) and stop safely when unavailable:
+All 33 local skills follow `.agents/skills/CARIK-SKILLS-FORMAT.md`: 31 text and memory skills run 100% Python-free, while 2 local PDF skills (`pdf-read` and `pdf-ocr`) require `python3` and optional local tools (`pdftotext`/Poppler or Tesseract) and stop safely when unavailable:
 
-- **Daily Lay-User Workflows (10):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`.
+- **Daily Lay-User Workflows (11):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
 - **Integrity & Execution (5):** `anti-sycophancy`, `define-goal`, `goal`, `debate`, `incident`.
 - **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.

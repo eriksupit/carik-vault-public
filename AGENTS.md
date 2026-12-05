@@ -29,7 +29,7 @@ Keep `.obsidian/app.json`, `.obsidian/appearance.json`, and `.obsidian/core-plug
 
 ## 3. Active Skill Roster
 
-- **Daily workflows:** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`.
+- **Daily workflows:** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
 - **Reasoning:** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
 - **Integrity and execution:** `anti-sycophancy`, `define-goal`, `goal`, `debate`, `incident`.
 - **Text continuity:** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.

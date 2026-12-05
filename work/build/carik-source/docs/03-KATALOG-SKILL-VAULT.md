@@ -1,5 +1,5 @@
 ---
-title: Katalog Lengkap 32 Skill Carik Vault dan Cara Pakainya
+title: Katalog Lengkap 33 Skill Carik Vault dan Cara Pakainya
 date: 2026-11-26
 updated: 2026-12-05
 type: guide
@@ -10,9 +10,9 @@ tags:
   - carik-vault
 ---
 
-# Katalog Lengkap 32 Skill Carik Vault dan Cara Pakainya
+# Katalog Lengkap 33 Skill Carik Vault dan Cara Pakainya
 
-Seluruh 32 skill di dalam `.agents/skills/` adalah panduan kerja terstruktur yang dibaca agen AI hanya saat relevan dengan permintaan Anda. Sebanyak 30 skill teks dan ingatan berjalan penuh tanpa Python maupun terminal, sedangkan 2 skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal. Anda tidak perlu menghafal nama teknis skill. Cukup tulis kebutuhan Anda dalam Bahasa Indonesia sehari-hari, lalu agen memilih dan menjalankan prosedur skill yang sesuai.
+Seluruh 33 skill di dalam `.agents/skills/` adalah panduan kerja terstruktur yang dibaca agen AI hanya saat relevan dengan permintaan Anda. Sebanyak 31 skill teks dan ingatan berjalan penuh tanpa Python maupun terminal, sedangkan 2 skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal. Anda tidak perlu menghafal nama teknis skill. Cukup tulis kebutuhan Anda dalam Bahasa Indonesia sehari-hari, lalu agen memilih dan menjalankan prosedur skill yang sesuai.
 
 Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 
@@ -20,7 +20,7 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **`[Berkala]`:** skill yang Anda picu saat menghadapi kebutuhan khusus seperti mengolah PDF, membuat diagram, mencadangkan vault, atau memperbarui Carik.
 - **`[Otomatis / Koreksi Agen]`:** skill disiplin penalaran dan pencatatan yang umumnya dijalankan agen di latar belakang, atau Anda picu saat ingin mengoreksi ketelitian agen.
 
-## Kelompok 1: Kerja Harian (11 Skill)
+## Kelompok 1: Kerja Harian (12 Skill)
 
 ### 1. `carik-guided-goal` `[Harian]`
 - **Fungsi:** Mewawancarai Anda satu pertanyaan per giliran untuk mengubah ide yang masih kabur menjadi tujuan kerja yang terukur tanpa langsung menulis berkas.
@@ -77,6 +77,11 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **Kapan dipakai:** Saat agen mengulangi kesalahan dan Anda ingin sesi berikutnya mengikuti aturan yang sudah disepakati.
 - **Contoh kalimat pemicu:** `"/incident"` atau `"Catat insiden: agen meninjau draf sebelum memastikan berkas mana yang saya maksud."`
 - **Batas pengaman:** Pencatatan dan pembacaan aturan tidak memerlukan Python atau terminal. Di aplikasi tanpa hook, agen membaca aturan sebagai teks dan tidak ada pemblokiran otomatis. Di CLI atau editor yang menjalankan hook `PreToolUse` dengan Python, pemblokiran hanya berlaku jika panggilan alat cocok dengan kondisi teknis perintah atau jalur yang telah Anda setujui. Catatan teks biasa tidak memblokir tindakan.
+
+### 11b. `harness-aware` `[Berkala]`
+- **Fungsi:** Mendeteksi apakah agen sedang berjalan di CLI atau Desktop App/ADE (100% bebas-Python), lalu memuat tepat 1 kartu referensi resmi vendor di `.agents/skills/harness-aware/references/` agar agen mengetahui kapabilitas nyata (hook, *subagent*, akses folder, terminal) dan memilih mode delegasi `.agents/SOUL.md` secara jujur.
+- **Kapan dipakai:** Pada orientasi awal sesi, saat berpindah aplikasi AI, atau ketika ingin memastikan fitur apa saja yang didukung aplikasi aktif.
+- **Contoh kalimat pemicu:** `"Cek harness: aplikasi apa ini dan kapabilitas apa yang aktif?"`
 
 ## Kelompok 2: Tuas Penalaran Inti (5 Skill)
 
