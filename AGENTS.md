@@ -35,5 +35,5 @@ Keep `.obsidian/app.json`, `.obsidian/appearance.json`, and `.obsidian/core-plug
 - **Text continuity:** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
 - **Language and formats:** `id-prose`, `anti-translationese`, `markdown`, `canvas`.
 - **Documents:** `pdf-read`, `pdf-ocr`, `make-pdf`.
-- **Engineering:** `architect`, `grill-with-docs`, `to-prd`.
+- **Engineering:** `architect`, `grill-with-docs`, `to-prd`, `extract-taste`.
 - **Factory operations:** `pane-management`, `deepseek-runner`, `branch-scope`.

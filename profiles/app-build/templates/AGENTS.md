@@ -55,7 +55,7 @@ You act as the **Software Engineering Partner** for the owner of **{{PROJECT_NAM
 - **`work/verification/`:** Direct execution evidence for tests, linters, builds, and root-cause investigations.
 - **`work/review/`:** Agent self-review, owner reports, and independent reviewer findings.
 
-## 6. Active Skill Roster (40 Local Skills)
+## 6. Active Skill Roster (41 Local Skills)
 
 Use the active local skills installed under `.agents/skills/` according to the current stage:
 - **Daily Lay-User Workflows (11):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
@@ -64,7 +64,7 @@ Use the active local skills installed under `.agents/skills/` according to the c
 - **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
 - **Indonesian Language & Open Formats (4):** `id-prose`, `anti-translationese`, `markdown`, `canvas`.
 - **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
-- **Software Engineering (`app-build`, 3):** `architect`, `grill-with-docs`, `to-prd`.
+- **Software Engineering (`app-build`, 4):** `architect`, `grill-with-docs`, `to-prd`, `extract-taste`.
 - **Factory Operations (3):** `pane-management`, `deepseek-runner`, `branch-scope`.
 
 ## 7. Core Operational Invariants

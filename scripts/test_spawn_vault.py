@@ -333,12 +333,12 @@ class TestSpawnVault(unittest.TestCase):
         policy_data = json.loads((target / ".agents" / "policy.json").read_text(encoding="utf-8"))
         self.assertEqual(policy_data.get("evidence_bearing"), [])
 
-        # 4. AGENTS.md is self-contained with 40 local skills and 5 operational invariants
+        # 4. AGENTS.md is self-contained with 41 local skills and 5 operational invariants
         agents_text = (target / "AGENTS.md").read_text(encoding="utf-8")
         for leaked in ("CORE_GOVERNANCE", "hatta", "vault-orientation", "summary-first-gate.py", "skill-gate.py"):
             self.assertNotIn(leaked.lower(), agents_text.lower(), f"AGENTS.md leaked forbidden string: {leaked}")
         child_skills = {p.name for p in (target / ".agents" / "skills").iterdir() if p.is_dir()}
-        self.assertEqual(40, len(child_skills))
+        self.assertEqual(41, len(child_skills))
         self.assertTrue((target / ".agents" / "skills" / "owner-persona" / "SKILL.md").is_file())
         self.assertTrue((target / ".agents" / "commands" / "owner-persona.md").is_file())
         self.assertIn("/owner-persona", agents_text)
@@ -381,7 +381,7 @@ class TestSpawnVault(unittest.TestCase):
 
     def test_agents_skill_parity_across_root_template_and_spawned(self):
         """Root AGENTS.md, app-build template AGENTS.md, and spawned AGENTS.md must match
-        the exact 40 local skills in .agents/skills/ (1:1) and remain free of legacy tokens."""
+        the exact 41 local skills in .agents/skills/ (1:1) and remain free of legacy tokens."""
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
@@ -389,7 +389,7 @@ class TestSpawnVault(unittest.TestCase):
             p.parent.name
             for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
         }
-        self.assertEqual(40, len(actual_skills))
+        self.assertEqual(41, len(actual_skills))
 
         target = self.temp_dir / "parity-vault"
         ok, msg = spawn_vault.spawn_vault(
@@ -428,7 +428,7 @@ class TestSpawnVault(unittest.TestCase):
 
     def test_manifest_skill_parity_source_and_spawned(self):
         """Source and spawned .agents/skills/manifest.json must match actual local
-        skills 1:1 (40 skills) with an empty global_only list."""
+        skills 1:1 (41 skills) with an empty global_only list."""
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
@@ -436,7 +436,7 @@ class TestSpawnVault(unittest.TestCase):
             p.parent.name
             for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
         }
-        self.assertEqual(40, len(actual_skills))
+        self.assertEqual(41, len(actual_skills))
 
         target = self.temp_dir / "manifest-parity-vault"
         ok, msg = spawn_vault.spawn_vault(
@@ -509,7 +509,7 @@ class TestSpawnVault(unittest.TestCase):
 
         root_skills = {p.name for p in (VAULT_ROOT / ".agents/skills").iterdir() if p.is_dir()}
         child_skills = {p.name for p in (target / ".agents/skills").iterdir() if p.is_dir()}
-        self.assertEqual(40, len(child_skills))
+        self.assertEqual(41, len(child_skills))
         self.assertEqual(root_skills, child_skills)
 
         litter = [str(p.relative_to(target)) for p in target.rglob("*") if p.name in ("__pycache__", ".DS_Store") or p.suffix == ".pyc"]
@@ -590,7 +590,7 @@ class TestSpawnVault(unittest.TestCase):
         self.assertTrue(rel_meta_path.is_file())
         rel_meta = json.loads(rel_meta_path.read_text(encoding="utf-8"))
         self.assertEqual(rel_meta["profile"], "app-build")
-        self.assertEqual(len(rel_meta["upstream_skills"]), 40)
+        self.assertEqual(len(rel_meta["upstream_skills"]), 41)
         self.assertIn("owner-persona", rel_meta["upstream_skills"])
         for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md", "PERSONA-PEMILIK.md", ".agents/SOUL.md", ".agents/Incidents.md", ".agents/incidents/"):
             self.assertIn(protected, rel_meta["protected_user_paths"])

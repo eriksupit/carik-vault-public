@@ -92,6 +92,14 @@
       "live_data": [],
       "publish_user": false
     },
+    "extract-taste": {
+      "generated": "profile",
+      "live_data": [],
+      "profiles": [
+        "app-build"
+      ],
+      "publish_user": false
+    },
     "goal": {
       "generated": "universal",
       "live_data": [],

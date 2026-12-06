@@ -63,17 +63,17 @@ python3 scripts/sync-skills.py --update-vault /absolute/vault/path --apply
 
 All local skills in this directory must conform to **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FORMAT.md)** as the sole Carik skill authoring standard: pure 2-field YAML frontmatter (`name` and `description <= 400` chars), `# <skill-name>` title, exactly 4 uniform sections (`## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`) in clear, concise English, native Python-free primary procedures (*Progressive Enhancement*), `0` `agents/openai.yaml` files, and `0` global dependencies.
 
-## Bundled Set (39 Active Local Skills)
+## Bundled Set (41 Active Local Skills)
 
-Summary of the 39 active local skills in `.agents/skills/`:
+Summary of the 41 active local skills in `.agents/skills/`:
 
-- **Daily Lay-User Workflows (10):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`.
+- **Daily Lay-User Workflows (11):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
 - **Integrity & Execution (5):** `anti-sycophancy`, `define-goal`, `goal`, `debate`, `incident`.
 - **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.
 - **Indonesian Language & Open Formats (4):** `id-prose` (Indonesian prose reconstruction), `anti-translationese` (sentence audit), `markdown`, `canvas`. Permanent prose rules live in `writing-style/prose-writing-style.md` and the sole hard language gate is `fact_diff.py`.
 - **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
-- **Software Engineering (`app-build`, 3):** `architect`, `grill-with-docs`, `to-prd`.
+- **Software Engineering (`app-build`, 4):** `architect`, `grill-with-docs`, `to-prd`, `extract-taste`.
 - **Factory Operations (3):** `pane-management`, `deepseek-runner`, `branch-scope`.
 - **Active commands (`../commands/`, 6 files):** `bootstrap.md`, `buat-vault.md`, `incident.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`.
 
