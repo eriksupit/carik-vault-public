@@ -15,6 +15,7 @@ SKILL_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 REPORT_SH="$SKILL_DIR/scripts/report.sh"
 SBPL_PROFILE_SH="$SKILL_DIR/scripts/sbpl-profile.sh"
 GIT_CHILDREN_SH="$SKILL_DIR/scripts/git-children.sh"
+BRIEF_SCHEMA_PY="$SKILL_DIR/scripts/brief-schema.py"
 PM_DENY_HERDR_SOCK="${PM_DENY_HERDR_SOCK:-0}"
 PM_SBPL_FLOOR="${PM_SBPL_FLOOR:-0}"
 # agy (Antigravity CLI): default model for agy agents without "model", and launch flags.
@@ -185,6 +186,10 @@ elif [ $dry_run -eq 0 ]; then
 fi
 
 errors=$(sed '/^$/d' <<<"$errors")
+if [ -z "$errors" ] && [ -f "$BRIEF_SCHEMA_PY" ]; then
+  m1_errs=$(python3 -B "$BRIEF_SCHEMA_PY" --validate-roster "$roster" 2>&1) || errors+=$'\n'"$m1_errs"
+  errors=$(sed '/^$/d' <<<"$errors")
+fi
 if [ -n "$errors" ]; then
   echo "ROSTER REJECTED — no pane was created:" >&2
   sed 's/^/  - /' <<<"$errors" >&2
