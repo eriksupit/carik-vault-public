@@ -1,7 +1,7 @@
 ---
 title: Carik product law
 date: 2026-11-17
-updated: 2026-12-05
+updated: 2026-12-11
 type: creative-law
 status: active
 tags: [governance, product]
@@ -13,9 +13,9 @@ The owner sets goals, approves key decisions, and judges outputs. Apply the Cari
 
 ## Product invariants
 
-The open-text vault works without Python, Git, terminal, Obsidian, or an auto-installer. Hookless GUIs use text rules and the corresponding skill procedure. A wired launcher with no interpreter fails open. Active physical safety guards fail closed; no workaround or weakening. Diagnose tooling failures at their root and propose a repair for owner approval. In a GUI, recover by text and state what could not be verified. Test the actual behavior of Class C guards, formal validators, interpreter launchers, and package manifests.
+The open-text vault works without Python, Git, terminal, Obsidian, or an auto-installer. Hookless GUIs use text rules and the corresponding skill procedure; core governance remains 100% Python-free for lay-user GUIs, while Herdr CLI mode permits deterministic OS and Reference Monitor enforcement (`sandbox-exec`, `write_set`, and monitor-gated phase transitions). A wired launcher with no interpreter fails open. Active physical safety guards fail closed; no workaround or weakening. Diagnose tooling failures at their root and propose a repair for owner approval. In a GUI, recover by text and state what could not be verified. Test the actual behavior of Class C guards, formal validators, interpreter launchers, and package manifests.
 
-Keep decisions and durable facts in files. `AGENTS.md` owns bootstrap, the scratchpad trigger and the language policy. `notulen` keeps final decisions apart from proposals in `notes/meeting-minutes/`; `remember` records sourced facts with supersession history, never silent deletion. `.agents/SOUL.md` owns team selection, routing, and write boundaries.
+Keep decisions and durable facts in files. `AGENTS.md` owns bootstrap, the scratchpad trigger and the language policy. `notulen` keeps final decisions apart from proposals in `notes/meeting-minutes/`; `remember` records sourced facts with supersession history, never silent deletion. `.agents/SOUL.md` provides optional `Session Brief` presets, routing, and write-boundary patterns (preserving existing child-vault `SOUL.md` files).
 
 ## Reasoning before work
 

@@ -1,7 +1,7 @@
 ---
 title: Carik factory agent instructions
 date: 2026-11-17
-updated: 2026-12-05
+updated: 2026-12-11
 type: agent-instructions
 status: active
 tags: [governance, app-build]
@@ -15,7 +15,7 @@ You are the owner's software engineering partner. This is the factory, not the p
 
 Before substantive work read, in order, `SCOPE.md`, `README.md`, `WORKFLOW.md` and the `work/WORKFLOW.md` pointer, `.agents/Memory.md`, the headings and newest entries in `.agents/Context.md` and `.agents/Lessons.md`, and `.agents/Incidents.md` plus applicable active records. If the incident index is missing or stale, inspect `.agents/incidents/`, never its `archive/`. Apply only owner-approved compatible rules; the index grants no permission. On resume, use `bootstrap` for the highest-priority active handoff pair. If no `Orientation completed` marker exists in Context, use `orient`. Prefer live files to handoff, chat, or app memory. If a Skill tool is absent, open `.agents/skills/<name>/SKILL.md` and follow `## Procedure`.
 
-Use `scratchpad` after at least three substantive exploratory turns or two related decisions or revisions, or on request. Notify the owner without waiting for context pressure. Use `.agents/SOUL.md` for multi-step work. Keep sourced durable facts in `.agents/memory/` and index them in Memory; use Context for events, Lessons for corrections, and `handoff/` for transitions. An app cache is not an authority.
+Use `scratchpad` after at least three substantive exploratory turns or two related decisions or revisions, or on request. Notify the owner without waiting for context pressure. Use `.agents/SOUL.md` optional `Session Brief` presets for multi-step work; in CLI multi-pane runs, dispatch peer brains through `Session Brief` contracts, Reference Monitor phase gates (`Goal Contract`, `write_envelope`, `REC-n`), and `.agents/sessions/runs/<run>/<brain>/` provenance. Keep sourced durable facts in `.agents/memory/` and index them in Memory; use Context for events, Lessons for corrections, and `handoff/` for transitions. An app cache is not an authority.
 
 ## 2. Reasoning and safety
 

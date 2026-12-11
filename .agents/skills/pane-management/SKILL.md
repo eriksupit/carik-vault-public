@@ -1,49 +1,35 @@
 ---
 name: pane-management
 description: >-
-  Coordinate multi-pane sandboxed Herdr teams (omp, pi, agy) with disjoint write boundaries, file-post reporting, and monitor-verified closure. Use when the owner says "siapkan pane", "atur pane", "buat tim pane", or "teardown pane".
+  Coordinate sandboxed Herdr peer teams (omp, pi, agy) through Reference Monitor dispatch, direct file posts, and per-brain closure. Use when the owner says "siapkan pane", "atur pane", "buat tim pane", or "teardown pane".
 ---
 
 # pane-management
 
 ## Purpose
 
-Coordinate spawning, dispatching, report verification, write-boundary auditing, and teardown for sandboxed multi-agent teams inside Herdr (`HERDR_ENV=1`) on macOS using OS-enforced `sandbox-exec`. All mechanics run via `.agents/skills/pane-management/scripts/` so the supervisor strictly coordinates while every worker operates inside disjoint OS-enforced write boundaries.
+Run sandboxed peer brains in Herdr on macOS. Use a flat 2-way topology for thinking: peers post independently, then challenge and reply directly through files. Use the out-of-sandbox Reference Monitor to gate Session Brief dispatch, protected writes, phase changes, and per-brain closure.
 
 ## Procedure
 
-1. **Locate local scripts and verify platform.** Set `PM=".agents/skills/pane-management"` at the repository root. Confirm `HERDR_ENV=1` and macOS `sandbox-exec` availability; if unavailable, stop and report.
-2. **Read the active handoff pair and pick a short prefix.** Inspect the highest-priority active pair in `handoff/` and derive a concise `<prefix>` so every `<prefix>-<role>` stays within 32 chars (`^[a-z][a-z0-9_-]{0,31}$`).
-3. **Design and validate the roster with `--dry-run`.** Select roles from `references/roster-archetypes.md` (max 8 sub-agents, 4 per tab; only `integrator` may and must own `.git/`; all Gemini `gemini-*` models must run on engine `agy`, never `omp`/`pi`). Validate with zero side effects:
-   ```bash
-   jq -n '<roster JSON>' | bash "$PM/scripts/spawn-team.sh" --dry-run -
-   ```
-   Fix every validation error until `ROSTER OK`, present the roster table to the owner, and hold spawn until explicit owner approval.
-4. **Spawn the team and run handshakes.** After explicit owner approval, run:
-   ```bash
-   jq -n '<approved roster JSON>' | bash "$PM/scripts/spawn-team.sh" -
-   ```
-   The script writes `roster.json`, `run.env`, `baseline.tsv`, role cards, sandbox profiles, and `pane-map.md`. It launches each agent under `sandbox-exec` and sends the initial handshake in English. The default `PM_DENY_HERDR_SOCK=1` denies outbound Unix sockets under the Herdr config directory and denies reads and writes to the `PANE_MANAGEMENT_STATE` inbox.
-5. **Verify one `READY` post per launched worker.** From the repository root, run `python3 -B "$PM/scripts/doorbell-broker.py" "$prefix" --post-budget "$post_budget"` outside the worker sandbox. Use the run's approved post budget and an `fswatch` executable on `PATH`. Workers publish immutable `.json` files by atomic rename into `.agents/sessions/runs/<prefix>/<name>/posts/`. A readiness post has `status: "READY"`, `position_change: true`, and an English `body`. Verify the actual file referenced by each pointer. Once all verified workers have reported, stand by for owner dispatch.
-6. **Delegate, audit write boundaries, and tear down.** Dispatch tasks in 100% English via `herdr agent prompt` to each owning pane. Before declaring any work unit solid, run:
-   ```bash
-   bash "$PM/scripts/audit-writes.sh" <state_dir>/roster.json
-   ```
-   Require exit `0` and independent `DONE` review posts. After all work completes, use `closure-gate.py` from the Reference Monitor to validate and record `DONE`, `BLOCKED`, or `ABANDONED`. It writes `terminal.flag` after wiping only that run's host cache. Close the team panes with `bash "$PM/scripts/teardown-team.sh" <state_dir>/roster.json`.
-
-**DEPRECATED: legacy inbox reporting.** `report.sh` and `record-report.sh` remain executable for live pre-cutover sessions. Set `PM_DENY_HERDR_SOCK=0` explicitly when spawning a legacy team. New teams use `posts/`, `doorbell-broker.py`, and `closure-gate.py`; do not give default workers the legacy inbox mandate.
+1. **Prepare the run.** From the repository root, set `PM=.agents/skills/pane-management`. Confirm `HERDR_ENV=1` and `sandbox-exec` availability. Otherwise stop without spawning panes. Read the active handoff and choose a run ID that matches the roster prefix. Keep each `<run>-<role>` within 32 characters. Use the [roster archetypes](references/roster-archetypes.md) for role and engine choices, not the legacy reporting protocol. Run `bash "$PM/scripts/spawn-team.sh" --dry-run "$roster"`. Present the roster to the owner and wait for approval.
+2. **Approve the Goal Contract outside the worker sandboxes.** In the owner shell, run `PM_DENY_HERDR_SOCK=1 bash "$PM/scripts/run-start.sh" "$run_id" "$contract"`. Read the exact approval block rendered by `reference-monitor.py`. Only the owner enters `approve <sha256>` on the monitor channel. A render-only preview grants nothing. The launcher handles the approval loop; it does not automatically dispatch briefs or run the other monitor modules.
+3. **Launch the approved roster.** From the trusted launcher, run `PM_SBPL_FLOOR=1 PM_DENY_HERDR_SOCK=1 PM_MONITOR_TTY="$monitor_tty" bash "$PM/scripts/spawn-team.sh" "$roster"`. The full floor uses realpath-resolved `sandbox-exec` profiles. Workers write work files only within their leases and run files under `.agents/sessions/runs/<run>/<brain>/`. Even a read-only worker can post in its own run directory. Record the pane map and verify one `READY` post from each launched worker before dispatch.
+4. **Run flat 2-way thinking.** Start `python3 -B "$PM/scripts/doorbell-broker.py" "$run_id" --post-budget "$post_budget"` outside the worker sandboxes. The broker can poll when `fswatch` is unavailable. Workers publish immutable JSON to their `posts/` directories by atomic rename. Let each brain post its initial position before peer exchange. Allow one challenge and reply per pair, independent of topic. The broker emits pointers only. Read the referenced files for evidence; a wakeup is not proof of readiness or completion. Pair stagnation stops only that exchange. The run-wide budget still limits all wakeups.
+5. **Dispatch and control changes through the Reference Monitor.** Check the approved Goal Contract before dispatching each Session Brief. Set its scoped skills, `write_set`, `write_envelope`, risk, and completion evidence. Use `lease-manager.py` for disjoint leases and per-path `protected_grant` requests. Use `respawn-controller.py` for checkpointed single-pane respawns. Confirm process exit before releasing or reassigning leased writes. Use `rec-ledger.py` for append-only `REC-n` decisions and `jit-skill-runner.py` for `EPHEMERAL`, `CANDIDATE`, and owner-approved `PROMOTED` skills. Invoke these modules from the trusted monitor side as needed, not from workers or on the strength of a post alone.
+6. **Audit and close per brain.** Require `bash "$PM/scripts/audit-writes.sh" "$roster"` to exit `0`. Use `closure-gate.py` from the monitor with `--brain` repeated for the full roster. For each `close` request, provide monitor-observed `process_exited: true` before accepting a terminal state. `DONE` requires evidence and, for monitor-derived `R2` or `R3`, an independent countersign. `BLOCKED` requires a blocker and an owner-only fact. `ABANDONED` requires an observed dead pane or timeout. Verify that closure wipes only the exited brain's host cache and publishes `terminal.flag` only after all registered brains close. Use `teardown-team.sh` to remove panes still open after the relevant processes exit.
 
 ## Rules & Boundaries
 
-- **Tier 2 Constitutional Language Policy:** Write all role cards, handshakes, task dispatches, reports, and other inter-agent communication in English. Direct conversation with the owner follows the owner's active language (Tier 3).
-- **Supervisor contract:** the supervisor **coordinates only** and must never manually edit/create/delete project files, write handoffs/logs, or run mutating Git/GH commands (`add`, `commit`, `push`, `merge`, `gh pr create/merge`). All edits belong to worker panes or this skill's scripts.
-- **Disjoint write boundaries:** no two agents may share or nest write paths; `.git/` belongs exclusively to `integrator`; read-only agents use `write: []`.
-- **Verify worker checkpoint paths before dispatch:** when a task names a worker checkpoint, confirm that its path is covered by the worker's `write` list in `roster.json`. Read-only workers (`write: []`) may still write reports in their own run directory.
-- **Never delete functional scripts** (`spawn-team.sh`, `report.sh`, `record-report.sh`, `audit-writes.sh`, `teardown-team.sh`) or reference templates in this skill directory.
-- **Approval gates:** never spawn panes before owner approval of the roster, and never send `/bootstrap` or task dispatches before owner authorization.
+- Use English for briefings, role cards, handshakes, and agent-to-agent posts. Match the owner's active language in direct conversation.
+- Keep thinking peer-to-peer. Reserve centralized coordination for durable writes and owner approval. The coordinator relays no routine peer conversation, grants no writes, and never acts as the integrator.
+- Keep work leases disjoint. Only the integrator owns `.git/`. Confirm the actual scope before dispatch; a role card or phase label is not proof of an OS boundary.
+- `PM_DENY_HERDR_SOCK=1` is the launcher default. It denies worker access to Herdr control sockets and inbox writes. The separately enabled full floor also denies inbox reads. Set `PM_MONITOR_TTY` to protect the monitor terminal.
+- **DEPRECATED: legacy inbox reporting.** `report.sh` and `record-report.sh` remain executable for pre-cutover sessions and explicit `PM_DENY_HERDR_SOCK=0` opt-ins. Neither is a reporting mandate for new teams. Do not use the legacy route for monitor-approved dispatch.
+- Do not spawn before owner roster approval. Do not dispatch, promote, or apply protected grants without the corresponding owner gate.
 
 ## Output & Verification
 
-1. Setup phase: `spawn-team.sh --dry-run -` prints `ROSTER OK`, `spawn-team.sh -` exits `0`, and one `READY` post is verified per launched worker.
-2. Closure phase: `audit-writes.sh <state_dir>/roster.json` exits `0` with zero write-boundary violations.
-3. Deliver readiness or audit summaries concisely (≤6 lines for initial readiness) in the owner's active language.
+1. Verify `ROSTER OK`, the approved Goal Contract digest, the generated sandbox profiles, and one `READY` post per launched brain.
+2. Verify `audit-writes.sh` exits `0` with no boundary violations. Check the per-brain closure ledger, the independent evidence for `DONE`, and the all-brain terminal flag. Do not treat a doorbell pointer as a closure verdict.
+3. Report readiness, verification, and any blockers concisely in the owner's active language.

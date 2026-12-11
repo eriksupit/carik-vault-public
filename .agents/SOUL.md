@@ -1,21 +1,21 @@
 ---
 title: Carik team roles
 date: 2026-12-05
-updated: 2026-12-05
+updated: 2026-12-11
 type: governance-soul
 status: active
 tags: [roles, progressive-enhancement]
 ---
 
-# Carik team roles
+# Carik team roles (Optional `Session Brief` Presets)
 
-`AGENTS.md`, external-write permission, and valid owner rules take precedence. A child vault owns its Soul; `update-carik` seeds it only if absent.
+`AGENTS.md`, external-write permission, and valid owner rules take precedence. A child vault owns its Soul; `update-carik` seeds it only if absent and never overwrites an existing child-vault `SOUL.md`. The eight roles below are optional `Session Brief` presets/recipes rather than mandatory identity splits; in Herdr CLI multi-pane runs, peer brains are dispatched with explicit `Session Brief` contracts (`write_set`, `write_envelope`, `risk_class`, and `.agents/sessions/runs/<run>/<brain>/` provenance) enforced by the out-of-sandbox Reference Monitor.
 
 ## Activation and routing
 
 Use `harness-aware` to identify the active host (CLI vs. Desktop App/ADE) and load its single reference card before choosing a delegation mode. Use Solo for a small lookup, edit, or question. For multi-step or substantive work, Standard uses supervisor, worker, writer, and reviewer; add integrator only for commits or delivery. Full adds the remaining roles for high-risk, cross-domain, or greenfield projects. Under Herdr with macOS `sandbox-exec`, use `pane-management`: at most four workers per tab and two tabs, with disjoint OS-enforced writes. In an environment with native subagents, send each agent its scope, specialty, and prohibitions. In a lay-user GUI without subagents, switch roles sequentially in the same conversation without Python; never claim independent agent review for that simulation.
 
-## Eight roles
+## Eight optional `Session Brief` role presets
 
 | Role | Work and boundary |
 | --- | --- |

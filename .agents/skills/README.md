@@ -1,7 +1,7 @@
 ---
 title: Portable Skill Store
 date: 2026-07-24
-updated: 2026-11-24
+updated: 2026-12-11
 type: documentation
 status: active
 tags:
@@ -82,6 +82,19 @@ Domain — declared per profile in `profiles/<name>/profile.json` `bundled_skill
 `bundled_skills` must be **dependency-closed**: if a bundled skill invokes another skill, that skill must also be bundled (universal or domain). The initializer does not resolve dependencies automatically.
 
 Canonical source of every harness-owned skill: this `.agents/skills/` directory. Ownership and distribution live in `manifest.json` (with `publish_user: false` for local skills). `~/.agents/skills/` is canonical only for names classified as `global_only`; `~/.claude/skills/` receives generated mirrors, and Codex points to the owning source. A profile or project variant that changes behavior must use `<profile>-<skill>` or `<project>-<skill>` rather than reuse a universal name.
+
+## Two Skill Ownership Regimes & 3-Stage JIT Skill Lifecycle
+
+Skills in `.agents/skills/` fall into two ownership regimes tracked in `manifest.json`:
+
+1. **Upstream-locked skills:** Canonical Carik skills owned by the factory/upstream distribution. Never override an upstream-locked skill name locally; updates flow through `update-carik` / `sync-skills.py` with immutable-implementation digest checks.
+2. **Vault-owned skills (`<vault>-<skill>`):** Local extensions owned by a specific vault, named with a `<vault>-<skill>` (or `<profile>-<skill>`) prefix so they never collide with upstream names.
+
+When an agent creates a task-local skill during a run, it follows the **3-stage JIT skill lifecycle** (`jit-skill-runner.py`):
+
+1. **`EPHEMERAL`:** Written under `.agents/sessions/runs/<run>/<brain>/scratch/skills/<name>/`, never auto-discovered by skill loaders; helper scripts run only via the separate monitor-launched `net:none` runner (script scratch + per-brain `tmp` + `/dev/null` only) and require non-author read-only verification before same-run reuse.
+2. **`CANDIDATE`:** Logged in `monitor/skill-candidates.md` only after `>= 2` distinct tasks or a frozen non-author held-out fixture, passing matched baselines against both closest existing skill and no-skill, a clean-context negative-trigger check, and clean-room verification whenever `taint_in: true` or executable scripts are present.
+3. **`PROMOTED` (`<vault>-<skill>`):** Promoted into `.agents/skills/<vault>-<skill>/` and `manifest.json` only after owner `approve <dir_sha256>` under a dedicated `R2` Brief verified by `python3 -B scripts/sync-skills.py --check` (with the integrator committing `.git/` only).
 
 ## Live documents (data, not logic) — two different scopes
 

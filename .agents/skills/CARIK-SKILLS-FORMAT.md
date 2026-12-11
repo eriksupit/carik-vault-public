@@ -1,7 +1,7 @@
 ---
 title: Carik Skills Format — Canonical Local Skill Specification
 date: 2026-11-22
-updated: 2026-12-02
+updated: 2026-12-11
 type: specification
 status: active
 tags:
@@ -27,13 +27,13 @@ This document defines the sole formatting standard for local skills under `.agen
 3. **Pure 2-field YAML frontmatter (Agent Skills open spec):** Contains exactly two keys:
    - `name`: exact match to the skill folder name.
    - `description`: at most 400 characters, written in concise English, with optional natural user trigger phrases.
-   - **Never** add extra frontmatter keys (`format`, `carik_version`, `disable-model-invocation`, `icon`, `color`, `paths`, `title`, `date`, `tags`, etc.) so skills remain cross-harness compliant and compatible with `scripts/sync-skills.py`.
+   - **Never** add extra frontmatter keys (`format`, `carik_version`, `disable-model-invocation`, `icon`, `color`, `paths`, `title`, `date`, `tags`, etc.) so skills remain cross-harness compliant and compatible with `scripts/sync-skills.py` promotion gates (`--check`).
 4. **Uniform 4-section body:** Opens with one `# <skill-name>` heading followed by exactly 4 sections in clear, concise English (Tier 1 system language; Indonesian domain data/examples remain Indonesian inside `id-prose` and `anti-translationese`):
    - `## Purpose`
    - `## Procedure`
    - `## Rules & Boundaries`
    - `## Output & Verification`
-5. **Progressive Enhancement principle:** The primary path in `## Procedure` must run fully using native Python-free text file operations so it works in both lay-user GUIs and CLI/ADE runtimes. Helper scripts (`python3`, shell CLI, or local binaries) are optional and fail-open.
+5. **Progressive Enhancement principle:** The primary path in `## Procedure` must run fully using native Python-free text file operations so it works in both lay-user GUIs and CLI/ADE runtimes. Helper scripts (`python3`, shell CLI, or local binaries) are optional and fail-open. Task-local `EPHEMERAL` skills created under `.agents/sessions/runs/<run>/<brain>/scratch/skills/` are never auto-discovered, run any helper script only inside the separate monitor-launched `net:none` runner (scratch + per-brain `tmp` + `/dev/null` only), and must pass `CANDIDATE` validation and `python3 -B scripts/sync-skills.py --check` before promotion as `<vault>-<skill>`.
    - **Narrow runtime-specific exception:** `pane-management` (Herdr + macOS `sandbox-exec`) and `deepseek-runner` (DeepSeek Harness) are meaningful only in their target runtimes, so their primary paths may invoke those runtime scripts; outside those runtimes they fail safely without side effects. Neither ships in the lay-user public package.
 6. **Self-containment & openness:** Zero dependency on global directories (`~/.agents/`, `~/.claude/`, etc.), `publish_user: false` in `.agents/skills/manifest.json` for local skills, and zero dependency on the Obsidian desktop app as an execution runtime.
 
