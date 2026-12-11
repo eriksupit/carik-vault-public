@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Attribute every file change made since the team was spawned to a roster owner.
 # Usage: audit-writes.sh <roster.json>      (run from the project root = git toplevel)
 #
@@ -11,6 +11,10 @@
 # Exit 0 = no violation; 5 = violation(s); 1 = usage/IO error.
 set -o pipefail
 
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+GIT_CHILDREN_SH="$SCRIPT_DIR/git-children.sh"
+GIT_BIN="/usr/bin/git"
+
 die() { echo "audit-writes: $*" >&2; exit 1; }
 [ $# -eq 1 ] || die "usage: audit-writes.sh <roster.json>"
 roster=$1
@@ -20,7 +24,7 @@ run="$state_dir/run.env" baseline="$state_dir/baseline.tsv"
 [ -f "$run" ] && [ -f "$baseline" ] || die "missing $run or $baseline (written by spawn-team.sh)"
 CWD=$(sed -n 's/^CWD=//p' "$run") BASE_HEAD=$(sed -n 's/^BASE_HEAD=//p' "$run")
 [ "$(pwd -P)" = "$CWD" ] || die "run from the project root $CWD"
-top=$(git rev-parse --show-toplevel 2>/dev/null) || die "not a git repository: the audit needs git"
+top=$("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null rev-parse --show-toplevel 2>/dev/null) || die "not a git repository: the audit needs git"
 [ "$(cd "$top" && pwd -P)" = "$CWD" ] || die "project root must be the git toplevel"
 
 norm() { local p=${1#./}; echo "${p%/}"; }
@@ -39,18 +43,18 @@ owner_of() { # owner_of <relative path> -> role, or empty
   done
   echo "$best"
 }
-content_id() { [ -e "$1" ] && git hash-object -- "$1" 2>/dev/null || echo DELETED; }
+content_id() { [ -e "$1" ] && "$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null hash-object -- "$1" 2>/dev/null || echo DELETED; }
 
 changed=$(
-  git status --porcelain=v1 -z --untracked-files=all | {
+  /bin/bash "$GIT_CHILDREN_SH" status "$CWD" --porcelain=v1 -z --untracked-files=all | {
     while IFS= read -r -d '' e; do
       echo "${e:3}"
       if [ "${e:0:1}" = R ] || [ "${e:0:1}" = C ]; then IFS= read -r -d '' old && echo "$old"; fi
     done
   }
-  head=$(git rev-parse HEAD 2>/dev/null)
+  head=$("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null rev-parse HEAD 2>/dev/null)
   if [ -n "$BASE_HEAD" ] && [ -n "$head" ] && [ "$head" != "$BASE_HEAD" ]; then
-    git diff --name-only "$BASE_HEAD" HEAD
+    /bin/bash "$GIT_CHILDREN_SH" diff-names "$CWD" "$BASE_HEAD" "$head"
   fi
 )
 

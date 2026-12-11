@@ -14,6 +14,7 @@ set -o pipefail
 SKILL_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 REPORT_SH="$SKILL_DIR/scripts/report.sh"
 SBPL_PROFILE_SH="$SKILL_DIR/scripts/sbpl-profile.sh"
+GIT_CHILDREN_SH="$SKILL_DIR/scripts/git-children.sh"
 PM_DENY_HERDR_SOCK="${PM_DENY_HERDR_SOCK:-0}"
 # agy (Antigravity CLI): default model for agy agents without "model", and launch flags.
 # AGY_FLAGS comes from a live spike: agy's own terminal sandbox nests sandbox-exec, which
@@ -213,9 +214,9 @@ fi
 } >"$state_dir/run.env" || die "cannot write $state_dir/run.env"
 : >"$state_dir/baseline.tsv"
 if [ -n "$git_top" ]; then
-  git status --porcelain=v1 -z --untracked-files=all | while IFS= read -r -d '' e; do
+  /bin/bash "$GIT_CHILDREN_SH" status "$cwd" --porcelain=v1 -z --untracked-files=all | while IFS= read -r -d '' e; do
     f=${e:3}
-    printf '%s\t%s\n' "$f" "$( [ -e "$f" ] && git hash-object -- "$f" 2>/dev/null || echo DELETED)"
+    printf '%s\t%s\n' "$f" "$( [ -e "$f" ] && /usr/bin/git -c core.fsmonitor= -c core.hooksPath=/dev/null hash-object -- "$f" 2>/dev/null || echo DELETED)"
     case ${e:0:1} in R | C) IFS= read -r -d '' old && printf '%s\tDELETED\n' "$old" ;; esac
   done >"$state_dir/baseline.tsv"
 fi
