@@ -1,7 +1,7 @@
 ---
 title: Panduan Memakai Carik Vault di Harness Populer
 date: 2026-11-26
-updated: 2026-12-05
+updated: 2026-12-11
 type: guide
 status: active
 tags:
@@ -69,13 +69,13 @@ Perlu dicatat secara jujur bahwa untuk penulisan ke folder kerja biasa di luar f
 
 Selain tiga aplikasi GUI di atas, seluruh 9 lingkungan CLI dan editor kode berikut membaca `AGENTS.md` yang sama sebagai sumber aturan kerja bersama:
 
-- **Antigravity CLI (`agy`), Claude Code, dan Codex:** mendukung lapisan teks sekaligus pengaman fisik otomatis saat `python3` tersedia. Ketiganya telah teruji di macOS; Linux dan WSL belum diuji perangkat penuh, sedangkan Windows native berjalan lewat lapisan teks. Pengguna CLI yang terhubung internet dapat menjalankan pembaruan `update-carik` langsung dari repositori GitHub publik tanpa login, serta memeriksa benturan skill global lewat `python3 -B scripts/sync-skills.py --check`.
+- **Antigravity CLI (`agy`), Claude Code, dan Codex:** mendukung lapisan teks sekaligus pengaman fisik otomatis saat `python3` tersedia. Ketiganya telah teruji di macOS; Linux dan WSL belum diuji perangkat penuh, sedangkan Windows native berjalan lewat lapisan teks. Pengguna CLI yang terhubung internet dapat menjalankan pembaruan `update-carik` langsung dari repositori GitHub publik tanpa login, serta dapat memeriksa benturan skill global secara opsional lewat `python3 -B scripts/sync-skills.py --check`.
 - **OhMyPi/Pi (`omp`):** berjalan lewat lapisan teks Markdown tanpa adapter hook bawaan.
 - **Cursor, Windsurf, Kiro, Zed, dan DeepSeek Harness:** memakai `AGENTS.md` sebagai sumber aturan bersama dan belum diuji perangkat secara penuh. Paket publik tidak menyertakan berkas pointer khusus di luar berkas yang tercatat pada [README.md](../README.md).
 
 Untuk mencatat kesalahan yang berulang, ketik `/incident` atau “catat insiden”. Di aplikasi tanpa hook, agen membaca aturan yang relevan melalui `.agents/Incidents.md` dan mengikutinya sebagai panduan teks. Di aplikasi yang menjalankan hook `PreToolUse` dengan Python, hanya kondisi teknis perintah atau jalur yang cocok yang dapat memblokir panggilan alat sebelum dijalankan.
 
-Untuk pembagian kerja multi-peran melalui `.agents/SOUL.md`: di lingkungan CLI dengan Herdr (`HERDR_ENV=1`) tim berjalan lewat `pane-management`; di aplikasi desktop atau ADE yang mendukung *subagent* (Antigravity App, Claude Code, Codex, Cursor, Pi/OMP) agen mendelegasikan peran lewat *subagent*; sedangkan di aplikasi GUI awam tanpa *subagent* bawaan (ChatGPT Desktop, Claude Cowork, DeepSeek Harness), agen menjalankan peran yang dibutuhkan secara berurutan di satu utas percakapan tanpa Python.
+Untuk pembagian kerja multi-peran melalui `.agents/SOUL.md` (sebagai preset opsional *Session Brief*): di lingkungan CLI dengan Herdr (`HERDR_ENV=1`) tim berjalan lewat `pane-management` dan *Reference Monitor*; di aplikasi desktop atau ADE yang mendukung *subagent* (Antigravity App, Claude Code, Codex, Cursor, Pi/OMP) agen mendelegasikan peran lewat *subagent*; sedangkan di aplikasi GUI awam tanpa *subagent* bawaan (ChatGPT Desktop, Claude Cowork, DeepSeek Harness), agen menjalankan peran yang dibutuhkan secara berurutan di satu utas percakapan atau lewat batas sesi chat baru tanpa Python. Pada jalur Tier 2 (*subagent*) dan Tier 3 (GUI awam), `write_envelope` serta perluasannya bersifat `advisory`, dikonfirmasi pemilik lewat chat, dan dicatat dengan `enforcement_achieved = harness-allowlist | honor` tanpa *respawn* SBPL.
 
 ## Bacaan Lanjutan
 

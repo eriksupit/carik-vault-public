@@ -24,6 +24,7 @@ Run sandboxed peer brains in Herdr on macOS. Use a flat 2-way topology for think
 - Use English for briefings, role cards, handshakes, and agent-to-agent posts. Match the owner's active language in direct conversation.
 - Keep thinking peer-to-peer. Reserve centralized coordination for durable writes and owner approval. The coordinator relays no routine peer conversation, grants no writes, and never acts as the integrator.
 - Keep work leases disjoint. Only the integrator owns `.git/`. Confirm the actual scope before dispatch; a role card or phase label is not proof of an OS boundary.
+- Outside Tier 1 Herdr with macOS `sandbox-exec`, `write_envelope` and expansions are advisory. Confirm each with the owner in chat. Record `enforcement_achieved = harness-allowlist` for Tier 2 or `enforcement_achieved = honor` for Tier 3. Neither tier uses an SBPL respawn.
 - `PM_DENY_HERDR_SOCK=1` is the launcher default. It denies worker access to Herdr control sockets and inbox writes. The separately enabled full floor also denies inbox reads. Set `PM_MONITOR_TTY` to protect the monitor terminal.
 - **DEPRECATED: legacy inbox reporting.** `report.sh` and `record-report.sh` remain executable for pre-cutover sessions and explicit `PM_DENY_HERDR_SOCK=0` opt-ins. Neither is a reporting mandate for new teams. Do not use the legacy route for monitor-approved dispatch.
 - Do not spawn before owner roster approval. Do not dispatch, promote, or apply protected grants without the corresponding owner gate.

@@ -1,7 +1,7 @@
 ---
 title: Carik Vault - Gambaran Paket & Kompatibilitas Lintas Harness
 date: 2026-11-23
-updated: 2026-11-26
+updated: 2026-12-11
 type: documentation
 status: active
 tags:
@@ -44,6 +44,8 @@ Seluruh 12 target aplikasi membaca `AGENTS.md` sebagai satu sumber aturan kerja 
 | **Kiro** | Memakai `AGENTS.md` sebagai sumber aturan bersama | Belum diuji perangkat secara penuh |
 | **Zed** | Memakai `AGENTS.md` sebagai sumber aturan bersama | Belum diuji perangkat secara penuh |
 | **DeepSeek Harness** | Memakai `AGENTS.md` sebagai sumber aturan bersama | Belum diuji perangkat secara penuh |
+
+> **Catatan jujur degradasi Tier 2 / Tier 3:** Untuk orkestrasi *Session Brief*, *subagent* Tier 2 dan aplikasi GUI awam Tier 3 memperlakukan `write_envelope` serta perluasannya sebagai `advisory` (dikonfirmasi pemilik lewat chat dan dicatat dengan `enforcement_achieved = harness-allowlist | honor`), tanpa *respawn* SBPL dan memakai batas sesi chat baru tanpa Python di GUI awam.
 
 ## Catatan Skill Lokal dan Pembaruan Paket
 

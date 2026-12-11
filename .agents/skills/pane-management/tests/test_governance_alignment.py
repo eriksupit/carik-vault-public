@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import unittest
 
 
@@ -20,6 +21,13 @@ REQUIRED_TOKENS = {
     ".agents/skills/pane-management/SKILL.md": ("flat 2-way", "realpath", "Reference Monitor", "per-brain"),
 }
 LEGACY_DESIGN = ROOT / "docs/design/2026-12-05-soul-team-orchestration.md"
+LAY_USER_GUIDES = (
+    "work/build/carik-source/README.md",
+    "work/build/carik-source/docs/02-PANDUAN-HARNESS-POPULER.md",
+)
+ADVISORY_DOCS = (".agents/SOUL.md", *AGENT_DOCS, ".agents/skills/pane-management/SKILL.md", *LAY_USER_GUIDES)
+OPTIONAL_MARKER = re.compile(r"\b(?:opsional|optional)\b", re.IGNORECASE)
+PYTHON_COMMAND = re.compile(r"\bpython3[ \t]+(?:--?[A-Za-z][\w-]*|[^\s`]+\.py)(?=[\s`]|$)")
 
 
 class GovernanceAlignmentTest(unittest.TestCase):
@@ -32,6 +40,23 @@ class GovernanceAlignmentTest(unittest.TestCase):
     def test_agent_documents_remain_distinct(self):
         agents = {(ROOT / relative).read_bytes() for relative in AGENT_DOCS}
         self.assertEqual(len(agents), len(AGENT_DOCS), "The three AGENTS.md copies must remain distinct")
+
+    def test_all_advisory_documents_disclose_enforcement(self):
+        for relative in ADVISORY_DOCS:
+            with self.subTest(path=relative):
+                content = (ROOT / relative).read_text(encoding="utf-8")
+                missing = [token for token in ("enforcement_achieved", "advisory") if token not in content]
+                self.assertEqual(missing, [])
+
+    def test_lay_user_guides_mark_python3_commands_optional_within_three_lines(self):
+        for relative in LAY_USER_GUIDES:
+            lines = (ROOT / relative).read_text(encoding="utf-8").splitlines()
+            for index, line in enumerate(lines):
+                if PYTHON_COMMAND.search(line):
+                    with self.subTest(path=relative, line=index + 1):
+                        context = lines[max(0, index - 3):index + 4]
+                        self.assertTrue(any(OPTIONAL_MARKER.search(candidate) for candidate in context),
+                                        "python3 commands need an opsional or optional marker within three lines")
 
     @unittest.skipUnless(LEGACY_DESIGN.is_file(), "Private orchestration design is absent")
     def test_legacy_design_references_approved_peer_brains_design(self):
