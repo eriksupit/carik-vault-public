@@ -1,0 +1,149 @@
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
+SCRIPTS_DIR = REPO_ROOT / ".agents" / "skills" / "pane-management" / "scripts"
+SBPL_SCRIPT = SCRIPTS_DIR / "sbpl-profile.sh"
+SPAWN_SCRIPT = SCRIPTS_DIR / "spawn-team.sh"
+
+
+def run_sbpl(*args: str, env: dict[str, str] | None = None) -> str:
+    res = subprocess.run(
+        ["/bin/bash", str(SBPL_SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    return res.stdout
+
+
+class TestSbplProfile(unittest.TestCase):
+    def test_test_fixture_emits_valid_order_and_core_primitives(self) -> None:
+        out = run_sbpl("--test-fixture")
+        lines = out.splitlines()
+
+        root_deny = lines.index('(deny file-write* (subpath "/"))')
+        dev_null = lines.index('(allow file-write* (literal "/dev/null"))')
+        self.assertLess(root_deny, dev_null)
+
+        self.assertIn("(deny signal)", lines)
+        self.assertIn("(allow signal (target same-sandbox))", lines)
+        self.assertNotIn("/dev/tty.*", out)
+        self.assertIn('(allow file-write* (literal "/dev/tty"))', lines)
+        self.assertIn('(allow file-write* (literal "/dev/ptmx"))', lines)
+        self.assertIn('(allow file-write* (literal "/dev/dtracehelper"))', lines)
+        self.assertIn("com.apple.SecurityServer", out)
+        self.assertIn("herdr.sock.agent", out)
+
+    def test_integrator_final_denies_emitted_after_git_allow(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            git_dir = root / ".git"
+            git_dir.mkdir()
+            out = run_sbpl(
+                "--cwd",
+                str(root),
+                "--role",
+                "integrator",
+                "--run-dir",
+                str(root / "run"),
+                "--host-cache",
+                str(root / "cache"),
+                "--git-dir",
+                str(git_dir),
+                "--monitor-tty",
+                "/dev/ttys009",
+                "--home",
+                str(root / "home"),
+            )
+            lines = out.splitlines()
+            allow_git = lines.index(f'(allow file-write* (subpath "{git_dir}"))')
+            deny_cfg = lines.index(f'(deny file-write* (literal "{git_dir}/config"))')
+            deny_hooks = lines.index(f'(deny file-write* (subpath "{git_dir}/hooks"))')
+            deny_info = lines.index(f'(deny file-write* (subpath "{git_dir}/info"))')
+            deny_mtty_r = lines.index('(deny file-read* (literal "/dev/ttys009"))')
+            deny_mtty_w = lines.index('(deny file-write* (literal "/dev/ttys009"))')
+
+            for idx in (deny_cfg, deny_hooks, deny_info, deny_mtty_r, deny_mtty_w):
+                self.assertGreater(idx, allow_git)
+
+    def test_herdr_sock_flag_toggles_socket_and_inbox_access(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            inbox = root / "inbox"
+            home = root / "home"
+            out_0 = run_sbpl(
+                "--cwd",
+                str(root),
+                "--run-dir",
+                str(root / "run"),
+                "--host-cache",
+                str(root / "cache"),
+                "--inbox-dir",
+                str(inbox),
+                "--home",
+                str(home),
+                "--deny-herdr-sock",
+                "0",
+            )
+            self.assertIn(f'(allow file-write* (subpath "{inbox}"))', out_0)
+            self.assertNotIn(
+                f'(deny network-outbound (remote unix-socket (subpath "{home}/.config/herdr")))',
+                out_0,
+            )
+
+            out_1 = run_sbpl(
+                "--cwd",
+                str(root),
+                "--run-dir",
+                str(root / "run"),
+                "--host-cache",
+                str(root / "cache"),
+                "--inbox-dir",
+                str(inbox),
+                "--home",
+                str(home),
+                "--deny-herdr-sock",
+                "1",
+            )
+            self.assertIn(
+                f'(deny network-outbound (remote unix-socket (subpath "{home}/.config/herdr")))',
+                out_1,
+            )
+            self.assertIn(f'(deny file-write* (subpath "{inbox}"))', out_1)
+            self.assertNotIn(f'(allow file-write* (subpath "{inbox}"))', out_1)
+
+    def test_file_write_target_uses_literal_not_subpath(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            f = root / "note.md"
+            f.write_text("hi", encoding="utf-8")
+            out = run_sbpl(
+                "--cwd",
+                str(root),
+                "--run-dir",
+                str(root / "run"),
+                "--host-cache",
+                str(root / "cache"),
+                "--write",
+                str(f),
+                "--home",
+                str(root / "home"),
+            )
+            self.assertIn(f'(allow file-write* (literal "{f}"))', out)
+            self.assertNotIn(f'(allow file-write* (subpath "{f}"))', out)
+
+    def test_spawn_team_uses_bin_bash_and_delegates_to_sbpl_profile(self) -> None:
+        text = SPAWN_SCRIPT.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("#!/bin/bash\n"))
+        self.assertIn("sbpl-profile.sh", text)
+        self.assertIn("env -u SSH_AUTH_SOCK", text)
+        self.assertIn("PM_DENY_HERDR_SOCK", text)
+        self.assertNotIn("\nresolve() {", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

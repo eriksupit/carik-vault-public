@@ -1,0 +1,174 @@
+#!/bin/bash
+# Pure macOS Seatbelt (SBPL) profile generator for Carik pane-management (M0 floor).
+# Emits rules in strict last-match order:
+#   1. (version 1) + (allow default)
+#   2. Base root write deny: (deny file-write* (subpath "/"))
+#   3. Signal isolation + credential read denies + keychain mach-lookup denies + unix-socket denies
+#   4. Explicit write allowlists (own run dir, host-cache, write_set, device literals, optional inbox)
+#   5. FINAL explicit denies LAST (monitor-tty read+write, integrator .git/config+hooks+info,
+#      monitor ledger/state, shared engine/skill/LaunchAgents dirs, and inbox when PM_DENY_HERDR_SOCK=1)
+# Compatible with macOS /bin/bash 3.2.
+set -o pipefail
+
+die() { echo "sbpl-profile: $*" >&2; exit 1; }
+
+pm_realpath() {
+  local p=$1 rest=""
+  while [ ! -e "$p" ] && [ "$p" != "/" ] && [ "$p" != "." ]; do
+    rest="/$(basename "$p")$rest"
+    p=$(dirname "$p")
+  done
+  if [ -d "$p" ]; then
+    echo "$(cd "$p" && pwd -P)$rest"
+  elif [ -e "$p" ]; then
+    echo "$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")$rest"
+  else
+    echo "$1"
+  fi
+}
+
+sbpl_escape() {
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  printf '%s' "$s"
+}
+
+cwd=""
+role="worker"
+run_dir=""
+host_cache=""
+pty_path=""
+monitor_tty=""
+monitor_dir=""
+deny_herdr_sock="${PM_DENY_HERDR_SOCK:-0}"
+inbox_dir="${PANE_MANAGEMENT_STATE:-$HOME/.local/state/pane-management}"
+home_dir="${HOME:-/Users/unknown}"
+test_fixture=0
+writes=()
+git_dirs=()
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --test-fixture) test_fixture=1; shift ;;
+    --cwd) cwd=$2; shift 2 ;;
+    --role) role=$2; shift 2 ;;
+    --run-dir) run_dir=$2; shift 2 ;;
+    --host-cache) host_cache=$2; shift 2 ;;
+    --write) writes+=("$2"); shift 2 ;;
+    --git-dir) git_dirs+=("$2"); shift 2 ;;
+    --pty) pty_path=$2; shift 2 ;;
+    --monitor-tty) monitor_tty=$2; shift 2 ;;
+    --monitor-dir) monitor_dir=$2; shift 2 ;;
+    --deny-herdr-sock) deny_herdr_sock=$2; shift 2 ;;
+    --inbox-dir) inbox_dir=$2; shift 2 ;;
+    --home) home_dir=$2; shift 2 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+done
+
+if [ "$test_fixture" -eq 1 ]; then
+  cwd=$(pwd -P)
+  role="worker"
+  run_dir="$cwd/.agents/sessions/runs/m0-fixture/worker"
+  host_cache="$home_dir/Library/Caches/carik-runs/m0-fixture/worker"
+  monitor_dir="$cwd/.agents/sessions/runs/m0-fixture/monitor"
+  writes=("$cwd/work")
+  git_dirs=("$cwd/.git")
+fi
+
+[ -n "$cwd" ] || die "--cwd is required (or pass --test-fixture)"
+[ -n "$run_dir" ] || die "--run-dir is required"
+[ -n "$host_cache" ] || die "--host-cache is required"
+
+real_home=$(pm_realpath "$home_dir")
+real_run=$(pm_realpath "$run_dir")
+real_cache=$(pm_realpath "$host_cache")
+real_inbox=$(pm_realpath "$inbox_dir")
+real_herdr=$(pm_realpath "$home_dir/.config/herdr")
+
+echo "(version 1)"
+echo "(allow default)"
+echo "; --- Base root write deny (last-match floor) ---"
+echo '(deny file-write* (subpath "/"))'
+echo "; --- Signal isolation ---"
+echo "(deny signal)"
+echo "(allow signal (target same-sandbox))"
+echo "; --- Credential read denies & keychain isolation ---"
+for cred in ".ssh" ".config/gh" ".git-credentials" ".netrc" ".aws" ".gnupg" ".kube"; do
+  rc=$(pm_realpath "$home_dir/$cred")
+  echo "(deny file-read* (subpath \"$(sbpl_escape "$rc")\"))"
+done
+echo '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.security.agent") (global-name "com.apple.secd"))'
+echo "; --- Unix-socket isolation ---"
+echo "(deny network-outbound (remote unix-socket (literal \"$(sbpl_escape "$real_herdr/herdr.sock.agent")\")))"
+if [ "$deny_herdr_sock" = "1" ]; then
+  echo "(deny network-outbound (remote unix-socket (subpath \"$(sbpl_escape "$real_herdr")\")))"
+fi
+
+echo "; --- Explicit write allowlists ---"
+echo '(allow file-write* (literal "/dev/null"))'
+echo '(allow file-write* (literal "/dev/tty"))'
+echo '(allow file-write* (literal "/dev/ptmx"))'
+echo '(allow file-write* (literal "/dev/dtracehelper"))'
+if [ -n "$pty_path" ]; then
+  rp=$(pm_realpath "$pty_path")
+  echo "(allow file-write* (literal \"$(sbpl_escape "$rp")\"))"
+fi
+echo "(allow file-write* (subpath \"$(sbpl_escape "$real_run")\"))"
+echo "(allow file-write* (subpath \"$(sbpl_escape "$real_cache")\"))"
+if [ "$deny_herdr_sock" != "1" ]; then
+  echo "(allow file-write* (subpath \"$(sbpl_escape "$real_inbox")\"))"
+fi
+
+for w in "${writes[@]}"; do
+  [ -n "$w" ] || continue
+  rw=$(pm_realpath "$w")
+  if [ -f "$rw" ] || { [ ! -d "$rw" ] && [ "${w%/}" = "$w" ] && [[ "$(basename "$w")" == *.* ]]; }; then
+    echo "(allow file-write* (literal \"$(sbpl_escape "$rw")\"))"
+  else
+    echo "(allow file-write* (subpath \"$(sbpl_escape "$rw")\"))"
+  fi
+done
+
+if [ "$role" = "integrator" ]; then
+  for g in "${git_dirs[@]}"; do
+    [ -n "$g" ] || continue
+    rg=$(pm_realpath "$g")
+    echo "(allow file-write* (subpath \"$(sbpl_escape "$rg")\"))"
+  done
+fi
+
+echo "; --- FINAL explicit denies (emitted last for SBPL last-match precedence) ---"
+if [ -n "$monitor_tty" ]; then
+  rmt=$(pm_realpath "$monitor_tty")
+  echo "(deny file-read* (literal \"$(sbpl_escape "$rmt")\"))"
+  echo "(deny file-write* (literal \"$(sbpl_escape "$rmt")\"))"
+fi
+
+for g in "${git_dirs[@]}"; do
+  [ -n "$g" ] || continue
+  rg=$(pm_realpath "$g")
+  if [ "$role" = "integrator" ]; then
+    echo "(deny file-write* (literal \"$(sbpl_escape "$rg/config")\"))"
+    echo "(deny file-write* (literal \"$(sbpl_escape "$rg/config.lock")\"))"
+    echo "(deny file-write* (subpath \"$(sbpl_escape "$rg/hooks")\"))"
+    echo "(deny file-write* (subpath \"$(sbpl_escape "$rg/info")\"))"
+  else
+    echo "(deny file-write* (subpath \"$(sbpl_escape "$rg")\"))"
+  fi
+done
+
+if [ -n "$monitor_dir" ]; then
+  rmd=$(pm_realpath "$monitor_dir")
+  echo "(deny file-write* (subpath \"$(sbpl_escape "$rmd")\"))"
+fi
+
+for prot in ".claude" ".codex" ".omp" ".pi" ".agents/skills" ".config/herdr" "Library/LaunchAgents"; do
+  rp=$(pm_realpath "$home_dir/$prot")
+  echo "(deny file-write* (subpath \"$(sbpl_escape "$rp")\"))"
+done
+
+if [ "$deny_herdr_sock" = "1" ]; then
+  echo "(deny file-write* (subpath \"$(sbpl_escape "$real_inbox")\"))"
+fi

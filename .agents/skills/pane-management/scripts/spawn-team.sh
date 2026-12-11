@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Spawn an approved multi-pane agent team in Herdr from a roster JSON file.
 # Usage: spawn-team.sh [--dry-run] <roster.json>     (run from the project root)
 #
@@ -13,6 +13,8 @@ set -o pipefail
 
 SKILL_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 REPORT_SH="$SKILL_DIR/scripts/report.sh"
+SBPL_PROFILE_SH="$SKILL_DIR/scripts/sbpl-profile.sh"
+PM_DENY_HERDR_SOCK="${PM_DENY_HERDR_SOCK:-0}"
 # agy (Antigravity CLI): default model for agy agents without "model", and launch flags.
 # AGY_FLAGS comes from a live spike: agy's own terminal sandbox nests sandbox-exec, which
 # macOS refuses (`sandbox_apply: Operation not permitted`, every command exits 71), so it is
@@ -87,7 +89,7 @@ errors=$(jq -r '
   | .[]' "$roster")
 
 # ---------- 1b. Path resolution, escape and overlap checks (on real paths) ----------
-resolve() { # resolve <relative path> -> absolute physical path (symlinks followed for existing parts)
+pm_resolve() { # pm_resolve <relative path> -> absolute physical path (symlinks followed for existing parts)
   local p="$cwd/${1%/}" rest=""
   while [ ! -e "$p" ]; do rest="/$(basename "$p")$rest"; p=$(dirname "$p"); done
   if [ -d "$p" ]; then echo "$(cd "$p" && pwd -P)$rest"
@@ -96,7 +98,7 @@ resolve() { # resolve <relative path> -> absolute physical path (symlinks follow
 if [ -z "$errors" ]; then
   owners=() paths=()
   while IFS=$'\t' read -r o p; do
-    r=$(resolve "$p")
+    r=$(pm_resolve "$p")
     case "$r/" in
       "$cwd"/?*) owners+=("$o"); paths+=("$r") ;;
       *) errors+=$'\n'"$o: write path $p resolves to $r, outside the project $cwd" ;;
@@ -111,7 +113,7 @@ if [ -z "$errors" ]; then
       fi
     done
   done
-  sd=$(resolve "$(jq -r '.state_dir' "$roster")") inside=0
+  sd=$(pm_resolve "$(jq -r '.state_dir' "$roster")") inside=0
   for ((i = 0; i < ${#paths[@]}; i++)); do
     [ "${owners[$i]}" = supervisor ] || continue
     { [ "$sd" = "${paths[$i]}" ] || [ "${sd#"${paths[$i]}"/}" != "$sd" ]; } && inside=1
@@ -267,12 +269,12 @@ if [ $n2 -gt 0 ]; then
 fi
 
 # ---------- 3. Role card, sandbox profile, launch, verification ----------
-launch() { # launch <pane> <engine> <profile> <shell-tail> <args...>; prints status
+launch() { # launch <pane> <engine> <profile> <tmp_dir> <shell-tail> <args...>; prints status
   # <shell-tail> is appended verbatim (already shell syntax); <args> are quoted with printf %q,
   # which bash 3.2 cannot apply to non-ASCII text (it emits invalid UTF-8 that herdr rejects).
-  local pane=$1 engine=$2 profile=$3 tail=$4 cmd got a_kind a_status i
-  shift 4
-  cmd="sandbox-exec -f $(printf %q "$profile") $engine"
+  local pane=$1 engine=$2 profile=$3 tmp_dir=$4 tail=$5 cmd got a_kind a_status i
+  shift 5
+  cmd="env -u SSH_AUTH_SOCK TMPDIR=$(printf %q "$tmp_dir") sandbox-exec -f $(printf %q "$profile") $engine"
   for a in "$@"; do cmd+=" $(printf %q "$a")"; done
   [ -n "$tail" ] && cmd+=" $tail"
   herdr pane run "$pane" "$cmd" >/dev/null 2>&1 || { echo "start_failed:pane_run"; return; }
@@ -321,23 +323,29 @@ for ((i = 0; i < n; i++)); do
     "If your context was compacted or summarized, re-read this card (`\($card)`) before your next action."
   ' <<<"$a" >"$card" || die "cannot write role card $card"
 
-  {
-    echo "(version 1)"
-    echo "(allow default)"
-    echo "(deny file-write* (subpath \"$cwd\"))"
-    while IFS= read -r p; do
-      [ -n "$p" ] || continue
-      case ${p%/} in .git | ./.git) continue ;; esac   # integrator: handled by the git rules below
-      r=$(resolve "$p")
+  role=$(jq -r '.role' <<<"$a")
+  run_dir="$cwd/.agents/sessions/runs/$prefix/$name"
+  host_cache="${HOME}/Library/Caches/carik-runs/$prefix/$name"
+  mkdir -p "$run_dir/posts" "$run_dir/requests" "$run_dir/scratch" || die "cannot create run_dir $run_dir"
+  mkdir -p "$host_cache/tmp" "$host_cache/engine-state" && chmod 700 "$host_cache" "$host_cache/tmp" "$host_cache/engine-state" || die "cannot create host_cache $host_cache"
+
+  sbpl_args=(--cwd "$cwd" --role "$role" --run-dir "$run_dir" --host-cache "$host_cache" --monitor-dir "$cwd/.agents/sessions/runs/$prefix/monitor" --deny-herdr-sock "$PM_DENY_HERDR_SOCK")
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    case ${p%/} in .git | ./.git) continue ;; esac   # integrator: handled by the git rules below
+    r=$(pm_resolve "$p")
+    if [ "${p%/}" != "$p" ] || [ -d "$r" ]; then
       [ -e "$r" ] || mkdir -p "$r"
-      echo "(allow file-write* (subpath \"$r\"))"
-    done < <(jq -r '.write[]' <<<"$a")
-    while IFS= read -r g; do
-      [ -n "$g" ] || continue
-      if [ "$(jq -r '.role' <<<"$a")" = integrator ]; then echo "(allow file-write* (subpath \"$g\"))"
-      else echo "(deny file-write* (subpath \"$g\"))"; fi
-    done <<<"$git_dirs"
-  } >"$profile" || die "cannot write sandbox profile $profile"
+    else
+      mkdir -p "$(dirname "$r")"
+    fi
+    sbpl_args+=(--write "$r")
+  done < <(jq -r '.write[]' <<<"$a")
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    sbpl_args+=(--git-dir "$g")
+  done <<<"$git_dirs"
+  /bin/bash "$SBPL_PROFILE_SH" "${sbpl_args[@]}" >"$profile" || die "cannot write sandbox profile $profile"
 
   tail=""
   case $engine in
@@ -350,7 +358,7 @@ for ((i = 0; i < n; i++)); do
   [ -n "$model" ] && args+=(--model "$model")
 
   herdr pane rename "$pane" "$name" >/dev/null
-  st=$(launch "$pane" "$engine" "$profile" "$tail" "${args[@]}")
+  st=$(launch "$pane" "$engine" "$profile" "$host_cache/tmp" "$tail" "${args[@]}")
   if [ "$st" = ok ] && [ "$engine" = agy ]; then
     # Let the -i card turn settle so the handshake never lands mid-turn.
     herdr agent wait "$pane" --until working --timeout 15000 >/dev/null 2>&1
