@@ -3,7 +3,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
+import signal
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -77,13 +81,18 @@ class JitSkillTest(unittest.TestCase):
 
     def test_ephemeral_reuse_requires_non_author_read_only_verification_of_current_bytes(self):
         script = self.shell_script()
+        popen = subprocess.Popen
         with patch.object(self.api, "require_unsandboxed_monitor"), patch.object(
-                self.api.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"hello", b"")) as run:
-            self.api.run_ephemeral_script(self.jit, "scripts/hello.sh", ["$(not shell syntax)"])
+                self.api.subprocess, "Popen", side_effect=lambda command, **kwargs: popen(command[3:], **kwargs)) as run:
+            result = self.api.run_ephemeral_script(self.jit, "scripts/hello.sh", ["$(not shell syntax)"])
+            self.assertEqual((result.returncode, result.stdout), (0, b"hello"))
             command = run.call_args.args[0]
             self.assertEqual(command[:2], ["/usr/bin/sandbox-exec", "-p"])
             self.assertEqual(command[3:], [str(script), "$(not shell syntax)"])
             self.assertEqual(run.call_args.kwargs["cwd"], script.parent)
+            self.assertTrue(run.call_args.kwargs["start_new_session"])
+            self.assertEqual(run.call_args.kwargs["stdout"], subprocess.PIPE)
+            self.assertEqual(run.call_args.kwargs["stderr"], subprocess.PIPE)
             self.assertEqual(run.call_args.kwargs["env"]["TMPDIR"], str(self.tmp))
             self.assertNotIn("SSH_AUTH_SOCK", run.call_args.kwargs["env"])
             self.jit = self.new_runner()
@@ -103,10 +112,44 @@ class JitSkillTest(unittest.TestCase):
     def test_nested_monitor_refusal_does_not_launch_child(self):
         self.shell_script()
         with patch.object(self.api, "require_unsandboxed_monitor", side_effect=self.api.JitSkillError("nested")), \
-                patch.object(self.api.subprocess, "run") as launch:
+                patch.object(self.api.subprocess, "Popen") as launch:
             with self.assertRaisesRegex(self.api.JitSkillError, "nested"):
                 self.api.run_ephemeral_script(self.jit, "scripts/hello.sh")
             launch.assert_not_called()
+
+    def test_ephemeral_output_flood_kills_group_and_caps_each_stream(self):
+        script = self.shell_script()
+        script.write_text(f"#!{sys.executable}\nimport os, sys\n"
+                          "while True: os.write(int(sys.argv[1]), b'x' * 16384)\n")
+        popen, killpg = subprocess.Popen, os.killpg
+        children = []
+        def launch(command, **kwargs):
+            proc = popen(command[3:], **kwargs)
+            children.append(proc)
+            return proc
+        with patch.object(self.api, "require_unsandboxed_monitor"), \
+                patch.object(self.api.subprocess, "Popen", side_effect=launch), \
+                patch.object(self.api.os, "killpg", wraps=killpg) as kill:
+            for fd, stream in ((1, "stdout"), (2, "stderr")):
+                with self.subTest(stream=stream), self.assertRaisesRegex(self.api.JitSkillError, stream + " exceeded"):
+                    self.api.run_ephemeral_script(self.jit, "scripts/hello.sh", [str(fd)], max_output_bytes=1024)
+                kill.assert_called_with(children[-1].pid, signal.SIGKILL)
+                self.assertEqual(children[-1].returncode, -signal.SIGKILL)
+                self.jit.verify_ephemeral("reviewer", read_only=True, verdict="PASS")
+
+    def test_ephemeral_timeout_kills_process_group_after_leader_exits(self):
+        script = self.shell_script()
+        group = self.root / "descendant-group"
+        child = f"import os,time; open({str(group)!r}, 'w').write(str(os.getpgrp())); time.sleep(60)"
+        script.write_text(f"#!{sys.executable}\nimport subprocess,sys\n"
+                          f"subprocess.Popen([sys.executable, '-B', '-c', {child!r}])\n")
+        popen, killpg = subprocess.Popen, os.killpg
+        with patch.object(self.api, "require_unsandboxed_monitor"), patch.object(
+                self.api.subprocess, "Popen", side_effect=lambda command, **kwargs: popen(command[3:], **kwargs)), \
+                patch.object(self.api.os, "killpg", wraps=killpg) as kill:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.api.run_ephemeral_script(self.jit, "scripts/hello.sh", timeout=2)
+            kill.assert_called_once_with(int(group.read_text()), signal.SIGKILL)
 
     def test_rejects_traversal_symlinks_and_hardlinks(self):
         for value in ("../summarize", "../other", "bad/skill", ".."):
@@ -228,9 +271,58 @@ class JitSkillTest(unittest.TestCase):
         self.assertEqual(brief["write_set"], [".agents/skills/demo-summarize/", ".agents/skills/manifest.json"])
         self.assertEqual(brief["protected_grant"]["paths"], brief["write_set"])
         self.assertIn("sync-skills.py --check", brief["evaluator"]["check"])
+        self.assertIn("verify-installed", brief["evaluator"]["check"])
         self.assertNotIn(".git/", json.dumps(brief))
         self.assertEqual(self.manifest.read_bytes(), before)
         self.assertFalse((self.store / "demo-summarize").exists())
+
+    def test_approved_stage_is_read_only_and_independent_of_author_scratch(self):
+        script = self.shell_script()
+        original = script.read_bytes()
+        (script.parent / "empty").mkdir()
+        candidate = self.candidate(clean_room_verified=True)
+        self.render()
+        approval = f"approve {candidate['dir_sha256']}"
+        brief = self.jit.approve_promotion("demo", approval)
+        source = self.repo / brief["source_dir"]
+        self.assertEqual(source, self.monitor / "promotions" / candidate["dir_sha256"])
+        self.assertEqual(self.jit.approve_promotion("demo", approval)["source_dir"], brief["source_dir"])
+        script.write_bytes(b"changed after approval")
+        self.assertEqual((source / "scripts/hello.sh").read_bytes(), original)
+        for folder in (source, source / "scripts", source / "scripts/empty"):
+            self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o555)
+        self.assertEqual(stat.S_IMODE((source / "scripts/hello.sh").stat().st_mode), 0o444)
+
+        installed = self.store / "demo-summarize"
+        shutil.copytree(source, installed)
+        self.assertEqual(brief["executable_paths"], ["scripts/hello.sh"])
+        with self.assertRaises(self.api.JitSkillError):
+            self.api.verify_installed_skill(installed, brief["dir_sha256"])
+        for path in brief["executable_paths"]:
+            (installed / path).chmod(0o755)
+        verify = [sys.executable, "-B", str(SCRIPT), "verify-installed", str(installed), brief["dir_sha256"]]
+        self.assertEqual(subprocess.run(verify, capture_output=True, timeout=5).returncode, 0)
+        (installed / "scripts").chmod(0o755)
+        (installed / "scripts/empty").rmdir()
+        with self.assertRaisesRegex(self.api.JitSkillError, "does not match"):
+            self.api.verify_installed_skill(installed, brief["dir_sha256"])
+        (installed / "scripts/empty").mkdir()
+        (installed / "scripts/hello.sh").write_bytes(b"tampered")
+        with self.assertRaisesRegex(self.api.JitSkillError, "does not match"):
+            self.api.verify_installed_skill(installed, brief["dir_sha256"])
+        self.assertEqual(subprocess.run(verify, capture_output=True, timeout=5).returncode, 1)
+
+    def test_staging_refuses_scratch_change_after_approval_check(self):
+        candidate = self.candidate()
+        self.render()
+        stage = self.jit.stage_promotion
+        def tamper(*args):
+            self.skill_file.write_text("Changed during approval")
+            return stage(*args)
+        with patch.object(self.jit, "stage_promotion", side_effect=tamper):
+            with self.assertRaisesRegex(self.api.JitSkillError, "changed before staging"):
+                self.jit.approve_promotion("demo", f"approve {candidate['dir_sha256']}")
+        self.assertEqual(list((self.monitor / "promotions").iterdir()), [])
 
     def test_later_monitor_taint_requires_clean_room_before_promoting_old_candidate(self):
         candidate = self.candidate()

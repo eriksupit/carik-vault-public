@@ -19,7 +19,7 @@ Human and agent reasoning governs meaning, causality, architecture, style, and e
 
 - Class A: Remove automatic semantic policing, including language regexes, word and vocabulary quotas, and arbitrary verbatim prose matching. Explicit machine fields and documented physical ceilings are different from quality judgments.
 - Class B: Diagnostics and style or debt hints inform review; always exit 0 and never block.
-- Class C: A proven formal or safety failure can block with a nonzero exit. Examples include malformed syntax or frontmatter, missing declared inputs, broken links, dependency cycles, physical ceilings, and filesystem or repository boundary violations. Mechanical containment (`write_set`, out-of-sandbox Reference Monitor phase gates, and the `REC-n` position gate) protects frontier reasoning from uncontracted drift without replacing human or agent substantive judgment.
+- Class C: A proven formal or safety failure can block with a nonzero exit. Examples include malformed syntax or frontmatter, missing declared inputs, broken links, dependency cycles, physical ceilings, and filesystem or repository boundary violations. Mechanical containment (`write_set`, out-of-sandbox Reference Monitor phase gates when explicitly invoked in Tier 1 CLI runs, and the `REC-n` position gate) protects frontier reasoning from uncontracted drift without replacing human or agent substantive judgment.
 
 ## Creative sovereignty
 

@@ -6,24 +6,32 @@ outside all worker sandboxes. A promotion brief requests protected grants; this
 module never grants them or writes to the installed skill store.
 """
 
-from contextlib import ExitStack, contextmanager
+import argparse
+from contextlib import ExitStack, contextmanager, nullcontext
 import ctypes
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
+import selectors
+import shutil
+import signal
 import stat
 import subprocess
 import sys
+import time
 import unicodedata
+import uuid
 
 
 RUNS = (".agents", "sessions", "runs")
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 FILE_FLAGS = os.O_NOFOLLOW | os.O_NONBLOCK
 EXEC_BITS = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+MAX_OUTPUT_BYTES = 65536
 SCRIPT_SUFFIXES = frozenset({".sh", ".bash", ".zsh", ".fish", ".ksh", ".py", ".pyw", ".pl", ".pm", ".rb", ".js",
                              ".mjs", ".cjs", ".ts", ".tsx", ".lua", ".php", ".ps1", ".bat", ".cmd", ".jar", ".wasm"})
 CREDENTIAL_PATHS = (".ssh", ".aws", ".gnupg", ".kube", ".config/gh", ".git-credentials", ".netrc", ".npmrc",
@@ -73,10 +81,14 @@ def directory(parent, *parts):
         raise JitSkillError("inaccessible directory or unsafe file path") from exc
 
 
+def tree_stamp(info):
+    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def file_stamp(info):
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise JitSkillError("expected a single-link regular file")
-    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    return tree_stamp(info)
 
 
 @contextmanager
@@ -92,17 +104,103 @@ def stable_file(parent, name):
             raise JitSkillError("file changed during read")
 
 
-def file_paths(root):
+def tree_entries(root, prefix=()):
     for name in os.listdir(root):
         relative_parts(name)
+        parts = (*prefix, name)
         info = os.lstat(name, dir_fd=root)
         if stat.S_ISDIR(info.st_mode):
+            yield parts, info
             with directory(root, name) as child:
-                for parts in file_paths(child):
-                    yield (name, *parts)
+                yield from tree_entries(child, parts)
         else:
             file_stamp(info)
-            yield (name,)
+            yield parts, info
+
+
+@contextmanager
+def staged_file(root, parts):
+    with directory(root, *parts[:-1]) as parent:
+        fd = os.open(parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | FILE_FLAGS, 0o444, dir_fd=parent)
+        with os.fdopen(fd, "wb") as stream:
+            os.fchmod(fd, 0o444)
+            yield stream
+
+
+def snapshot_tree(root, *, copy_to=None, frozen_executables=None):
+    digest = hashlib.sha256()
+    contains_scripts = False
+    executables = []
+    seen = {}
+    frozen = frozen_executables is not None
+    initial = tree_stamp(os.fstat(root))
+    if frozen and stat.S_IMODE(initial[2]) != 0o555:
+        raise JitSkillError("staging directories must be read-only")
+    for parts, entry in sorted(tree_entries(root), key=lambda item: "/".join(item[0])):
+        rel = "/".join(parts)
+        if stat.S_ISDIR(entry.st_mode):
+            digest.update(json_bytes([rel, "directory"]) + b"\n")
+            if frozen and stat.S_IMODE(entry.st_mode) != 0o555:
+                raise JitSkillError("staging directories must be read-only")
+            if copy_to is not None:
+                with directory(copy_to, *parts[:-1]) as parent:
+                    os.mkdir(parts[-1], 0o700, dir_fd=parent)
+            seen[parts] = tree_stamp(entry)
+            continue
+        target = staged_file(copy_to, parts) if copy_to is not None else nullcontext()
+        with directory(root, *parts[:-1]) as parent, stable_file(parent, parts[-1]) as (stream, info):
+            if file_stamp(info) != file_stamp(entry):
+                raise JitSkillError("skill file changed before hashing")
+            if frozen and stat.S_IMODE(info.st_mode) != 0o444:
+                raise JitSkillError("staging files must be read-only")
+            executable = rel in frozen_executables if frozen else bool(info.st_mode & EXEC_BITS)
+            if executable:
+                executables.append(rel)
+            digest.update(json_bytes([rel, info.st_size, executable]) + b"\n")
+            first = stream.read(128 * 1024)
+            contains_scripts |= (executable or "scripts" in parts[:-1]
+                                 or Path(rel).suffix.casefold() in SCRIPT_SUFFIXES
+                                 or first.startswith((b"#!", b"\x7fELF", b"MZ", b"\xca\xfe\xba\xbe",
+                                                      b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf")))
+            with target as output:
+                chunk = first
+                while chunk:
+                    digest.update(chunk)
+                    if output is not None:
+                        output.write(chunk)
+                    chunk = stream.read(128 * 1024)
+                if output is not None:
+                    output.flush()
+                    os.fsync(output.fileno())
+            seen[parts] = file_stamp(info)
+    for parts, info in tree_entries(root):
+        if seen.pop(parts, None) != tree_stamp(info):
+            raise JitSkillError("skill directory changed during hashing")
+    if seen or initial != tree_stamp(os.fstat(root)):
+        raise JitSkillError("skill directory changed during hashing")
+    return {"dir_sha256": digest.hexdigest(), "contains_scripts": contains_scripts,
+            "executable_paths": executables}
+
+
+def directory_modes(root, mode):
+    os.fchmod(root, mode)
+    for name in os.listdir(root):
+        if stat.S_ISDIR(os.lstat(name, dir_fd=root).st_mode):
+            with directory(root, name) as child:
+                directory_modes(child, mode)
+
+
+def verify_installed_skill(installed_dir, expected_sha256):
+    """Verify the installed tree using its actual executable permissions."""
+    if not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        raise JitSkillError("expected a lowercase SHA-256 digest")
+    path = Path(installed_dir).absolute()
+    if ".." in path.parts:
+        raise JitSkillError("installation path cannot traverse parent directories")
+    with directory(None, *path.parts) as root:
+        if snapshot_tree(root)["dir_sha256"] != expected_sha256:
+            raise JitSkillError("installed skill does not match the approved directory hash")
+    return True
 
 
 def sbpl_path(path):
@@ -194,31 +292,44 @@ class JitSkillRunner:
                 and row["skill"] == self.name)
 
     def snapshot(self):
-        digest = hashlib.sha256()
-        contains_scripts = False
-        seen = {}
         with directory(None, self.repo, *self.run_parts, *self.skill_parts) as root:
-            for parts in sorted(file_paths(root), key="/".join):
-                rel = "/".join(parts)
-                with directory(root, *parts[:-1]) as parent, stable_file(parent, parts[-1]) as (stream, info):
-                    executable = bool(info.st_mode & EXEC_BITS)
-                    digest.update(json_bytes([rel, info.st_size, executable]) + b"\n")
-                    first = stream.read(128 * 1024)
-                    contains_scripts |= (executable or "scripts" in parts[:-1]
-                                         or Path(rel).suffix.casefold() in SCRIPT_SUFFIXES
-                                         or first.startswith((b"#!", b"\x7fELF", b"MZ", b"\xca\xfe\xba\xbe",
-                                                              b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf")))
-                    digest.update(first)
-                    for chunk in iter(lambda: stream.read(128 * 1024), b""):
-                        digest.update(chunk)
-                    seen[parts] = file_stamp(info)
-            for parts in file_paths(root):
-                with directory(root, *parts[:-1]) as parent:
-                    if seen.pop(parts, None) != file_stamp(os.lstat(parts[-1], dir_fd=parent)):
-                        raise JitSkillError("skill directory changed during hashing")
-            if seen:
-                raise JitSkillError("skill directory changed during hashing")
-        return {"dir_sha256": digest.hexdigest(), "contains_scripts": contains_scripts}
+            return snapshot_tree(root)
+
+    def stage_promotion(self, run, monitor, snapshot):
+        digest = snapshot["dir_sha256"]
+        modes = frozenset(snapshot["executable_paths"])
+        try:
+            os.mkdir("promotions", 0o700, dir_fd=monitor)
+        except FileExistsError:
+            pass
+        with directory(monitor, "promotions") as promotions:
+            try:
+                os.lstat(digest, dir_fd=promotions)
+            except FileNotFoundError:
+                staging_name = f".pending-{uuid.uuid4().hex}"
+                os.mkdir(staging_name, 0o700, dir_fd=promotions)
+                published = False
+                try:
+                    with directory(run, *self.skill_parts) as source, directory(promotions, staging_name) as stage:
+                        if snapshot_tree(source, copy_to=stage)["dir_sha256"] != digest:
+                            raise JitSkillError("skill directory changed before staging")
+                        # macOS requires the source directory to be writable during rename.
+                        os.rename(staging_name, digest, src_dir_fd=promotions, dst_dir_fd=promotions)
+                        staging_name = digest
+                        directory_modes(stage, 0o555)
+                        if snapshot_tree(stage, frozen_executables=modes)["dir_sha256"] != digest:
+                            raise JitSkillError("staged skill does not match the approved directory hash")
+                    published = True
+                finally:
+                    if not published:
+                        with directory(promotions, staging_name) as stage:
+                            directory_modes(stage, 0o700)
+                        shutil.rmtree(staging_name, dir_fd=promotions)
+            else:
+                with directory(promotions, digest) as stage:
+                    if snapshot_tree(stage, frozen_executables=modes)["dir_sha256"] != digest:
+                        raise JitSkillError("existing stage does not match the approved directory hash")
+        return "/".join((*self.run_parts, "monitor", "promotions", digest))
 
     def verify_ephemeral(self, verifier_brain, *, read_only, verdict):
         identifier(verifier_brain)
@@ -283,7 +394,7 @@ class JitSkillRunner:
                        "held_out_fixture": fixture, "clean_room_verified": clean_room_verified is True}
             candidates = [row for row in rows if row["event"] == "candidate"]
             existing = next((row for row in reversed(candidates) if row["author"] == self.author
-                             and row["skill"] == self.name and all(row[k] == v for k, v in details.items())), None)
+                             and row["skill"] == self.name and all(row.get(k) == v for k, v in details.items())), None)
             if existing is None:
                 existing = self.append(ledger, "candidate", **details)
                 candidates.append(existing)
@@ -319,13 +430,14 @@ class JitSkillRunner:
                 return name
             raise JitSkillError("promotion would overwrite an existing skill")
 
-    def candidate_digest(self, monitor, rows):
-        digest = self.snapshot()["dir_sha256"]
+    def candidate_snapshot(self, monitor, rows):
+        snapshot = self.snapshot()
+        digest = snapshot["dir_sha256"]
         tainted = self.recorded_taint(monitor, rows)
         if not any(row["dir_sha256"] == digest and (not tainted or row["clean_room_verified"])
                    for row in self.skill_events(rows, "candidate")):
             raise JitSkillError("directory bytes do not match a validated candidate")
-        return digest
+        return snapshot
 
     def render_promotion(self, vault, capability, golden_cases):
         capability = text(capability)
@@ -334,7 +446,7 @@ class JitSkillRunner:
         golden = [text(case) for case in golden_cases]
         with self.state() as (_, monitor, ledger, rows):
             name = self.promotion_target(vault)
-            digest = self.candidate_digest(monitor, rows)
+            digest = self.candidate_snapshot(monitor, rows)["dir_sha256"]
             existing = next((row for row in self.skill_events(rows, "approval_rendered")
                              if row["target"] == name and row["dir_sha256"] == digest), None)
             if existing is None:
@@ -346,9 +458,10 @@ class JitSkillRunner:
                               "Golden cases:", *(f"- {case}" for case in golden), f"Approve with: approve {digest}"])
 
     def approve_promotion(self, vault, owner_command):
-        with self.state() as (_, monitor, _, rows):
+        with self.state() as (run, monitor, _, rows):
             name = self.promotion_target(vault)
-            digest = self.candidate_digest(monitor, rows)
+            snapshot = self.candidate_snapshot(monitor, rows)
+            digest = snapshot["dir_sha256"]
             command = f"approve {digest}"
             if owner_command != command:
                 raise JitSkillError("promotion requires the exact owner approve command for these bytes")
@@ -356,22 +469,28 @@ class JitSkillRunner:
                              if row["target"] == name and row["dir_sha256"] == digest), None)
             if approval is None:
                 raise JitSkillError("render the approval before accepting the owner command")
+            source = self.stage_promotion(run, monitor, snapshot)
             writes = [f".agents/skills/{name}/", ".agents/skills/manifest.json"]
+            verifier = ".agents/skills/pane-management/scripts/jit-skill-runner.py"
+            check = f"python3 -B {verifier} verify-installed {writes[0]} {digest}"
             return {"kind": "promotion-brief", "stage": "PROMOTED", "run_id": self.run_id, "skill": name,
-                    "source_dir": self.skill_path.relative_to(self.repo).as_posix(), "dir_sha256": digest,
+                    "source_dir": source, "dir_sha256": digest, "executable_paths": snapshot["executable_paths"],
                     "objective": f"Promote the approved candidate {name}", "risk_class": "R2", "max_risk_class": "R2",
                     "write_set": writes, "write_envelope": [], "max_expansions": 0, "effects": ["durable"],
                     "protected_grant": {"required": True, "paths": writes},
-                    "evaluator": {"kind": "script", "check": "python3 -B scripts/sync-skills.py --check"},
-                    "done_when": "Install only the approved bytes and pass the skill synchronization check",
+                    "evaluator": {"kind": "script", "check": f"{check} && python3 -B scripts/sync-skills.py --check"},
+                    "done_when": "Install the staged bytes, restore only listed executables, and pass both checks",
                     "capability": approval["capability"], "golden_cases": approval["golden_cases"]}
 
 
-def run_ephemeral_script(skill, script, args=(), *, timeout=30):
+def run_ephemeral_script(skill, script, args=(), *, timeout=30, max_output_bytes=MAX_OUTPUT_BYTES):
     """Launch one named executable, never an engine or auto-discovered skill."""
     parts = relative_parts(script)
     if not isinstance(args, (tuple, list)) or any(not isinstance(arg, str) or "\x00" in arg for arg in args):
         raise JitSkillError("script arguments must be strings without NUL bytes")
+    if (type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0
+            or type(max_output_bytes) is not int or not 0 < max_output_bytes <= MAX_OUTPUT_BYTES):
+        raise JitSkillError("invalid ephemeral timeout or output limit")
     require_unsandboxed_monitor()
     path = skill.skill_path.joinpath(*parts)
     with skill.state() as (run, _, ledger, rows):
@@ -388,5 +507,58 @@ def run_ephemeral_script(skill, script, args=(), *, timeout=30):
         profile = build_ephemeral_sbpl_profile(path.parent, skill.host_tmp)
         skill.append(ledger, "used", script=script, **snapshot)
     env = {"PATH": "/usr/bin:/bin", "HOME": str(skill.host_tmp), "TMPDIR": str(skill.host_tmp), "LANG": "C"}
-    return subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, str(path), *args],
-                          cwd=path.parent, env=env, capture_output=True, timeout=timeout, check=False)
+    command = ["/usr/bin/sandbox-exec", "-p", profile, str(path), *args]
+    return run_bounded(command, path.parent, env, timeout, max_output_bytes)
+
+
+def run_bounded(command, cwd, env, timeout, limit):
+    deadline = time.monotonic() + timeout
+    stdout, stderr = bytearray(), bytearray()
+    with subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, start_new_session=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            with selectors.DefaultSelector() as watch:
+                watch.register(proc.stdout, selectors.EVENT_READ, stdout)
+                watch.register(proc.stderr, selectors.EVENT_READ, stderr)
+                while watch.get_map():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not (ready := watch.select(remaining)):
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    for key, _ in ready:
+                        buffer = key.data
+                        available = limit - len(buffer)
+                        chunk = os.read(key.fd, min(MAX_OUTPUT_BYTES, available + 1))
+                        if not chunk:
+                            watch.unregister(key.fileobj)
+                        elif len(chunk) > available:
+                            stream = "stdout" if buffer is stdout else "stderr"
+                            raise JitSkillError(f"ephemeral {stream} exceeded output limit")
+                        else:
+                            buffer.extend(chunk)
+            proc.wait(timeout=max(0, deadline - time.monotonic()))
+        except BaseException:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            raise
+        return subprocess.CompletedProcess(command, proc.returncode, bytes(stdout), bytes(stderr))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Verify a promoted JIT skill against its approved bytes.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    verify = commands.add_parser("verify-installed")
+    verify.add_argument("installed_dir", type=Path)
+    verify.add_argument("expected_sha256")
+    args = parser.parse_args()
+    try:
+        verify_installed_skill(args.installed_dir, args.expected_sha256)
+    except (OSError, JitSkillError) as exc:
+        print(f"jit-skill-runner: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

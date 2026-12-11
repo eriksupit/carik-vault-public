@@ -9,7 +9,7 @@ tags: [roles, progressive-enhancement]
 
 # Carik team roles (Optional `Session Brief` Presets)
 
-`AGENTS.md`, external-write permission, and valid owner rules take precedence. A child vault owns its Soul; `update-carik` seeds it only if absent and never overwrites an existing child-vault `SOUL.md`. The eight roles below are optional `Session Brief` presets/recipes rather than mandatory identity splits; in Herdr CLI multi-pane runs, peer brains are dispatched with explicit `Session Brief` contracts (`write_set`, `write_envelope`, `risk_class`, and `.agents/sessions/runs/<run>/<brain>/` provenance) enforced by the out-of-sandbox Reference Monitor.
+`AGENTS.md`, external-write permission, and valid owner rules take precedence. A child vault owns its Soul; `update-carik` seeds it only if absent and never overwrites an existing child-vault `SOUL.md`. The eight roles below are optional `Session Brief` presets/recipes rather than mandatory identity splits; in Herdr CLI multi-pane runs, peer brains are dispatched with explicit `Session Brief` contracts (`write_set`, `write_envelope`, `risk_class`, and `.agents/sessions/runs/<run>/<brain>/` provenance) enforced by the out-of-sandbox Reference Monitor when the supervisor invokes the standalone CLI/library modules (automatic daemon-loop orchestration is not yet wired).
 
 ## Activation and routing
 

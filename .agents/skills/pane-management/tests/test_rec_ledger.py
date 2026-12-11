@@ -44,6 +44,12 @@ class RecLedgerTest(unittest.TestCase):
                                     "proposal_sha256": digest or assignment["packet"]["proposal_sha256"]}))
         return path
 
+    def write_fidelity_signature(self, assignment, verdict="PASS", *, brain=None, digest=None):
+        path = self.run / (brain or assignment["signer_brain"]) / "fidelity-countersign.json"
+        path.write_text(json.dumps({"verdict": verdict,
+                                    "fidelity_sha256": digest or assignment["packet"]["fidelity_sha256"]}))
+        return path
+
     def update(self, **changes):
         proposal = {**self.proposal, **changes}
         proposal.setdefault("signer_brain", "carol")
@@ -116,6 +122,29 @@ class RecLedgerTest(unittest.TestCase):
             with self.subTest(signer=signer), self.assertRaises(self.api.RecLedgerError):
                 self.update(signer_brain=signer)
         self.assertEqual(len(self.ledger.show(self.key)), 1)
+
+    def test_signer_cannot_supply_any_evidence(self):
+        self.create()
+        other = self.run / "carol/proof/detail.txt"
+        other.parent.mkdir()
+        other.write_text("independent evidence")
+        paths = self.proposal["new_evidence"] + [other.relative_to(self.repo).as_posix()]
+        with self.assertRaises(self.api.RecLedgerError):
+            self.assign(candidates=["alice", "bob", "carol", "monitor"], new_evidence=paths)
+        self.assertEqual(self.assign(new_evidence=paths)["signer_brain"], "dana")
+
+    def test_existing_signer_cannot_become_an_evidence_author(self):
+        self.create()
+        assignment = self.assign()
+        self.write_signature(assignment)
+        other = self.run / "carol/late-proof.txt"
+        other.write_text("late evidence")
+        paths = self.proposal["new_evidence"] + [other.relative_to(self.repo).as_posix()]
+        with self.assertRaises(self.api.RecLedgerError):
+            self.assign(new_evidence=paths)
+        with self.assertRaisesRegex(self.api.RecLedgerError, "independent"):
+            self.update(new_evidence=paths)
+        self.assertEqual(self.update()["seq"], 2)
 
     def test_pass_from_assigned_peer_authorizes_update_across_restarts(self):
         initial = self.create()
@@ -202,6 +231,104 @@ class RecLedgerTest(unittest.TestCase):
         with self.assertRaisesRegex(self.api.RecLedgerError, "current monitor-assigned proposal"):
             self.update()
 
+    def test_fidelity_assignment_is_independent_and_packet_is_blind(self):
+        self.create()
+        assign = self.ledger.assign_fidelity_signer
+        summary, synthesis = "Adopt the result", "The comparison supports the result"
+        with self.assertRaises(self.api.RecLedgerError):
+            assign(self.key, summary, synthesis, ["alice", "monitor"], ["alice"])
+        result = assign(self.key, summary, synthesis, ["dana", "monitor", "carol", "alice"], ["alice"])
+        self.assertEqual(result["signer_brain"], "carol")
+        packet = result["packet"]
+        self.assertRegex(packet["fidelity_sha256"], r"^[a-f0-9]{64}$")
+        self.assertEqual(packet, {"summary": summary, "synthesis": synthesis,
+                                  "fidelity_sha256": packet["fidelity_sha256"]})
+        self.assertEqual(result, assign(self.key, summary, synthesis, ["carol", "dana"], []))
+        with self.assertRaises(self.api.RecLedgerError):
+            assign(self.key, summary, synthesis, ["dana"], [])
+        with self.assertRaises(self.api.RecLedgerError):
+            assign(self.key, summary, synthesis, ["carol", "dana"], ["carol"])
+
+    def test_owner_gate_rechecks_the_assigned_countersign_and_exact_text(self):
+        summary = "Use the verified result"
+        synthesis = "The evidence supports the verified result\nThe prior vote is superseded."
+        self.create()
+        assignment = self.ledger.assign_fidelity_signer(self.key, summary, synthesis, ["carol", "dana"], [])
+        self.ledger = self.api.RecLedger(self.repo, "run-1")
+        verify = self.ledger.verify_fidelity_countersign
+        owner = self.ledger.owner_decide
+        pair = {"summary": summary, "synthesis": synthesis}
+        self.write_fidelity_signature(assignment, brain="dana")
+        with self.assertRaises(self.api.RecLedgerError):
+            verify(self.key, "dana")
+        with self.assertRaises(self.api.RecLedgerError):
+            owner(self.key, "Approved", "Owner reason", **pair)
+        for verdict in ("FAIL", "UNDETERMINED"):
+            self.write_fidelity_signature(assignment, verdict)
+            self.assertEqual(verify(self.key, "carol"), verdict)
+            with self.assertRaises(self.api.RecLedgerError):
+                owner(self.key, "Approved", "Owner reason", **pair)
+        self.write_fidelity_signature(assignment, "APPROVED")
+        with self.assertRaises(self.api.RecLedgerError):
+            verify(self.key, "carol")
+        signature = self.write_fidelity_signature(assignment)
+        self.assertEqual(verify(self.key, "carol"), "PASS")
+        for wrong_pair in ({}, {**pair, "summary": summary + "."}, {**pair, "synthesis": synthesis + "."}):
+            with self.assertRaises(self.api.RecLedgerError):
+                owner(self.key, "Approved", "Owner reason", **wrong_pair)
+        self.write_fidelity_signature(assignment, digest="0" * 64)
+        with self.assertRaises(self.api.RecLedgerError):
+            verify(self.key, "carol")
+        with self.assertRaises(self.api.RecLedgerError):
+            owner(self.key, "Approved", "Owner reason", **pair)
+        self.assertEqual(len(self.ledger.show(self.key)), 1)
+        self.write_fidelity_signature(assignment)
+        signature_bytes = signature.read_bytes()
+        row = owner(self.key, "Approved", "Owner reason", **pair)
+        self.assertEqual((row["seq"], row["source"], row["position"]), (2, "owner", "Approved"))
+        with self.assertRaises(self.api.RecLedgerError):
+            verify(self.key, "carol")
+        next_assignment = self.ledger.assign_fidelity_signer(self.key, summary, synthesis, ["carol"], [])
+        self.assertNotEqual(next_assignment["packet"]["fidelity_sha256"], assignment["packet"]["fidelity_sha256"])
+        signature.write_bytes(signature_bytes)
+        with self.assertRaises(self.api.RecLedgerError):
+            owner(self.key, "Approved", "Owner reason", **pair)
+
+    def test_intervening_evidence_update_requires_a_fresh_fidelity_review(self):
+        self.create()
+        pair = {"summary": "Short form", "synthesis": "Original synthesis"}
+        assign = self.ledger.assign_fidelity_signer
+        fidelity = assign(self.key, candidates=["carol"], excluded_brains=[], **pair)
+        self.write_fidelity_signature(fidelity)
+        self.write_signature(self.assign())
+        self.update()
+        with self.assertRaises(self.api.RecLedgerError):
+            self.ledger.verify_fidelity_countersign(self.key, "carol")
+        for fields in ({}, pair):
+            with self.assertRaises(self.api.RecLedgerError):
+                self.ledger.owner_decide(self.key, "Approved", "Owner reason", **fields)
+        refreshed = assign(self.key, candidates=["dana"], excluded_brains=[], **pair)
+        self.write_fidelity_signature(refreshed)
+        self.assertEqual(self.ledger.owner_decide(self.key, "Approved", "Owner reason", **pair)["seq"], 3)
+
+    def test_fidelity_pass_cannot_move_between_decision_keys(self):
+        pair = {"summary": "Short form", "synthesis": "Verbatim text"}
+        first = self.ledger.assign_fidelity_signer(self.key, candidates=["carol"], excluded_brains=[], **pair)
+        self.ledger.assign_fidelity_signer("REC-2", candidates=["carol"], excluded_brains=[], **pair)
+        self.write_fidelity_signature(first)
+        with self.assertRaises(self.api.RecLedgerError):
+            self.ledger.owner_decide("REC-2", "Accepted", "Owner reason", **pair)
+        self.assertEqual(self.ledger.owner_decide(self.key, "Accepted", "Owner reason", **pair)["seq"], 1)
+
+    def test_resubmitting_old_summary_cannot_reuse_an_old_pass(self):
+        assign = self.ledger.assign_fidelity_signer
+        first = assign(self.key, "Summary A", "Synthesis", ["carol"], [])
+        self.write_fidelity_signature(first)
+        assign(self.key, "Summary B", "Synthesis", ["carol"], [])
+        assign(self.key, "Summary A", "Synthesis", ["carol"], [])
+        with self.assertRaises(self.api.RecLedgerError):
+            self.ledger.verify_fidelity_countersign(self.key, "carol")
+
     def test_cli_create_assign_update_owner_and_show(self):
         def call(command, **data):
             result = subprocess.run([sys.executable, "-B", str(SCRIPT), "run-1", command,
@@ -217,4 +344,10 @@ class RecLedgerTest(unittest.TestCase):
         self.write_signature(assignment)
         second = call("update", decision_key=self.key, signer_brain="dana", rationale="verified", **self.proposal)
         third = call("owner-decide", decision_key=self.key, decision="owner position", reason="final say")
-        self.assertEqual(call("show", decision_key=self.key), [first, second, third])
+        pair = {"summary": "The summary", "synthesis": "Verbatim synthesis\nSecond line"}
+        fidelity = call("assign-fidelity-signer", decision_key=self.key,
+                        candidates=["carol", "monitor"], excluded_brains=[], **pair)
+        self.write_fidelity_signature(fidelity)
+        self.assertEqual(call("verify-fidelity", decision_key=self.key, signer_brain="carol"), "PASS")
+        fourth = call("owner-decide", decision_key=self.key, decision="next position", reason="owner yes", **pair)
+        self.assertEqual(call("show", decision_key=self.key), [first, second, third, fourth])
