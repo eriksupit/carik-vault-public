@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Out-of-sandbox Reference Monitor core: Goal Contract gate, untrusted request ingress,
+fail-closed UTF-8/C0-C1/bidi approval renderer, and break-glass override (M1 Task 2.1).
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import pathlib
+import sys
+import time
+import unicodedata
+from typing import Any
+
+MAX_REQUEST_BYTES = 256 * 1024
+BIDI_CONTROL_CODEPOINTS = frozenset(
+    {
+        0x061C,  # ARABIC LETTER MARK
+        0x200E,  # LEFT-TO-RIGHT MARK
+        0x200F,  # RIGHT-TO-LEFT MARK
+        0x202A,  # LRE
+        0x202B,  # RLE
+        0x202C,  # PDF
+        0x202D,  # LRO
+        0x202E,  # RLO
+        0x2066,  # LRI
+        0x2067,  # RLI
+        0x2068,  # FSI
+        0x2069,  # PDI
+    }
+)
+
+
+def _load_brief_schema():
+    path = pathlib.Path(__file__).resolve().parent / "brief-schema.py"
+    spec = importlib.util.spec_from_file_location("brief_schema", path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+BS = _load_brief_schema()
+
+
+class MonitorError(Exception):
+    """Fail-closed error raised by the Reference Monitor."""
+
+
+def validate_safe_display_text(raw: bytes | str) -> str:
+    """Fail-closed check: require valid UTF-8 and refuse C0/C1 control bytes (except \\n, \\t)
+    and Unicode bidi/format override codepoints so rendered text matches hashed bytes 1:1.
+    """
+    if isinstance(raw, bytes):
+        try:
+            text = raw.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise MonitorError(f"invalid UTF-8 payload refused: {exc}") from exc
+    else:
+        text = raw
+
+    for idx, ch in enumerate(text):
+        cp = ord(ch)
+        if ch in ("\n", "\t"):
+            continue
+        if cp < 0x20 or (0x7F <= cp <= 0x9F):
+            raise MonitorError(f"forbidden C0/C1 control codepoint U+{cp:04X} at offset {idx}")
+        if cp in BIDI_CONTROL_CODEPOINTS or unicodedata.category(ch) == "Cf":
+            raise MonitorError(f"forbidden Unicode format/bidi codepoint U+{cp:04X} at offset {idx}")
+    return text
+
+
+def canonical_payload_bytes(payload: dict[str, Any]) -> bytes:
+    serialized = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+    raw = serialized.encode("utf-8")
+    validate_safe_display_text(raw)
+    return raw
+
+
+def render_approval_block(kind: str, payload: dict[str, Any]) -> tuple[str, str]:
+    """Return (rendered_display_block, sha256_hex) with 1:1 display-to-hash guarantee."""
+    raw = canonical_payload_bytes(payload)
+    text = raw.decode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    line_count = text.count("\n")
+    block = (
+        f"=== MONITOR APPROVAL REQUIRED ({kind}) ===\n"
+        f"bytes={len(raw)} lines={line_count} sha256={digest}\n"
+        f"--- BEGIN PAYLOAD ---\n"
+        f"{text}"
+        f"--- END PAYLOAD ---\n"
+        f"Type: approve {digest}  OR  override <reason>\n"
+    )
+    return block, digest
+
+
+def read_untrusted_request(req_path: pathlib.Path, *, expected_brain: str) -> dict[str, Any]:
+    """Open request JSON with O_NOFOLLOW, cap size, validate safe text, and derive
+    requester identity strictly from the directory name (never from JSON content).
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(req_path), flags)
+    except OSError as exc:
+        raise MonitorError(f"refused to open request {req_path}: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if st.st_size > MAX_REQUEST_BYTES:
+            raise MonitorError(f"request exceeds {MAX_REQUEST_BYTES} bytes: {req_path}")
+        raw = os.read(fd, MAX_REQUEST_BYTES + 1)
+    finally:
+        os.close(fd)
+
+    if len(raw) > MAX_REQUEST_BYTES:
+        raise MonitorError(f"request exceeded byte limit during read: {req_path}")
+    text = validate_safe_display_text(raw)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise MonitorError(f"invalid JSON in request {req_path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise MonitorError("request JSON must be an object")
+
+    # Identity is OS-enforced by write directory, never self-asserted inside JSON
+    data = dict(data)
+    data["_requester_brain"] = expected_brain
+    data["_request_file"] = str(req_path)
+    return data
+
+
+class ReferenceMonitor:
+    """Out-of-sandbox Reference Monitor owning the append-only ledger and approval gates."""
+
+    def __init__(self, repo_root: pathlib.Path, run_id: str) -> None:
+        self.repo_root = repo_root.resolve()
+        self.run_id = run_id
+        self.monitor_dir = self.repo_root / ".agents" / "sessions" / "runs" / run_id / "monitor"
+        self.monitor_dir.mkdir(parents=True, exist_ok=True)
+        self.ledger_path = self.monitor_dir / "ledger.jsonl"
+        self.pending_approvals: dict[str, dict[str, Any]] = {}
+        self.approved_contract_hash: str | None = None
+        self.approved_contract: dict[str, Any] | None = None
+        self.overrides: list[dict[str, Any]] = []
+        self._load_ledger()
+
+    def _append_ledger(self, record: dict[str, Any]) -> None:
+        entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **record}
+        line = json.dumps(entry, sort_keys=True, ensure_ascii=False) + "\n"
+        with self.ledger_path.open("a", encoding="utf-8") as fh:
+            fh.write(line)
+
+    def _load_ledger(self) -> None:
+        if not self.ledger_path.is_file():
+            return
+        for line in self.ledger_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            ev = rec.get("event")
+            if ev == "goal_contract_approved":
+                self.approved_contract_hash = rec["sha256"]
+                self.approved_contract = rec["contract"]
+            elif ev == "owner_override":
+                self.overrides.append(rec)
+
+    def submit_goal_contract(self, contract: dict[str, Any]) -> tuple[str, str]:
+        """Exempt from pre-existing Goal Contract gate (breaks circularity)."""
+        errs = BS.validate_goal_contract(contract)
+        if errs:
+            raise MonitorError("Goal Contract rejected: " + "; ".join(errs))
+        block, digest = render_approval_block("goal_contract", contract)
+        self.pending_approvals[digest] = {"kind": "goal_contract", "payload": contract}
+        self._append_ledger({"event": "goal_contract_rendered", "sha256": digest})
+        return block, digest
+
+    def submit_owner_command(self, line: str) -> dict[str, Any]:
+        """Process typed owner command directly in the monitor pane:
+        'approve <sha256>' or 'override <reason>'.
+        """
+        cmd = validate_safe_display_text(line).strip()
+        if cmd.startswith("approve "):
+            digest = cmd[len("approve ") :].strip()
+            pending = self.pending_approvals.pop(digest, None)
+            if not pending:
+                raise MonitorError(f"unknown or already consumed approval hash: {digest}")
+            if pending["kind"] == "goal_contract":
+                self.approved_contract_hash = digest
+                self.approved_contract = pending["payload"]
+                self._append_ledger(
+                    {
+                        "event": "goal_contract_approved",
+                        "sha256": digest,
+                        "contract": pending["payload"],
+                    }
+                )
+            else:
+                self._append_ledger(
+                    {
+                        "event": "action_approved",
+                        "kind": pending["kind"],
+                        "sha256": digest,
+                        "payload": pending["payload"],
+                    }
+                )
+            return {"status": "approved", "kind": pending["kind"], "sha256": digest}
+
+        if cmd.startswith("override "):
+            reason = cmd[len("override ") :].strip()
+            if not reason:
+                raise MonitorError("override requires a non-empty reason")
+            rec = {"event": "owner_override", "reason": reason}
+            self.overrides.append(rec)
+            self._append_ledger(rec)
+            return {"status": "overridden", "reason": reason}
+
+        raise MonitorError(f"unrecognized owner command: {cmd!r}")
+
+    def require_goal_contract(self, action: str) -> str:
+        """Gate every mediated action (spawn, phase_advance, write_grant, protected_grant)
+        behind an owner-approved Goal Contract hash.
+        """
+        if action in {"goal_contract_render", "owner_override"}:
+            return "exempt"
+        if not self.approved_contract_hash:
+            raise MonitorError(f"action {action!r} refused: no owner-approved Goal Contract hash in ledger")
+        return self.approved_contract_hash
+
+    def ingest_brain_requests(self, brain: str) -> list[dict[str, Any]]:
+        req_dir = self.repo_root / ".agents" / "sessions" / "runs" / self.run_id / brain / "requests"
+        if not req_dir.is_dir():
+            return []
+        loaded: list[dict[str, Any]] = []
+        for req_file in sorted(req_dir.glob("*.json")):
+            loaded.append(read_untrusted_request(req_file, expected_brain=brain))
+        return loaded
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Carik out-of-sandbox Reference Monitor.")
+    parser.add_argument("--repo-root", type=pathlib.Path, required=True)
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--contract", type=pathlib.Path, required=True)
+    parser.add_argument("--render-only", action="store_true")
+    args = parser.parse_args(argv)
+
+    mon = ReferenceMonitor(args.repo_root, args.run_id)
+    contract = json.loads(args.contract.read_text(encoding="utf-8"))
+    block, _ = mon.submit_goal_contract(contract)
+    print(block, end="")
+    if args.render_only:
+        return 0
+
+    for raw_line in sys.stdin:
+        try:
+            res = mon.submit_owner_command(raw_line)
+            print(json.dumps(res, sort_keys=True))
+            if res.get("status") in {"approved", "overridden"}:
+                return 0
+        except MonitorError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
