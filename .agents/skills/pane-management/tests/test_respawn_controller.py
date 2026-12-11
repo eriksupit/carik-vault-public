@@ -56,7 +56,7 @@ class TestRespawnController(unittest.TestCase):
                 repo_root=root,
                 run_id="r1",
                 brain="writer",
-                role="worker",
+                git_write=False,
                 run_dir=run_dir,
                 host_cache=host_cache,
                 profile_path=profile_path,
@@ -85,7 +85,7 @@ class TestRespawnController(unittest.TestCase):
                 RC.regenerate_sbpl_profile(
                     profile_path=root / "sandbox/writer.sb",
                     cwd=root,
-                    role="worker",
+                    git_write=False,
                     run_dir=root / ".agents/sessions/runs/r1/writer",
                     host_cache=root / "cache/writer",
                     write_set=["work/research/sub/AGENTS.md"],

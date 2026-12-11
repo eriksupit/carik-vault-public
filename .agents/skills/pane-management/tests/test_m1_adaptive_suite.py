@@ -34,7 +34,7 @@ def _contract(max_expansions: int = 3) -> dict:
         "write_envelope": ["work/research/**", "docs/notes/*.md"],
         "max_expansions": max_expansions,
         "max_risk_class": "R2",
-        "budget": {"max_rounds": 4, "max_wall_seconds": 300},
+        "budget": {"posts": 12, "max_rounds": 4, "max_wall_seconds": 300},
         "enforcement_achieved": "tier1-sandbox",
     }
 
@@ -77,7 +77,7 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
                 repo_root=root,
                 run_id="r1",
                 brain="writer",
-                role="worker",
+                git_write=False,
                 run_dir=run_dir,
                 host_cache=host_cache,
                 profile_path=root / "sandbox/writer.sb",
@@ -147,7 +147,7 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
                         repo_root=root,
                         run_id="r1",
                         brain="writer",
-                        role="worker",
+                        git_write=False,
                         run_dir=run_dir,
                         host_cache=host_cache,
                         profile_path=root / "sandbox/writer.sb",
@@ -164,7 +164,7 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
                     RC.regenerate_sbpl_profile(
                         profile_path=root / "sandbox/writer.sb",
                         cwd=root,
-                        role="worker",
+                        git_write=False,
                         run_dir=run_dir,
                         host_cache=host_cache,
                         write_set=["work/research/sub/AGENTS.md"],
@@ -259,7 +259,7 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
                     repo_root=root,
                     run_id="r1",
                     brain=brain,
-                    role="worker",
+                    git_write=False,
                     run_dir=run_dir,
                     host_cache=host_cache,
                     profile_path=root / "sandbox" / f"{brain}.sb",
@@ -287,7 +287,7 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
             prof = RC.regenerate_sbpl_profile(
                 profile_path=root / "sandbox/writer.sb",
                 cwd=root,
-                role="worker",
+                git_write=False,
                 run_dir=root / ".agents/sessions/runs/r1/writer",
                 host_cache=root / "cache/writer",
                 write_set=["docs/notes/single.md"],

@@ -32,7 +32,7 @@ def _valid_contract() -> dict:
         "write_envelope": ["work/research/**"],
         "max_expansions": 2,
         "max_risk_class": "R2",
-        "budget": {"max_rounds": 3, "max_wall_seconds": 300},
+        "budget": {"posts": 10, "max_rounds": 3, "max_wall_seconds": 300},
         "enforcement_achieved": "tier1-sandbox",
     }
 
@@ -144,6 +144,42 @@ class TestMonitorCore(unittest.TestCase):
         self.assertIn('PM_DENY_HERDR_SOCK:-0', text)
         self.assertIn("terminal.flag", text)
         self.assertIn("reference-monitor.py", text)
+
+
+    def test_envelope_warning_preserves_hash_and_verify_approved_cli(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            rdir = root / "work" / "research"
+            rdir.mkdir(parents=True)
+            for idx in range(27):
+                (rdir / f"f{idx}.md").write_text("x\n", encoding="utf-8")
+            mon = RM.ReferenceMonitor(root, "run-warn")
+            contract = _valid_contract()
+            block, digest = mon.submit_goal_contract(contract)
+            self.assertIn("WARNING: write_envelope glob", block)
+            self.assertIn(f"sha256={digest}", block)
+
+            cpath = root / "contract.json"
+            cpath.write_text(json.dumps(contract), encoding="utf-8")
+            unapproved = subprocess.run(
+                ["python3", "-B", str(MONITOR_PATH), "--repo-root", str(root), "--run-id", "run-warn", "--contract", str(cpath), "--verify-approved"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(unapproved.returncode, 0)
+
+            mon.submit_owner_command(f"approve {digest}")
+            approved = subprocess.run(
+                ["python3", "-B", str(MONITOR_PATH), "--repo-root", str(root), "--run-id", "run-warn", "--contract", str(cpath), "--verify-approved"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(approved.returncode, 0, approved.stderr)
+            self.assertEqual(approved.stdout.strip(), digest)
 
 
 if __name__ == "__main__":

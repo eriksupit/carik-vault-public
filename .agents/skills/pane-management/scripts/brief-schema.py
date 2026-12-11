@@ -6,9 +6,14 @@ import argparse
 import fnmatch
 import json
 import pathlib
+import re
 import sys
 import unicodedata
 from typing import Any
+
+SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+BRAIN_ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+RESERVED_BRAIN_IDS = frozenset({"supervisor", "monitor"})
 
 RISK_ORDER = {"R0": 0, "R1": 1, "R2": 2, "R3": 3}
 VALID_EVALUATOR_KINDS = {"script", "non-author-brain", "owner"}
@@ -228,9 +233,9 @@ def validate_goal_contract(contract: dict[str, Any]) -> list[str]:
 
     budget = contract.get("budget")
     if not isinstance(budget, dict):
-        errors.append("budget must be a dict with max_rounds and max_wall_seconds")
+        errors.append("budget must be a dict with posts, max_rounds, and max_wall_seconds")
     else:
-        for bk in ("max_rounds", "max_wall_seconds"):
+        for bk in ("posts", "max_rounds", "max_wall_seconds"):
             bv = budget.get(bk)
             if not isinstance(bv, int) or isinstance(bv, bool) or bv <= 0:
                 errors.append(f"budget.{bk} must be a positive integer")
@@ -242,29 +247,84 @@ def validate_goal_contract(contract: dict[str, Any]) -> list[str]:
     return errors
 
 
+def load_manifest_skills(repo_root: pathlib.Path | None) -> set[str] | None:
+    """Load local skill names from .agents/skills/manifest.json when present."""
+    if repo_root is None:
+        return None
+    manifest_path = repo_root / ".agents" / "skills" / "manifest.json"
+    if not manifest_path.is_file():
+        return None
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    skills: set[str] = set()
+    for section in ("harness_owned", "vault_owned"):
+        block = data.get(section)
+        if isinstance(block, dict):
+            skills.update(k for k in block if isinstance(k, str))
+    return skills
+
+
+def validate_skills(
+    skills: Any,
+    *,
+    owner: str,
+    manifest_skills: set[str] | None = None,
+    allowed_global_skills: set[str] | None = None,
+) -> list[str]:
+    """Validate non-empty scoped skills list, rejecting unregistered or EPHEMERAL entries."""
+    errors: list[str] = []
+    if not isinstance(skills, list) or not skills:
+        return [f"brain {owner}: skills must be a non-empty list of skill names"]
+    seen: set[str] = set()
+    allowed_global = allowed_global_skills or set()
+    for raw in skills:
+        if not isinstance(raw, str) or not raw.strip():
+            errors.append(f"brain {owner}: invalid skill entry {raw!r}")
+            continue
+        if "/" in raw or "\\" in raw or ".." in raw or "ephemeral" in raw.casefold():
+            errors.append(f"brain {owner}: path or EPHEMERAL skill refused: {raw!r}")
+            continue
+        if not SKILL_NAME_RE.match(raw):
+            errors.append(f"brain {owner}: invalid skill name {raw!r} (must be kebab-case)")
+            continue
+        if raw in seen:
+            errors.append(f"brain {owner}: duplicate skill {raw!r}")
+            continue
+        seen.add(raw)
+        if manifest_skills is not None and raw not in manifest_skills and raw not in allowed_global:
+            errors.append(
+                f"brain {owner}: skill {raw!r} not in .agents/skills/manifest.json or allowed_global_skills"
+            )
+    return errors
+
+
 def build_session_brief(
     *,
     run_id: str,
     brain: str,
     contract: dict[str, Any],
     write_set: list[str],
+    skills: list[str] | None = None,
     effects: list[str] | None = None,
     advisory_inputs: list[str] | None = None,
+    brain_objective: str | None = None,
     declared_risk_class: str | None = None,
 ) -> dict[str, Any]:
     """Build a normalized Session Brief whose risk_class is strictly monitor-derived."""
     del declared_risk_class
     eff = list(effects or [])
     adv = list(advisory_inputs or [])
+    scoped_skills = list(skills or [])
     derived = derive_risk_class(write_set, eff, run_id=run_id, brain=brain)
     return {
         "run_id": run_id,
         "brain": brain,
-        "objective": contract["objective"],
+        "objective": brain_objective or contract["objective"],
+        "run_objective": contract["objective"],
         "done_when": contract["completion_condition"],
         "evaluator": contract["evaluator"],
         "out_of_scope": contract["out_of_scope"],
         "ultimate_goal": contract["ultimate_goal"],
+        "skills": scoped_skills,
         "write_envelope": list(contract.get("write_envelope", [])),
         "max_expansions": int(contract.get("max_expansions", 0)),
         "write_set": [normalize_rel_path(w) for w in write_set],
@@ -276,9 +336,134 @@ def build_session_brief(
     }
 
 
-def validate_roster_extensions(roster: dict[str, Any]) -> list[str]:
-    """Validate optional M1 Session Brief / Goal Contract extensions on roster.json."""
+def render_session_brief_markdown(
+    brief: dict[str, Any],
+    *,
+    cwd: str,
+    brief_path: str,
+    deny_herdr_sock: bool = True,
+    forbidden: list[str] | None = None,
+) -> str:
+    """Render an equal peer-brain Session Brief card (no legacy role/sub-agent prose)."""
+    run_id = brief["run_id"]
+    brain = brief["brain"]
+    skills_md = ", ".join(f"`{s}`" for s in brief.get("skills", [])) or "(none)"
+    write_set = brief.get("write_set", [])
+    effects = brief.get("effects", [])
+    git_write = "git" in effects and [normalize_rel_path(w) for w in write_set] == [".git"]
+    if git_write:
+        write_desc = (
+            "Git metadata only (`.git/` safe operational paths; `.git/config`, `.git/hooks`, "
+            "`.git/info`, `.git/commondir`, `.git/modules` are OS-denied). Never run local merges, "
+            "rebases, pulls, stashes, or checkouts that mutate worktree files."
+        )
+    elif not write_set:
+        write_desc = "No repository work writes (`write_set: []`). Deliver findings only through file posts."
+    else:
+        paths = ", ".join(f"`{w}`" for w in write_set)
+        write_desc = (
+            f"You may create or modify work files ONLY under: {paths}. "
+            f"Your macOS sandbox denies all other work writes under `{cwd}`."
+        )
+
+    lines = [
+        f"# Session Brief: {brain}",
+        "",
+        f"You are equal peer brain `{brain}` in run `{run_id}` (Peer-Brains `Session + Skills` topology).",
+        "",
+        "## Goal Contract & Scope",
+        f"- **Brain Objective:** {brief['objective']}",
+        f"- **Run Objective:** {brief['run_objective']}",
+        f"- **Completion condition:** {brief['done_when']}",
+        f"- **Evaluator:** `{brief['evaluator'].get('kind', 'owner')}` — {brief['evaluator'].get('check', '')}",
+        f"- **Out of scope:** {brief['out_of_scope']}",
+        f"- **Ultimate goal:** {brief['ultimate_goal']}",
+        "",
+        "## Scoped Skills (mandatory)",
+        f"Load and apply these verified skills for this session: {skills_md}.",
+        "Never auto-load `EPHEMERAL` scratch skills.",
+        "",
+        "## Working Directory & OS-Enforced Write Boundary",
+        f"- **Working directory:** `{cwd}`",
+        f"- **Risk class (monitor-derived):** `{brief['risk_class']}`",
+        f"- **Write boundary:** {write_desc}",
+    ]
+    if deny_herdr_sock:
+        lines.append(
+            f"- **Own run directory (always writable):** `.agents/sessions/runs/{run_id}/{brain}/`"
+        )
+    if brief.get("advisory_inputs"):
+        adv = ", ".join(f"`{a}`" for a in brief["advisory_inputs"])
+        lines.append(f"- **Advisory inputs (read-only):** {adv}")
+    if forbidden:
+        forb = ", ".join(f"`{f}`" for f in forbidden)
+        lines.append(f"- **Explicitly forbidden:** {forb}")
+    lines.append(
+        "- A write failing with `Operation not permitted` is the sandbox boundary working; do not retry elsewhere, post `BLOCKED` instead."
+    )
+    budget = brief.get("budget", {})
+    lines.extend(
+        [
+            "",
+            "## Budget & Language",
+            f"- **Budget:** posts={budget.get('posts', '?')}, max_rounds={budget.get('max_rounds', '?')}, max_wall_seconds={budget.get('max_wall_seconds', '?')}",
+            "- **Language:** 100% English for all inter-brain posts, briefs, code, commits, and technical docs.",
+            "",
+        ]
+    )
+    if deny_herdr_sock:
+        lines.extend(
+            [
+                "## Flat 2-Way File Posts (mandatory)",
+                f"Publish every status update, position, challenge, or reply as a new `.json` file by atomic rename into `.agents/sessions/runs/{run_id}/{brain}/posts/`.",
+                "Include `status` (`READY`, `DONE`, `BLOCKED`, or `NEEDS_CONTEXT`) and an English `body` summary. Set `position_change` to `true` only on a real position update, or set `new_evidence` to an existing repository-relative path.",
+                "The out-of-sandbox Reference Monitor runs `doorbell-broker.py` and validates terminal closure via `closure-gate.py`.",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "## Legacy Reporting Opt-In (`PM_DENY_HERDR_SOCK=0`)",
+                "Legacy inbox reporting is active for this pre-cutover opt-in run. Report completion or blockers via `report.sh` before ending your turn.",
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            f"If your context is compacted, re-read this Session Brief (`{brief_path}`) before your next action.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def validate_roster_extensions(
+    roster: dict[str, Any],
+    *,
+    repo_root: pathlib.Path | None = None,
+) -> list[str]:
+    """Validate Peer-Brains Session + Skills roster.json (rejects legacy role/supervisor keys)."""
     errors: list[str] = []
+    if "supervisor" in roster:
+        errors.append("legacy 'supervisor' key rejected; use 'monitor' with Peer-Brains schema")
+    if "agents" in roster:
+        errors.append("legacy 'agents' key rejected; use 'brains' with Peer-Brains schema")
+
+    monitor = roster.get("monitor")
+    if not isinstance(monitor, dict) or not isinstance(monitor.get("write"), list) or not monitor["write"]:
+        errors.append("roster.monitor.write must be a non-empty list")
+
+    allowed_global_raw = roster.get("allowed_global_skills", [])
+    allowed_global: set[str] = set()
+    if not isinstance(allowed_global_raw, list):
+        errors.append("roster.allowed_global_skills must be a list of skill names")
+    else:
+        for item in allowed_global_raw:
+            if not isinstance(item, str) or not SKILL_NAME_RE.match(item) or "ephemeral" in item.casefold():
+                errors.append(f"invalid allowed_global_skills entry: {item!r}")
+            else:
+                allowed_global.add(item)
+
     if "write_envelope" in roster:
         errors.extend(validate_write_envelope(roster["write_envelope"]))
     if "max_expansions" in roster:
@@ -293,31 +478,150 @@ def validate_roster_extensions(roster: dict[str, Any]) -> list[str]:
         if not isinstance(b, dict):
             errors.append("roster.budget must be an object")
         else:
-            for bk in ("max_rounds", "max_wall_seconds"):
+            for bk in ("posts", "max_rounds", "max_wall_seconds"):
                 if bk in b and (not isinstance(b[bk], int) or isinstance(b[bk], bool) or b[bk] <= 0):
                     errors.append(f"roster.budget.{bk} must be a positive integer")
-    for agent in roster.get("agents", []):
-        role = agent.get("role", "<unknown>")
-        if "effects" in agent:
-            effs = agent["effects"]
-            if not isinstance(effs, list) or not all(isinstance(x, str) and x in VALID_EFFECTS for x in effs):
-                errors.append(f"agent {role}: effects must be subset of {sorted(VALID_EFFECTS)}")
-        if "evaluator" in agent:
-            ev = agent["evaluator"]
+
+    brains = roster.get("brains")
+    if not isinstance(brains, list) or not brains:
+        errors.append("roster.brains must be a non-empty list")
+        return errors
+
+    manifest_skills = load_manifest_skills(repo_root)
+    git_writers = 0
+    seen_ids: set[str] = set()
+    for brain in brains:
+        if not isinstance(brain, dict):
+            errors.append("each entry in roster.brains must be an object")
+            continue
+        if "role" in brain:
+            errors.append(f"legacy 'role' key rejected on brain {brain.get('id', brain.get('role', '<unknown>'))}; use 'id' and 'skills'")
+        bid = brain.get("id")
+        if not isinstance(bid, str) or not BRAIN_ID_RE.match(bid):
+            errors.append(f"brain id {bid!r} must be kebab-case")
+            bid_label = str(bid)
+        elif bid in RESERVED_BRAIN_IDS:
+            errors.append(f"brain id {bid!r} is reserved")
+            bid_label = bid
+        elif bid in seen_ids:
+            errors.append(f"duplicate brain id {bid!r}")
+            bid_label = bid
+        else:
+            seen_ids.add(bid)
+            bid_label = bid
+
+        errors.extend(
+            validate_skills(
+                brain.get("skills"),
+                owner=bid_label,
+                manifest_skills=manifest_skills,
+                allowed_global_skills=allowed_global,
+            )
+        )
+
+        effs = brain.get("effects", [])
+        if not isinstance(effs, list) or not all(isinstance(x, str) and x in VALID_EFFECTS for x in effs):
+            errors.append(f"brain {bid_label}: effects must be subset of {sorted(VALID_EFFECTS)}")
+            eff_set: set[str] = set()
+        else:
+            eff_set = set(effs)
+
+        writes = brain.get("write", [])
+        if isinstance(writes, list):
+            norm_writes = [_fold(w) for w in writes if isinstance(w, str)]
+            has_git_path = any(w == ".git" or w.startswith(".git/") for w in norm_writes)
+            if has_git_path:
+                git_writers += 1
+                if norm_writes != [".git"] or "git" not in eff_set:
+                    errors.append(
+                        f"brain {bid_label}: .git/ write requires write == [\".git/\"] and effects containing \"git\""
+                    )
+            elif "git" in eff_set:
+                errors.append(f"brain {bid_label}: effects contains \"git\" without write == [\".git/\"]")
+
+        if "evaluator" in brain:
+            ev = brain["evaluator"]
             if not isinstance(ev, dict) or ev.get("kind") not in VALID_EVALUATOR_KINDS:
-                errors.append(f"agent {role}: invalid evaluator")
+                errors.append(f"brain {bid_label}: invalid evaluator")
+
+    if git_writers > 1:
+        errors.append("at most one brain may hold the .git/ write capability")
+
     return errors
 
 
+def _default_contract_from_roster(roster: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "objective": roster.get("objective", "Peer-Brains run"),
+        "completion_condition": roster.get("completion_condition", "All scoped brain objectives verified"),
+        "evaluator": roster.get("evaluator", {"kind": "owner", "check": "Owner Gate review"}),
+        "out_of_scope": roster.get("out_of_scope", "Anything outside approved write_envelope"),
+        "ultimate_goal": roster.get("ultimate_goal", "Complete the run within Session Brief boundaries"),
+        "write_envelope": roster.get("write_envelope", []),
+        "max_expansions": roster.get("max_expansions", 0),
+        "max_risk_class": roster.get("max_risk_class", "R2"),
+        "budget": roster.get("budget", {"posts": 20, "max_rounds": 4, "max_wall_seconds": 1800}),
+        "enforcement_achieved": roster.get("enforcement_achieved", "tier1-sandbox"),
+    }
+
+
+def render_roster_briefs(
+    roster: dict[str, Any],
+    *,
+    out_dir: pathlib.Path,
+    cwd: str,
+    contract: dict[str, Any] | None = None,
+    deny_herdr_sock: bool = True,
+) -> list[pathlib.Path]:
+    """Generate <brain>.json and <brain>.md Session Briefs for every brain in roster.brains."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    prefix = roster["prefix"]
+    eff_contract = contract if contract is not None else _default_contract_from_roster(roster)
+    written: list[pathlib.Path] = []
+    for brain in roster["brains"]:
+        name = f"{prefix}-{brain['id']}"
+        brief = build_session_brief(
+            run_id=prefix,
+            brain=name,
+            contract=eff_contract,
+            write_set=brain.get("write", []),
+            skills=brain.get("skills", []),
+            effects=brain.get("effects", []),
+            advisory_inputs=brain.get("advisory_inputs", []),
+            brain_objective=brain.get("objective") or brain.get("description"),
+        )
+        json_path = out_dir / f"{name}.json"
+        md_path = out_dir / f"{name}.md"
+        json_path.write_text(json.dumps(brief, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        md_path.write_text(
+            render_session_brief_markdown(
+                brief,
+                cwd=cwd,
+                brief_path=str(md_path),
+                deny_herdr_sock=deny_herdr_sock,
+                forbidden=brain.get("forbidden"),
+            ),
+            encoding="utf-8",
+        )
+        written.extend([json_path, md_path])
+    return written
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Validate M1 roster / Goal Contract / Session Brief schemas.")
-    parser.add_argument("--validate-roster", type=pathlib.Path, help="Validate optional M1 fields in roster.json")
+    parser = argparse.ArgumentParser(description="Validate Peer-Brains roster / Goal Contract / Session Brief schemas.")
+    parser.add_argument("--repo-root", type=pathlib.Path, default=None, help="Repo root for .agents/skills/manifest.json lookup")
+    parser.add_argument("--validate-roster", type=pathlib.Path, help="Validate Peer-Brains roster.json")
     parser.add_argument("--validate-contract", type=pathlib.Path, help="Validate a Goal Contract JSON file")
+    parser.add_argument("--render-briefs", type=pathlib.Path, help="Render Session Briefs (.json/.md) for roster.json")
+    parser.add_argument("--contract", type=pathlib.Path, default=None, help="Optional Goal Contract JSON for --render-briefs")
+    parser.add_argument("--out-dir", type=pathlib.Path, default=None, help="Output directory for --render-briefs")
+    parser.add_argument("--cwd", default=".", help="Workspace cwd recorded in rendered Session Briefs")
+    parser.add_argument("--deny-herdr-sock", choices=("0", "1"), default="1")
     args = parser.parse_args(argv)
 
     if args.validate_roster:
         data = json.loads(args.validate_roster.read_text(encoding="utf-8"))
-        errs = validate_roster_extensions(data)
+        errs = validate_roster_extensions(data, repo_root=args.repo_root)
         if errs:
             for e in errs:
                 print(e, file=sys.stderr)
@@ -331,6 +635,32 @@ def main(argv: list[str] | None = None) -> int:
             for e in errs:
                 print(e, file=sys.stderr)
             return 2
+        return 0
+
+    if args.render_briefs:
+        if args.out_dir is None:
+            print("--out-dir is required with --render-briefs", file=sys.stderr)
+            return 2
+        roster = json.loads(args.render_briefs.read_text(encoding="utf-8"))
+        errs = validate_roster_extensions(roster, repo_root=args.repo_root)
+        if errs:
+            for e in errs:
+                print(e, file=sys.stderr)
+            return 2
+        contract = json.loads(args.contract.read_text(encoding="utf-8")) if args.contract else None
+        if contract is not None:
+            cerrs = validate_goal_contract(contract)
+            if cerrs:
+                for e in cerrs:
+                    print(e, file=sys.stderr)
+                return 2
+        render_roster_briefs(
+            roster,
+            out_dir=args.out_dir,
+            cwd=args.cwd,
+            contract=contract,
+            deny_herdr_sock=(args.deny_herdr_sock == "1"),
+        )
         return 0
 
     parser.print_help()

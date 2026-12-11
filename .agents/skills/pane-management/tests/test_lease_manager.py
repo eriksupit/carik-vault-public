@@ -30,7 +30,7 @@ def _contract(max_expansions: int = 2) -> dict:
         "write_envelope": ["work/research/**", "docs/notes/**"],
         "max_expansions": max_expansions,
         "max_risk_class": "R2",
-        "budget": {"max_rounds": 4, "max_wall_seconds": 300},
+        "budget": {"posts": 12, "max_rounds": 4, "max_wall_seconds": 300},
         "enforcement_achieved": "tier1-sandbox",
     }
 
