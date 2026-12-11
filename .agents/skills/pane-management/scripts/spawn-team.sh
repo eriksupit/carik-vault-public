@@ -16,6 +16,7 @@ REPORT_SH="$SKILL_DIR/scripts/report.sh"
 SBPL_PROFILE_SH="$SKILL_DIR/scripts/sbpl-profile.sh"
 GIT_CHILDREN_SH="$SKILL_DIR/scripts/git-children.sh"
 PM_DENY_HERDR_SOCK="${PM_DENY_HERDR_SOCK:-0}"
+PM_SBPL_FLOOR="${PM_SBPL_FLOOR:-0}"
 # agy (Antigravity CLI): default model for agy agents without "model", and launch flags.
 # AGY_FLAGS comes from a live spike: agy's own terminal sandbox nests sandbox-exec, which
 # macOS refuses (`sandbox_apply: Operation not permitted`, every command exits 71), so it is
@@ -214,11 +215,19 @@ fi
 } >"$state_dir/run.env" || die "cannot write $state_dir/run.env"
 : >"$state_dir/baseline.tsv"
 if [ -n "$git_top" ]; then
-  /bin/bash "$GIT_CHILDREN_SH" status "$cwd" --porcelain=v1 -z --untracked-files=all | while IFS= read -r -d '' e; do
+  base_status_tmp=$(mktemp "${TMPDIR:-/tmp}/pm-base-status.XXXXXX") || die "cannot create temp status file"
+  /bin/bash "$GIT_CHILDREN_SH" status "$cwd" --porcelain=v1 -z --untracked-files=all >"$base_status_tmp" || { rm -f "$base_status_tmp"; die "git-children status failed"; }
+  while IFS= read -r -d '' e; do
     f=${e:3}
-    printf '%s\t%s\n' "$f" "$( [ -e "$f" ] && /usr/bin/git -c core.fsmonitor= -c core.hooksPath=/dev/null hash-object -- "$f" 2>/dev/null || echo DELETED)"
+    if [ -e "$f" ]; then
+      h=$(/bin/bash "$GIT_CHILDREN_SH" hash-object "$cwd" "$f") || { rm -f "$base_status_tmp"; die "git-children hash-object failed for $f"; }
+    else
+      h=DELETED
+    fi
+    printf '%s\t%s\n' "$f" "$h"
     case ${e:0:1} in R | C) IFS= read -r -d '' old && printf '%s\tDELETED\n' "$old" ;; esac
-  done >"$state_dir/baseline.tsv"
+  done <"$base_status_tmp" >"$state_dir/baseline.tsv"
+  rm -f "$base_status_tmp"
 fi
 
 created=() created_tabs=()
@@ -270,12 +279,16 @@ if [ $n2 -gt 0 ]; then
 fi
 
 # ---------- 3. Role card, sandbox profile, launch, verification ----------
-launch() { # launch <pane> <engine> <profile> <tmp_dir> <shell-tail> <args...>; prints status
+launch() { # launch <pane> <engine> <profile> <tmp_dir> <state_dir> <shell-tail> <args...>; prints status
   # <shell-tail> is appended verbatim (already shell syntax); <args> are quoted with printf %q,
   # which bash 3.2 cannot apply to non-ASCII text (it emits invalid UTF-8 that herdr rejects).
-  local pane=$1 engine=$2 profile=$3 tmp_dir=$4 tail=$5 cmd got a_kind a_status i
-  shift 5
-  cmd="env -u SSH_AUTH_SOCK TMPDIR=$(printf %q "$tmp_dir") sandbox-exec -f $(printf %q "$profile") $engine"
+  local pane=$1 engine=$2 profile=$3 tmp_dir=$4 eng_state=$5 tail=$6 cmd got a_kind a_status i
+  shift 6
+  if [ "$PM_SBPL_FLOOR" = "1" ]; then
+    cmd="env -u SSH_AUTH_SOCK TMPDIR=$(printf %q "$tmp_dir") PI_CODING_AGENT_DIR=$(printf %q "$eng_state/$engine") XDG_STATE_HOME=$(printf %q "$eng_state/state") XDG_CACHE_HOME=$(printf %q "$eng_state/cache") sandbox-exec -f $(printf %q "$profile") $engine"
+  else
+    cmd="env -u SSH_AUTH_SOCK TMPDIR=$(printf %q "$tmp_dir") sandbox-exec -f $(printf %q "$profile") $engine"
+  fi
   for a in "$@"; do cmd+=" $(printf %q "$a")"; done
   [ -n "$tail" ] && cmd+=" $tail"
   herdr pane run "$pane" "$cmd" >/dev/null 2>&1 || { echo "start_failed:pane_run"; return; }
@@ -328,25 +341,76 @@ for ((i = 0; i < n; i++)); do
   run_dir="$cwd/.agents/sessions/runs/$prefix/$name"
   host_cache="${HOME}/Library/Caches/carik-runs/$prefix/$name"
   mkdir -p "$run_dir/posts" "$run_dir/requests" "$run_dir/scratch" || die "cannot create run_dir $run_dir"
-  mkdir -p "$host_cache/tmp" "$host_cache/engine-state" && chmod 700 "$host_cache" "$host_cache/tmp" "$host_cache/engine-state" || die "cannot create host_cache $host_cache"
+  mkdir -p "$host_cache/tmp" "$host_cache/engine-state/omp" "$host_cache/engine-state/pi" "$host_cache/engine-state/state" "$host_cache/engine-state/cache" \
+    && chmod 700 "$host_cache" "$host_cache/tmp" "$host_cache/engine-state" || die "cannot create host_cache $host_cache"
 
-  sbpl_args=(--cwd "$cwd" --role "$role" --run-dir "$run_dir" --host-cache "$host_cache" --monitor-dir "$cwd/.agents/sessions/runs/$prefix/monitor" --deny-herdr-sock "$PM_DENY_HERDR_SOCK")
-  while IFS= read -r p; do
-    [ -n "$p" ] || continue
-    case ${p%/} in .git | ./.git) continue ;; esac   # integrator: handled by the git rules below
-    r=$(pm_resolve "$p")
-    if [ "${p%/}" != "$p" ] || [ -d "$r" ]; then
-      [ -e "$r" ] || mkdir -p "$r"
-    else
-      mkdir -p "$(dirname "$r")"
+  if [ "$PM_SBPL_FLOOR" = "1" ]; then
+    # Seed per-engine state dir (mode 0700) with auth/config/extensions subset when present
+    if [ "$engine" = "omp" ] && [ -d "${HOME}/.omp/agent" ]; then
+      for f in agent.db config.yml models.db; do
+        [ -f "${HOME}/.omp/agent/$f" ] && cp -p "${HOME}/.omp/agent/$f" "$host_cache/engine-state/omp/$f" && chmod 600 "$host_cache/engine-state/omp/$f"
+      done
+      [ -d "${HOME}/.omp/agent/extensions" ] && cp -R "${HOME}/.omp/agent/extensions" "$host_cache/engine-state/omp/extensions"
+    elif [ "$engine" = "pi" ] && [ -d "${HOME}/.pi/agent" ]; then
+      for f in auth.json settings.json models.json; do
+        [ -f "${HOME}/.pi/agent/$f" ] && cp -p "${HOME}/.pi/agent/$f" "$host_cache/engine-state/pi/$f" && chmod 600 "$host_cache/engine-state/pi/$f"
+      done
+      [ -d "${HOME}/.pi/agent/extensions" ] && cp -R "${HOME}/.pi/agent/extensions" "$host_cache/engine-state/pi/extensions"
     fi
-    sbpl_args+=(--write "$r")
-  done < <(jq -r '.write[]' <<<"$a")
-  while IFS= read -r g; do
-    [ -n "$g" ] || continue
-    sbpl_args+=(--git-dir "$g")
-  done <<<"$git_dirs"
-  /bin/bash "$SBPL_PROFILE_SH" "${sbpl_args[@]}" >"$profile" || die "cannot write sandbox profile $profile"
+    sbpl_args=(--cwd "$cwd" --role "$role" --run-dir "$run_dir" --host-cache "$host_cache" --monitor-dir "$cwd/.agents/sessions/runs/$prefix/monitor" --deny-herdr-sock "$PM_DENY_HERDR_SOCK")
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      case ${p%/} in .git | ./.git) continue ;; esac   # integrator: handled by the git rules below
+      r=$(pm_resolve "$p")
+      if [ "${p%/}" != "$p" ] || [ -d "$r" ]; then
+        [ -e "$r" ] || mkdir -p "$r"
+      else
+        mkdir -p "$(dirname "$r")"
+      fi
+      sbpl_args+=(--write "$r")
+    done < <(jq -r '.write[]' <<<"$a")
+    while IFS= read -r g; do
+      [ -n "$g" ] || continue
+      sbpl_args+=(--git-dir "$g")
+    done <<<"$git_dirs"
+    /bin/bash "$SBPL_PROFILE_SH" "${sbpl_args[@]}" >"$profile" || die "cannot write sandbox profile $profile"
+  else
+    {
+      echo "(version 1)"
+      echo "(allow default)"
+      echo "(deny file-write* (subpath \"$cwd\"))"
+      while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        case ${p%/} in .git | ./.git) continue ;; esac
+        r=$(pm_resolve "$p")
+        if [ "${p%/}" != "$p" ] || [ -d "$r" ]; then
+          [ -e "$r" ] || mkdir -p "$r"
+          echo "(allow file-write* (subpath \"$r\"))"
+        else
+          mkdir -p "$(dirname "$r")"
+          echo "(allow file-write* (literal \"$r\"))"
+        fi
+      done < <(jq -r '.write[]' <<<"$a")
+      while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        if [ "$role" = integrator ]; then
+          echo "(allow file-write* (subpath \"$g/objects\"))"
+          echo "(allow file-write* (subpath \"$g/refs\"))"
+          echo "(allow file-write* (subpath \"$g/logs\"))"
+          for gf in "index" "index.lock" "HEAD" "HEAD.lock" "ORIG_HEAD" "COMMIT_EDITMSG" "packed-refs" "packed-refs.lock" "FETCH_HEAD"; do
+            echo "(allow file-write* (literal \"$g/$gf\"))"
+          done
+          echo "(deny file-write* (literal \"$g/config\"))"
+          echo "(deny file-write* (literal \"$g/config.lock\"))"
+          echo "(deny file-write* (literal \"$g/commondir\"))"
+          echo "(deny file-write* (subpath \"$g/hooks\"))"
+          echo "(deny file-write* (subpath \"$g/info\"))"
+        else
+          echo "(deny file-write* (subpath \"$g\"))"
+        fi
+      done <<<"$git_dirs"
+    } >"$profile" || die "cannot write sandbox profile $profile"
+  fi
 
   tail=""
   case $engine in
@@ -359,7 +423,7 @@ for ((i = 0; i < n; i++)); do
   [ -n "$model" ] && args+=(--model "$model")
 
   herdr pane rename "$pane" "$name" >/dev/null
-  st=$(launch "$pane" "$engine" "$profile" "$host_cache/tmp" "$tail" "${args[@]}")
+  st=$(launch "$pane" "$engine" "$profile" "$host_cache/tmp" "$host_cache/engine-state" "$tail" "${args[@]}")
   if [ "$st" = ok ] && [ "$engine" = agy ]; then
     # Let the -i card turn settle so the handshake never lands mid-turn.
     herdr agent wait "$pane" --until working --timeout 15000 >/dev/null 2>&1

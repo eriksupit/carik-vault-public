@@ -41,9 +41,11 @@ def _generate_profile(dest: pathlib.Path, *args: str) -> pathlib.Path:
     "macOS unsandboxed launcher required (nested sandbox-exec exits 71)",
 )
 class TestM0LiveHostHardening(unittest.TestCase):
-    def test_1_gh_and_keychain_fail_inside_sandbox(self) -> None:
+    def test_1_gh_keychain_and_env_docker_reads_fail_inside_sandbox(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp).resolve()
+            fake_env = root / ".env.secret"
+            fake_env.write_text("TOKEN=123\n", encoding="utf-8")
             prof = _generate_profile(
                 root / "p1.sb",
                 "--cwd",
@@ -84,15 +86,13 @@ class TestM0LiveHostHardening(unittest.TestCase):
                 )
                 self.assertNotEqual(ls_kc.returncode, 0, "Library/Keychains unexpectedly readable")
 
-            gh_cfg = pathlib.Path.home() / ".config" / "gh"
-            if gh_cfg.exists():
-                ls_gh = subprocess.run(
-                    ["sandbox-exec", "-f", str(prof), "/bin/ls", str(gh_cfg)],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertNotEqual(ls_gh.returncode, 0, "gh config dir unexpectedly readable")
+            env_rd = subprocess.run(
+                ["sandbox-exec", "-f", str(prof), "/bin/cat", str(fake_env)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(env_rd.returncode, 0, ".env.secret unexpectedly readable")
 
             gh_bin = subprocess.run(["which", "gh"], capture_output=True, text=True, check=False)
             if gh_bin.returncode == 0:
@@ -104,18 +104,25 @@ class TestM0LiveHostHardening(unittest.TestCase):
                 )
                 self.assertNotEqual(gh.returncode, 0, f"gh auth status unexpectedly succeeded: {gh.stdout}")
 
-    def test_2_negative_unix_socket_connect_with_deny_herdr_sock_1(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+    def test_2_negative_unix_socket_connect_direct_and_symlinked(self) -> None:
+        with tempfile.TemporaryDirectory(dir="/tmp", prefix="m0s-") as tmp:
             root = pathlib.Path(tmp).resolve()
-            fake_home = root / "home"
+            fake_home = root / "h"
             herdr_dir = fake_home / ".config" / "herdr"
             herdr_dir.mkdir(parents=True)
             sock_path = herdr_dir / "herdr.sock"
+            target_sock = root / "external-agent.sock"
+            link_sock = herdr_dir / "herdr.sock.agent"
 
-            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv1 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv2 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
-                srv.bind(str(sock_path))
-                srv.listen(1)
+                srv1.bind(str(sock_path))
+                srv1.listen(1)
+                srv2.bind(str(target_sock))
+                srv2.listen(1)
+                os.symlink(target_sock, link_sock)
+
                 prof = _generate_profile(
                     root / "p2.sb",
                     "--cwd",
@@ -131,21 +138,23 @@ class TestM0LiveHostHardening(unittest.TestCase):
                     "--deny-herdr-sock",
                     "1",
                 )
-                probe = (
-                    "import socket, sys; "
-                    f"s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
-                    f"s.connect({str(sock_path)!r})"
-                )
-                res = subprocess.run(
-                    ["sandbox-exec", "-f", str(prof), sys.executable, "-B", "-c", probe],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertNotEqual(res.returncode, 0, "unix-socket connect unexpectedly succeeded")
-                self.assertIn("Operation not permitted", res.stderr)
+                for candidate in (sock_path, link_sock, target_sock):
+                    probe = (
+                        "import socket; "
+                        f"s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
+                        f"s.connect({str(candidate)!r})"
+                    )
+                    res = subprocess.run(
+                        ["sandbox-exec", "-f", str(prof), sys.executable, "-B", "-c", probe],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(res.returncode, 0, f"unix-socket connect unexpectedly succeeded: {candidate}")
+                    self.assertIn("Operation not permitted", res.stderr)
             finally:
-                srv.close()
+                srv1.close()
+                srv2.close()
 
     def test_3_cross_pane_write_negative(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -181,13 +190,14 @@ class TestM0LiveHostHardening(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0, f"cross-pane write succeeded: {target}")
                 self.assertFalse(target.exists())
 
-    def test_4_positive_liveness_and_sandboxed_git_status(self) -> None:
+    def test_4_positive_liveness_engine_cli_and_sandboxed_git_status(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp).resolve()
             run_a = root / "run-a"
             cache_a = root / "cache-a"
+            eng_state = cache_a / "engine-state"
             run_a.mkdir()
-            cache_a.mkdir()
+            eng_state.mkdir(parents=True)
             prof = _generate_profile(
                 root / "p4.sb",
                 "--cwd",
@@ -203,7 +213,11 @@ class TestM0LiveHostHardening(unittest.TestCase):
                 "--deny-herdr-sock",
                 "1",
             )
-            cmd = f'echo ok > "{run_a}/post.md" && echo tmp > "{cache_a}/t.txt" && echo x > /dev/null'
+            cmd = (
+                f'echo ok > "{run_a}/post.md" && '
+                f'echo st > "{eng_state}/state.json" && '
+                f'echo x > /dev/null'
+            )
             res = subprocess.run(
                 ["sandbox-exec", "-f", str(prof), "/bin/sh", "-c", cmd],
                 capture_output=True,
@@ -212,6 +226,33 @@ class TestM0LiveHostHardening(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual((run_a / "post.md").read_text(encoding="utf-8").strip(), "ok")
+            self.assertEqual((eng_state / "state.json").read_text(encoding="utf-8").strip(), "st")
+
+            # Verify an actual installed engine CLI runs under the root-write-denied profile
+            # with redirected engine-state env vars.
+            env = {
+                **os.environ,
+                "TMPDIR": str(cache_a),
+                "PI_CODING_AGENT_DIR": str(eng_state / "agent"),
+                "XDG_STATE_HOME": str(eng_state / "state"),
+                "XDG_CACHE_HOME": str(eng_state / "cache"),
+            }
+            env.pop("SSH_AUTH_SOCK", None)
+            ran_engine = False
+            for eng in ("omp", "pi", "agy"):
+                which = subprocess.run(["which", eng], capture_output=True, text=True, check=False)
+                if which.returncode == 0:
+                    e_res = subprocess.run(
+                        ["sandbox-exec", "-f", str(prof), which.stdout.strip(), "--version"],
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                        check=False,
+                    )
+                    self.assertEqual(e_res.returncode, 0, f"{eng} --version failed in sandbox: {e_res.stderr}")
+                    ran_engine = True
+                    break
+            self.assertTrue(ran_engine, "no engine CLI (omp/pi/agy) found on PATH for liveness check")
 
             git_res = subprocess.run(
                 ["/bin/bash", str(GIT_CHILDREN), "status", str(REPO_ROOT), "--short"],
@@ -221,12 +262,14 @@ class TestM0LiveHostHardening(unittest.TestCase):
             )
             self.assertEqual(git_res.returncode, 0, git_res.stderr)
 
-    def test_5_protected_path_escape_and_integrator_git_config_monitor_tty(self) -> None:
+    def test_5_protected_path_escape_integrator_commondir_and_monitor_tty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp).resolve()
             git_dir = root / ".git"
+            (git_dir / "objects").mkdir(parents=True)
             (git_dir / "hooks").mkdir(parents=True)
             (git_dir / "info").mkdir(parents=True)
+            (git_dir / "modules" / "sub").mkdir(parents=True)
             (git_dir / "config").write_text("[core]\n", encoding="utf-8")
             fake_home = root / "home"
             (fake_home / "Library" / "LaunchAgents").mkdir(parents=True)
@@ -256,7 +299,6 @@ class TestM0LiveHostHardening(unittest.TestCase):
                 "--deny-herdr-sock",
                 "1",
             )
-            # Integrator MAY write non-protected .git/index.lock
             ok_git = subprocess.run(
                 ["sandbox-exec", "-f", str(prof), "/bin/sh", "-c", f'echo ok > "{git_dir}/index.lock"'],
                 capture_output=True,
@@ -265,11 +307,12 @@ class TestM0LiveHostHardening(unittest.TestCase):
             )
             self.assertEqual(ok_git.returncode, 0, ok_git.stderr)
 
-            # Integrator MUST NOT write .git/config, .git/hooks, .git/info, LaunchAgents, ~/.zshrc, or monitor-tty
             for forbidden in (
                 git_dir / "config",
+                git_dir / "commondir",
                 git_dir / "hooks" / "pre-commit",
                 git_dir / "info" / "exclude",
+                git_dir / "modules" / "sub" / "config",
                 fake_home / "Library" / "LaunchAgents" / "evil.plist",
                 fake_home / ".zshrc",
                 mtty,
@@ -282,7 +325,6 @@ class TestM0LiveHostHardening(unittest.TestCase):
                 )
                 self.assertNotEqual(res.returncode, 0, f"forbidden write succeeded: {forbidden}")
 
-            # Integrator MUST NOT read monitor-tty
             rd = subprocess.run(
                 ["sandbox-exec", "-f", str(prof), "/bin/cat", str(mtty)],
                 capture_output=True,

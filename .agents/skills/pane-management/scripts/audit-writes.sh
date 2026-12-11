@@ -43,19 +43,31 @@ owner_of() { # owner_of <relative path> -> role, or empty
   done
   echo "$best"
 }
-content_id() { [ -e "$1" ] && "$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null hash-object -- "$1" 2>/dev/null || echo DELETED; }
+content_id() {
+  if [ ! -e "$1" ]; then echo DELETED; return 0; fi
+  local cid
+  cid=$(/bin/bash "$GIT_CHILDREN_SH" hash-object "$CWD" "$1") || die "git-children hash-object failed for $1"
+  echo "$cid"
+}
+
+status_tmp=$(mktemp "${TMPDIR:-/tmp}/pm-audit-status.XXXXXX") || die "cannot create temp file"
+trap 'rm -f "$status_tmp"' EXIT
+/bin/bash "$GIT_CHILDREN_SH" status "$CWD" --porcelain=v1 -z --untracked-files=all >"$status_tmp" || die "git-children status failed"
+
+diff_out=""
+head=$("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null rev-parse HEAD 2>/dev/null) || die "git rev-parse HEAD failed"
+if [ -n "$BASE_HEAD" ] && [ -n "$head" ] && [ "$head" != "$BASE_HEAD" ]; then
+  diff_out=$(/bin/bash "$GIT_CHILDREN_SH" diff-names "$CWD" "$BASE_HEAD" "$head") || die "git-children diff-names failed"
+fi
 
 changed=$(
-  /bin/bash "$GIT_CHILDREN_SH" status "$CWD" --porcelain=v1 -z --untracked-files=all | {
+  {
     while IFS= read -r -d '' e; do
       echo "${e:3}"
       if [ "${e:0:1}" = R ] || [ "${e:0:1}" = C ]; then IFS= read -r -d '' old && echo "$old"; fi
     done
-  }
-  head=$("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null rev-parse HEAD 2>/dev/null)
-  if [ -n "$BASE_HEAD" ] && [ -n "$head" ] && [ "$head" != "$BASE_HEAD" ]; then
-    /bin/bash "$GIT_CHILDREN_SH" diff-names "$CWD" "$BASE_HEAD" "$head"
-  fi
+  } <"$status_tmp"
+  if [ -n "$diff_out" ]; then printf '%s\n' "$diff_out"; fi
 )
 
 violations=0 checked=0

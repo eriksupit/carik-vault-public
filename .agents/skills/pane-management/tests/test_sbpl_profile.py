@@ -1,3 +1,4 @@
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -36,9 +37,13 @@ class TestSbplProfile(unittest.TestCase):
         self.assertIn('(allow file-write* (literal "/dev/ptmx"))', lines)
         self.assertIn('(allow file-write* (literal "/dev/dtracehelper"))', lines)
         self.assertIn("com.apple.SecurityServer", out)
+        self.assertIn("Library/Keychains", out)
+        self.assertIn(".docker/config.json", out)
+        self.assertIn('(deny file-read* (regex #"/\\.env([^/]*)$"))', lines)
         self.assertIn("herdr.sock.agent", out)
+        self.assertIn("com\\.apple\\.launchd", out)
 
-    def test_integrator_final_denies_emitted_after_git_allow(self) -> None:
+    def test_integrator_uses_strict_git_allowlist_and_final_denies(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp).resolve()
             git_dir = root / ".git"
@@ -60,15 +65,42 @@ class TestSbplProfile(unittest.TestCase):
                 str(root / "home"),
             )
             lines = out.splitlines()
-            allow_git = lines.index(f'(allow file-write* (subpath "{git_dir}"))')
+            # Must NOT allow whole .git subpath (prevents .git/commondir escape)
+            self.assertNotIn(f'(allow file-write* (subpath "{git_dir}"))', lines)
+            allow_obj = lines.index(f'(allow file-write* (subpath "{git_dir}/objects"))')
             deny_cfg = lines.index(f'(deny file-write* (literal "{git_dir}/config"))')
+            deny_cd = lines.index(f'(deny file-write* (literal "{git_dir}/commondir"))')
             deny_hooks = lines.index(f'(deny file-write* (subpath "{git_dir}/hooks"))')
             deny_info = lines.index(f'(deny file-write* (subpath "{git_dir}/info"))')
+            deny_mod = lines.index(f'(deny file-write* (subpath "{git_dir}/modules"))')
             deny_mtty_r = lines.index('(deny file-read* (literal "/dev/ttys009"))')
             deny_mtty_w = lines.index('(deny file-write* (literal "/dev/ttys009"))')
 
-            for idx in (deny_cfg, deny_hooks, deny_info, deny_mtty_r, deny_mtty_w):
-                self.assertGreater(idx, allow_git)
+            for idx in (deny_cfg, deny_cd, deny_hooks, deny_info, deny_mod, deny_mtty_r, deny_mtty_w):
+                self.assertGreater(idx, allow_obj)
+
+    def test_leaf_symlink_agent_socket_denies_both_link_and_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            home = root / "home"
+            herdr = home / ".config" / "herdr"
+            herdr.mkdir(parents=True)
+            target = root / "real-agent.sock"
+            target.write_text("", encoding="utf-8")
+            link = herdr / "herdr.sock.agent"
+            os.symlink(target, link)
+            out = run_sbpl(
+                "--cwd",
+                str(root),
+                "--run-dir",
+                str(root / "run"),
+                "--host-cache",
+                str(root / "cache"),
+                "--home",
+                str(home),
+            )
+            self.assertIn(f'(deny network-outbound (remote unix-socket (literal "{link}")))', out)
+            self.assertIn(f'(deny network-outbound (remote unix-socket (literal "{target}")))', out)
 
     def test_herdr_sock_flag_toggles_socket_and_inbox_access(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -136,12 +168,17 @@ class TestSbplProfile(unittest.TestCase):
             self.assertIn(f'(allow file-write* (literal "{f}"))', out)
             self.assertNotIn(f'(allow file-write* (subpath "{f}"))', out)
 
-    def test_spawn_team_uses_bin_bash_and_delegates_to_sbpl_profile(self) -> None:
+    def test_spawn_team_uses_bin_bash_env_redirects_and_flags(self) -> None:
         text = SPAWN_SCRIPT.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("#!/bin/bash\n"))
         self.assertIn("sbpl-profile.sh", text)
         self.assertIn("env -u SSH_AUTH_SOCK", text)
+        self.assertNotIn("OMP_AGENT_DIR", text)
+        self.assertIn('if [ "$PM_SBPL_FLOOR" = "1" ]; then', text)
+        self.assertIn("PI_CODING_AGENT_DIR=", text)
+        self.assertIn("XDG_STATE_HOME=", text)
         self.assertIn("PM_DENY_HERDR_SOCK", text)
+        self.assertIn("PM_SBPL_FLOOR", text)
         self.assertNotIn("\nresolve() {", text)
 
 

@@ -4,8 +4,9 @@
 #   1. (version 1) + (allow default)
 #   2. Base root write deny: (deny file-write* (subpath "/"))
 #   3. Signal isolation + credential read denies + keychain mach-lookup denies + unix-socket denies
-#   4. Explicit write allowlists (own run dir, host-cache, write_set, device literals, optional inbox)
-#   5. FINAL explicit denies LAST (monitor-tty read+write, integrator .git/config+hooks+info,
+#   4. Explicit write allowlists (own run dir, host-cache, write_set, integrator safe .git allowlist,
+#      device literals, optional inbox when PM_DENY_HERDR_SOCK=0)
+#   5. FINAL explicit denies LAST (monitor-tty read+write, integrator .git/config+hooks+info+commondir+modules,
 #      monitor ledger/state, shared engine/skill/LaunchAgents dirs, and inbox when PM_DENY_HERDR_SOCK=1)
 # Compatible with macOS /bin/bash 3.2.
 set -o pipefail
@@ -13,11 +14,19 @@ set -o pipefail
 die() { echo "sbpl-profile: $*" >&2; exit 1; }
 
 pm_realpath() {
-  local p=$1 rest=""
-  while [ ! -e "$p" ] && [ "$p" != "/" ] && [ "$p" != "." ]; do
+  # Resolves symlinks including leaf symlinks; falls back to parent resolution for non-existent tails.
+  local p=$1 rest="" resolved=""
+  while [ ! -e "$p" ] && [ ! -L "$p" ] && [ "$p" != "/" ] && [ "$p" != "." ]; do
     rest="/$(basename "$p")$rest"
     p=$(dirname "$p")
   done
+  if [ -e "$p" ] || [ -L "$p" ]; then
+    resolved=$(/usr/bin/perl -MCwd -e 'my $r = Cwd::abs_path($ARGV[0]); print defined($r) ? $r : "";' "$p" 2>/dev/null)
+    if [ -n "$resolved" ]; then
+      echo "${resolved}${rest}"
+      return 0
+    fi
+  fi
   if [ -d "$p" ]; then
     echo "$(cd "$p" && pwd -P)$rest"
   elif [ -e "$p" ]; then
@@ -81,11 +90,12 @@ fi
 [ -n "$run_dir" ] || die "--run-dir is required"
 [ -n "$host_cache" ] || die "--host-cache is required"
 
-real_home=$(pm_realpath "$home_dir")
 real_run=$(pm_realpath "$run_dir")
 real_cache=$(pm_realpath "$host_cache")
 real_inbox=$(pm_realpath "$inbox_dir")
 real_herdr=$(pm_realpath "$home_dir/.config/herdr")
+agent_sock_link="$real_herdr/herdr.sock.agent"
+agent_sock_real=$(pm_realpath "$home_dir/.config/herdr/herdr.sock.agent")
 
 echo "(version 1)"
 echo "(allow default)"
@@ -95,15 +105,26 @@ echo "; --- Signal isolation ---"
 echo "(deny signal)"
 echo "(allow signal (target same-sandbox))"
 echo "; --- Credential read denies & keychain isolation ---"
-for cred in ".ssh" ".config/gh" ".git-credentials" ".netrc" ".aws" ".gnupg" ".kube" "Library/Keychains"; do
+for cred in ".ssh" ".config/gh" ".git-credentials" ".netrc" ".aws" ".gnupg" ".kube" ".docker/config.json" "Library/Keychains"; do
   rc=$(pm_realpath "$home_dir/$cred")
   echo "(deny file-read* (subpath \"$(sbpl_escape "$rc")\"))"
 done
+echo '(deny file-read* (regex #"/\.env([^/]*)$"))'
 echo '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.security.agent") (global-name "com.apple.secd"))'
 echo "; --- Unix-socket isolation ---"
-echo "(deny network-outbound (remote unix-socket (literal \"$(sbpl_escape "$real_herdr/herdr.sock.agent")\")))"
+echo "(deny network-outbound (remote unix-socket (literal \"$(sbpl_escape "$agent_sock_link")\")))"
+if [ "$agent_sock_real" != "$agent_sock_link" ]; then
+  echo "(deny network-outbound (remote unix-socket (literal \"$(sbpl_escape "$agent_sock_real")\")))"
+fi
+echo '(deny network-outbound (remote unix-socket (regex #"^/private/tmp/com\.apple\.launchd\.[^/]+/Listeners$")))'
 if [ "$deny_herdr_sock" = "1" ]; then
   echo "(deny network-outbound (remote unix-socket (subpath \"$(sbpl_escape "$real_herdr")\")))"
+  for sock_name in "herdr.sock" "herdr-client.sock"; do
+    sr=$(pm_realpath "$home_dir/.config/herdr/$sock_name")
+    if [ "$sr" != "$real_herdr/$sock_name" ]; then
+      echo "(deny network-outbound (remote unix-socket (literal \"$(sbpl_escape "$sr")\")))"
+    fi
+  done
 fi
 
 echo "; --- Explicit write allowlists ---"
@@ -135,7 +156,13 @@ if [ "$role" = "integrator" ]; then
   for g in "${git_dirs[@]}"; do
     [ -n "$g" ] || continue
     rg=$(pm_realpath "$g")
-    echo "(allow file-write* (subpath \"$(sbpl_escape "$rg")\"))"
+    # Strict allowlist of safe git operational paths (closes .git/commondir & .git/modules/*/config escape)
+    echo "(allow file-write* (subpath \"$(sbpl_escape "$rg/objects")\"))"
+    echo "(allow file-write* (subpath \"$(sbpl_escape "$rg/refs")\"))"
+    echo "(allow file-write* (subpath \"$(sbpl_escape "$rg/logs")\"))"
+    for gf in "index" "index.lock" "HEAD" "HEAD.lock" "ORIG_HEAD" "COMMIT_EDITMSG" "packed-refs" "packed-refs.lock" "FETCH_HEAD"; do
+      echo "(allow file-write* (literal \"$(sbpl_escape "$rg/$gf")\"))"
+    done
   done
 fi
 
@@ -152,8 +179,10 @@ for g in "${git_dirs[@]}"; do
   if [ "$role" = "integrator" ]; then
     echo "(deny file-write* (literal \"$(sbpl_escape "$rg/config")\"))"
     echo "(deny file-write* (literal \"$(sbpl_escape "$rg/config.lock")\"))"
+    echo "(deny file-write* (literal \"$(sbpl_escape "$rg/commondir")\"))"
     echo "(deny file-write* (subpath \"$(sbpl_escape "$rg/hooks")\"))"
     echo "(deny file-write* (subpath \"$(sbpl_escape "$rg/info")\"))"
+    echo "(deny file-write* (subpath \"$(sbpl_escape "$rg/modules")\"))"
   else
     echo "(deny file-write* (subpath \"$(sbpl_escape "$rg")\"))"
   fi
