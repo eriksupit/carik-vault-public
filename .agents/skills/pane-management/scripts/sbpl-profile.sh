@@ -95,7 +95,7 @@ echo "; --- Signal isolation ---"
 echo "(deny signal)"
 echo "(allow signal (target same-sandbox))"
 echo "; --- Credential read denies & keychain isolation ---"
-for cred in ".ssh" ".config/gh" ".git-credentials" ".netrc" ".aws" ".gnupg" ".kube"; do
+for cred in ".ssh" ".config/gh" ".git-credentials" ".netrc" ".aws" ".gnupg" ".kube" "Library/Keychains"; do
   rc=$(pm_realpath "$home_dir/$cred")
   echo "(deny file-read* (subpath \"$(sbpl_escape "$rc")\"))"
 done
