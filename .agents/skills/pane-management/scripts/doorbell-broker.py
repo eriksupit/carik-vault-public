@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
 """Ring for immutable JSON posts without relaying their contents.
 
-A post uses a .json filename. A blind post omits peer and topic (exchange 0).
-A direct post names both. The first eligible direction is the challenge, and
-the reverse is the only permitted reply (both exchange 1). Publish completed
-posts by atomic rename.
+Publish completed .json posts by atomic rename. Blind and status posts use
+exchange 0. A direct post names a peer in target. The first eligible direction
+is the challenge, and the reverse is the only permitted reply (both exchange 1).
 The Reference Monitor runs one broker per run, after creating the brain dirs.
 """
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import select
+import shutil
 import stat
 import subprocess
 import sys
+import time
 import unicodedata
 
 
@@ -27,6 +28,7 @@ RUNS = Path(".agents/sessions/runs")
 TOKEN = re.compile(r"[A-Za-z0-9._-]+")
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 DIR_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
+STATUS_POSTS = ("BLOCKED", "DONE", "NEEDS_CONTEXT", "READY")
 
 
 def safe_token(value):
@@ -94,8 +96,8 @@ def read_post(posts_fd, name):
     fd = os.open(name, READ_FLAGS, dir_fd=posts_fd)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_POST_BYTES:
-            raise ValueError("post is not a bounded regular file")
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_POST_BYTES:
+            raise ValueError("post is not a bounded, single-link regular file")
         raw = stream.read(MAX_POST_BYTES + 1)
     if len(raw) > MAX_POST_BYTES:
         raise ValueError("post exceeded byte limit during read")
@@ -117,11 +119,17 @@ class DoorbellBroker:
         self.post_budget = post_budget
         self.rung = 0
         self.seen = set()
-        self.exchanges = {}
-        self.stopped = False
+        self.exchanges = set()
+        self.legacy_challengers = set()
+        self.stagnant_pairs = set()
+        self.stop_reason = None
         with directory(self.run_dir) as run_fd, self.ledger(run_fd) as ledger:
             for line in ledger:
                 self.apply_record(json.loads(line))
+
+    @property
+    def stopped(self):
+        return self.stop_reason is not None
 
     @contextmanager
     def ledger(self, run_fd):
@@ -135,14 +143,20 @@ class DoorbellBroker:
                 yield stream
 
     def apply_record(self, record):
-        if record["event"] == "wakeup":
-            self.rung += 1
-            if "pair" in record:
-                self.exchanges.setdefault(record["pair"], set()).add(record["author"])
         if "path" in record:
             self.seen.add(record["path"])
-        if record["event"] == "stop" and record["reason"] != "exchange_cap":
-            self.stopped = True
+        if record["event"] == "wakeup":
+            self.rung += 1
+            if "target" in record:
+                self.exchanges.add((record["author"], record["target"]))
+            elif record.get("exchange") == 1:
+                # Pre-hardening rows contain a topic hash but no recoverable target.
+                self.legacy_challengers.add(record["author"])
+        elif record["event"] == "stop":
+            if "pair" in record:
+                self.stagnant_pairs.add(tuple(record["pair"]))
+            elif "path" not in record:
+                self.stop_reason = record["reason"]
 
     def record(self, ledger, event, **fields):
         record = {"event": event, **fields}
@@ -183,6 +197,7 @@ class DoorbellBroker:
                             try:
                                 post, digest = read_post(posts_fd, name)
                             except (OSError, ValueError, RecursionError):
+                                self.record(ledger, "reject", reason="unreadable", path=path)
                                 continue
                             self.dispatch(ledger, emit, brains, brain, path, post, digest)
                             if self.stopped:
@@ -191,23 +206,33 @@ class DoorbellBroker:
                     continue
 
     def dispatch(self, ledger, emit, brains, brain, path, post, digest):
+        target = post.get("target", post.get("peer"))
+        status = post.get("status")
+        if (isinstance(status, str) and status in STATUS_POSTS) or target in (None, "monitor", "supervisor"):
+            target = None
+        elif isinstance(target, str) and not target.strip():
+            target = None
+
         exchange = 0
-        pair_fields = {}
-        if "peer" in post or "topic" in post:
-            peer, topic = post.get("peer"), post.get("topic")
-            if peer not in brains or peer == brain or not isinstance(topic, str) or not topic.strip():
+        fields = {}
+        if target is not None:
+            if target not in brains or target == brain:
+                self.record(ledger, "reject", reason="invalid_target", path=path)
                 return
-            pair = hashlib.sha256(json.dumps([*sorted((brain, peer)), topic]).encode()).hexdigest()
-            if brain in self.exchanges.get(pair, ()):
+            pair = tuple(sorted((brain, target)))
+            if pair in self.stagnant_pairs:
+                self.record(ledger, "reject", reason="pair_stopped", path=path)
+                return
+            if brain in self.legacy_challengers or (brain, target) in self.exchanges:
                 self.record(ledger, "stop", reason="exchange_cap", path=path)
                 return
+            if post.get("position_change") is not True and not self.evidence_exists(post.get("new_evidence")):
+                self.record(ledger, "stop", reason="stagnation", path=path, pair=pair)
+                return
             exchange = 1
-            pair_fields["pair"] = pair
-        if post.get("position_change") is not True and not self.evidence_exists(post.get("new_evidence")):
-            self.record(ledger, "stop", reason="stagnation", path=path)
-            return
+            fields["target"] = target
         self.record(ledger, "wakeup", author=brain, path=path, sha256=digest,
-                    exchange=exchange, **pair_fields)
+                    exchange=exchange, **fields)
         emit(f"NEW_POST run={self.run_id} author={brain} path={path} sha256={digest} exchange={exchange}")
         if self.rung >= self.post_budget:
             self.record(ledger, "stop", reason="budget")
@@ -218,31 +243,38 @@ def main():
     parser.add_argument("run_id")
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--post-budget", type=int, required=True)
+    parser.add_argument("--poll", action="store_true", help="poll even when fswatch is available")
     args = parser.parse_args()
+
+    def emit(pointer):
+        print(pointer, flush=True)
+
     try:
         broker = DoorbellBroker(args.repo_root, args.run_id, post_budget=args.post_budget)
-        if broker.stopped:
-            return 0
-        with subprocess.Popen(build_fswatch_command(broker.run_dir), stdout=subprocess.PIPE) as watcher:
+        watcher_context = nullcontext()
+        if not broker.stopped and not args.poll and shutil.which("fswatch") is not None:
+            watcher_context = subprocess.Popen(build_fswatch_command(broker.run_dir), stdout=subprocess.PIPE)
+        with watcher_context as watcher:
             try:
-                def emit(pointer):
-                    print(pointer, flush=True)
-
                 while not broker.stopped:
                     broker.scan_and_dispatch(emit)
                     if broker.stopped:
                         break
+                    if watcher is None:
+                        time.sleep(1)
+                        continue
                     # Reconcile even if a post arrived before fswatch subscribed.
                     ready, _, _ = select.select([watcher.stdout], [], [], 1)
                     if ready and not os.read(watcher.stdout.fileno(), 4096):
                         raise RuntimeError(f"fswatch exited before the broker stopped (exit {watcher.wait()})")
             finally:
-                if watcher.poll() is None:
+                if watcher is not None and watcher.poll() is None:
                     watcher.terminate()
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"doorbell broker: {exc}", file=sys.stderr)
         return 1
-    return 0
+    emit(f"STOP run={broker.run_id} reason={broker.stop_reason}")
+    return 2
 
 
 if __name__ == "__main__":

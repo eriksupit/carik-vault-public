@@ -1,6 +1,7 @@
 #!/bin/bash
-# Pure macOS Seatbelt (SBPL) profile generator for Carik pane-management (M0 floor).
-# Emits rules in strict last-match order:
+# macOS Seatbelt (SBPL) profile generator for Carik pane-management.
+# --legacy-denies emits only control denies to append to the project-scoped profile.
+# A full profile emits rules in strict last-match order:
 #   1. (version 1) + (allow default)
 #   2. Base root write deny: (deny file-write* (subpath "/"))
 #   3. Signal isolation + credential read denies + keychain mach-lookup denies + unix-socket denies
@@ -43,6 +44,44 @@ sbpl_escape() {
   printf '%s' "$s"
 }
 
+emit_herdr_socket_denies() {
+  local real_herdr sock_name sock_link sock_real
+  real_herdr=$(pm_realpath "$home_dir/.config/herdr")
+  sock_link="$real_herdr/herdr.sock.agent"
+  echo "(deny network-outbound (remote unix-socket (literal \"$(sbpl_escape "$sock_link")\")))"
+  echo '(deny network-outbound (remote unix-socket (regex #"^/private/tmp/com\.apple\.launchd\.[^/]+/Listeners$")))'
+  if [ "$deny_herdr_sock" = "1" ]; then
+    echo "(deny network-outbound (remote unix-socket (subpath \"$(sbpl_escape "$real_herdr")\")))"
+  fi
+  for sock_name in herdr.sock.agent herdr.sock herdr-client.sock; do
+    [ "$sock_name" = herdr.sock.agent ] || [ "$deny_herdr_sock" = "1" ] || continue
+    sock_link="$real_herdr/$sock_name"
+    sock_real=$(pm_realpath "$sock_link")
+    if [ "$sock_real" != "$sock_link" ]; then
+      echo "(deny network-outbound (remote unix-socket (literal \"$(sbpl_escape "$sock_real")\")))"
+    fi
+  done
+}
+
+emit_control_denies() {
+  local path
+  if [ -n "$monitor_tty" ]; then
+    path=$(sbpl_escape "$(pm_realpath "$monitor_tty")")
+    echo "(deny file-read* (literal \"$path\"))"
+    echo "(deny file-write* (literal \"$path\"))"
+  fi
+  if [ -n "$monitor_dir" ]; then
+    echo "(deny file-write* (subpath \"$(sbpl_escape "$(pm_realpath "$monitor_dir")")\"))"
+  fi
+  if [ "$deny_herdr_sock" = "1" ]; then
+    path=$(sbpl_escape "$(pm_realpath "$inbox_dir")")
+    if [ "$legacy_denies" = "0" ]; then
+      echo "(deny file-read* (subpath \"$path\"))"
+    fi
+    echo "(deny file-write* (subpath \"$path\"))"
+  fi
+}
+
 cwd=""
 role="worker"
 run_dir=""
@@ -54,12 +93,14 @@ deny_herdr_sock="${PM_DENY_HERDR_SOCK:-1}"
 inbox_dir="${PANE_MANAGEMENT_STATE:-$HOME/.local/state/pane-management}"
 home_dir="${HOME:-/Users/unknown}"
 test_fixture=0
+legacy_denies=0
 writes=()
 git_dirs=()
 
 while [ $# -gt 0 ]; do
   case $1 in
     --test-fixture) test_fixture=1; shift ;;
+    --legacy-denies) legacy_denies=1; shift ;;
     --cwd) cwd=$2; shift 2 ;;
     --role) role=$2; shift 2 ;;
     --run-dir) run_dir=$2; shift 2 ;;
@@ -88,16 +129,20 @@ fi
 
 case "$deny_herdr_sock" in 0|1) ;; *) die "PM_DENY_HERDR_SOCK must be 0 or 1" ;; esac
 
+if [ "$legacy_denies" = "1" ]; then
+  if [ "$deny_herdr_sock" = "1" ]; then
+    emit_herdr_socket_denies
+  fi
+  emit_control_denies
+  exit $?
+fi
+
 [ -n "$cwd" ] || die "--cwd is required (or pass --test-fixture)"
 [ -n "$run_dir" ] || die "--run-dir is required"
 [ -n "$host_cache" ] || die "--host-cache is required"
 
 real_run=$(pm_realpath "$run_dir")
 real_cache=$(pm_realpath "$host_cache")
-real_inbox=$(pm_realpath "$inbox_dir")
-real_herdr=$(pm_realpath "$home_dir/.config/herdr")
-agent_sock_link="$real_herdr/herdr.sock.agent"
-agent_sock_real=$(pm_realpath "$home_dir/.config/herdr/herdr.sock.agent")
 
 echo "(version 1)"
 echo "(allow default)"
@@ -114,20 +159,7 @@ done
 echo '(deny file-read* (regex #"/\.env([^/]*)$"))'
 echo '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.security.agent") (global-name "com.apple.secd"))'
 echo "; --- Unix-socket isolation ---"
-echo "(deny network-outbound (remote unix-socket (literal \"$(sbpl_escape "$agent_sock_link")\")))"
-if [ "$agent_sock_real" != "$agent_sock_link" ]; then
-  echo "(deny network-outbound (remote unix-socket (literal \"$(sbpl_escape "$agent_sock_real")\")))"
-fi
-echo '(deny network-outbound (remote unix-socket (regex #"^/private/tmp/com\.apple\.launchd\.[^/]+/Listeners$")))'
-if [ "$deny_herdr_sock" = "1" ]; then
-  echo "(deny network-outbound (remote unix-socket (subpath \"$(sbpl_escape "$real_herdr")\")))"
-  for sock_name in "herdr.sock" "herdr-client.sock"; do
-    sr=$(pm_realpath "$home_dir/.config/herdr/$sock_name")
-    if [ "$sr" != "$real_herdr/$sock_name" ]; then
-      echo "(deny network-outbound (remote unix-socket (literal \"$(sbpl_escape "$sr")\")))"
-    fi
-  done
-fi
+emit_herdr_socket_denies
 
 echo "; --- Explicit write allowlists ---"
 echo '(allow file-write* (literal "/dev/null"))'
@@ -141,7 +173,7 @@ fi
 echo "(allow file-write* (subpath \"$(sbpl_escape "$real_run")\"))"
 echo "(allow file-write* (subpath \"$(sbpl_escape "$real_cache")\"))"
 if [ "$deny_herdr_sock" != "1" ]; then
-  echo "(allow file-write* (subpath \"$(sbpl_escape "$real_inbox")\"))"
+  echo "(allow file-write* (subpath \"$(sbpl_escape "$(pm_realpath "$inbox_dir")")\"))"
 fi
 
 for w in "${writes[@]}"; do
@@ -169,12 +201,6 @@ if [ "$role" = "integrator" ]; then
 fi
 
 echo "; --- FINAL explicit denies (emitted last for SBPL last-match precedence) ---"
-if [ -n "$monitor_tty" ]; then
-  rmt=$(pm_realpath "$monitor_tty")
-  echo "(deny file-read* (literal \"$(sbpl_escape "$rmt")\"))"
-  echo "(deny file-write* (literal \"$(sbpl_escape "$rmt")\"))"
-fi
-
 for g in "${git_dirs[@]}"; do
   [ -n "$g" ] || continue
   rg=$(pm_realpath "$g")
@@ -190,17 +216,9 @@ for g in "${git_dirs[@]}"; do
   fi
 done
 
-if [ -n "$monitor_dir" ]; then
-  rmd=$(pm_realpath "$monitor_dir")
-  echo "(deny file-write* (subpath \"$(sbpl_escape "$rmd")\"))"
-fi
-
 for prot in ".claude" ".codex" ".omp" ".pi" ".agents/skills" ".config/herdr" "Library/LaunchAgents"; do
   rp=$(pm_realpath "$home_dir/$prot")
   echo "(deny file-write* (subpath \"$(sbpl_escape "$rp")\"))"
 done
 
-if [ "$deny_herdr_sock" = "1" ]; then
-  echo "(deny file-read* (subpath \"$(sbpl_escape "$real_inbox")\"))"
-  echo "(deny file-write* (subpath \"$(sbpl_escape "$real_inbox")\"))"
-fi
+emit_control_denies

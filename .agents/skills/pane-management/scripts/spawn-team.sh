@@ -208,8 +208,8 @@ fi
 SUP=$HERDR_PANE_ID
 state_dir=$(jq -r '.state_dir' "$roster" | sed 's:/*$::')
 mkdir -p "$state_dir/roles" "$state_dir/sandbox" || die "cannot create $state_dir"
+monitor_dir="$cwd/.agents/sessions/runs/$prefix/monitor"
 if [ "$PM_DENY_HERDR_SOCK" = "1" ]; then
-  monitor_dir="$cwd/.agents/sessions/runs/$prefix/monitor"
   mkdir -p "$monitor_dir" && chmod 700 "$monitor_dir" || die "cannot create monitor directory $monitor_dir"
 fi
 if [ $from_stdin -eq 1 ]; then
@@ -363,10 +363,11 @@ for ((i = 0; i < n; i++)); do
   run_dir="$cwd/.agents/sessions/runs/$prefix/$name"
   host_cache="${HOME}/Library/Caches/carik-runs/$prefix/$name"
   mkdir -p "$run_dir/posts" "$run_dir/requests" "$run_dir/scratch" || die "cannot create run_dir $run_dir"
-  mkdir -p "$host_cache/tmp" "$host_cache/engine-state/omp" "$host_cache/engine-state/pi" "$host_cache/engine-state/state" "$host_cache/engine-state/cache" \
-    && chmod 700 "$host_cache" "$host_cache/tmp" "$host_cache/engine-state" || die "cannot create host_cache $host_cache"
+  mkdir -p "$host_cache/tmp" && chmod 700 "$host_cache" "$host_cache/tmp" || die "cannot create host_cache $host_cache"
 
   if [ "$PM_SBPL_FLOOR" = "1" ]; then
+    mkdir -p "$host_cache/engine-state/omp" "$host_cache/engine-state/pi" "$host_cache/engine-state/state" "$host_cache/engine-state/cache" \
+      && chmod 700 "$host_cache/engine-state" || die "cannot create engine state in $host_cache"
     # Seed per-engine state dir (mode 0700) with auth/config/extensions subset when present
     if [ "$engine" = "omp" ] && [ -d "${HOME}/.omp/agent" ]; then
       for f in agent.db config.yml models.db; do
@@ -380,8 +381,9 @@ for ((i = 0; i < n; i++)); do
       [ -d "${HOME}/.pi/agent/extensions" ] && cp -R "${HOME}/.pi/agent/extensions" "$host_cache/engine-state/pi/extensions"
     fi
   fi
-  if [ "$PM_DENY_HERDR_SOCK" = "1" ] || [ "$PM_SBPL_FLOOR" = "1" ]; then
-    sbpl_args=(--cwd "$cwd" --role "$role" --run-dir "$run_dir" --host-cache "$host_cache" --monitor-dir "$cwd/.agents/sessions/runs/$prefix/monitor" --deny-herdr-sock "$PM_DENY_HERDR_SOCK")
+  control_args=(--deny-herdr-sock "$PM_DENY_HERDR_SOCK" --monitor-tty "${PM_MONITOR_TTY:-}")
+  if [ "$PM_SBPL_FLOOR" = "1" ]; then
+    sbpl_args=(--cwd "$cwd" --role "$role" --run-dir "$run_dir" --host-cache "$host_cache" --monitor-dir "$monitor_dir" "${control_args[@]}")
     while IFS= read -r p; do
       [ -n "$p" ] || continue
       case ${p%/} in .git | ./.git) continue ;; esac   # integrator: handled by the git rules below
@@ -415,6 +417,10 @@ for ((i = 0; i < n; i++)); do
           echo "(allow file-write* (literal \"$r\"))"
         fi
       done < <(jq -r '.write[]' <<<"$a")
+      if [ "$PM_DENY_HERDR_SOCK" = "1" ]; then
+        echo "(allow file-write* (subpath \"$run_dir\"))"
+        control_args+=(--monitor-dir "$monitor_dir")
+      fi
       while IFS= read -r g; do
         [ -n "$g" ] || continue
         if [ "$role" = integrator ]; then
@@ -433,6 +439,7 @@ for ((i = 0; i < n; i++)); do
           echo "(deny file-write* (subpath \"$g\"))"
         fi
       done <<<"$git_dirs"
+      /bin/bash "$SBPL_PROFILE_SH" --legacy-denies "${control_args[@]}"
     } >"$profile" || die "cannot write sandbox profile $profile"
   fi
 
