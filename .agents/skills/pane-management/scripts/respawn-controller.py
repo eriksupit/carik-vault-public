@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """Single-pane checkpoint.md + READY + SBPL regeneration respawn controller (M1 Task 2.3).
 
-Protocol:
-1. Requesting pane writes checkpoint.md (progress, leased-file sha256 map, next step) and READY marker.
-2. Monitor waits for READY (or grace timeout); refuses if checkpoint.md is missing.
-3. Monitor stops ONLY that pane and confirms process exit (is_alive == False).
-4. Monitor verifies leased-file sha256 hashes against checkpoint.md (detects torn writes).
-5. Monitor preserves host-cache engine-state credentials across respawn.
-6. Monitor regenerates SBPL profile via sbpl-profile.sh with the updated write_set.
-7. Monitor respawns ONLY that single pane with checkpoint.md as first input.
+Hardening:
+- Walks EVERY path component via lstat to refuse intermediate and leaf symlink swaps (W2-H1/W2-M3)
+- Re-validates resolved path equality, repo containment, and BS.is_protected_path at SBPL regeneration
+- Rejects unsafe/absolute/.. keys in checkpoint leased_file_hashes and verifies lease-table files
+- Snapshots engine-state credentials AFTER stop_fn + exit confirmation (allows live engine WAL close)
 """
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import pathlib
 import subprocess
@@ -21,6 +19,17 @@ from typing import Any, Callable
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
 SBPL_PROFILE_SH = SCRIPTS_DIR / "sbpl-profile.sh"
+
+
+def _load_brief_schema():
+    spec = importlib.util.spec_from_file_location("brief_schema", SCRIPTS_DIR / "brief-schema.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+BS = _load_brief_schema()
 
 
 class RespawnError(Exception):
@@ -33,6 +42,38 @@ def sha256_file(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _validate_no_symlink_components(
+    cwd: pathlib.Path,
+    rel_entry: str,
+    *,
+    run_id: str = "",
+    brain: str = "",
+    allow_protected: bool = False,
+) -> pathlib.Path:
+    """Walk every path component from cwd down to target, refusing ANY symlink, repo escape,
+    or protected-path hit on the resolved relative path.
+    """
+    if not BS.is_safe_rel_path(rel_entry):
+        raise RespawnError(f"unsafe write_set path refused at respawn: {rel_entry!r}")
+    norm = BS.normalize_rel_path(rel_entry)
+    real_root = cwd.resolve()
+    cur = real_root
+    for part in norm.split("/"):
+        cur = cur / part
+        if cur.is_symlink():
+            raise RespawnError(f"symlink component refused at respawn: {cur} (from {rel_entry!r})")
+    resolved = cur.resolve()
+    try:
+        real_rel = resolved.relative_to(real_root).as_posix()
+    except ValueError as exc:
+        raise RespawnError(f"write_set path escapes repo root at respawn: {rel_entry!r} -> {resolved}") from exc
+    if real_rel.casefold() != norm.casefold():
+        raise RespawnError(f"resolved path mismatch (symlink swap suspected): {rel_entry!r} -> {real_rel!r}")
+    if not allow_protected and BS.is_protected_path(real_rel, run_id=run_id, brain=brain):
+        raise RespawnError(f"protected path refused at respawn SBPL regeneration: {real_rel!r}")
+    return resolved
+
+
 def write_checkpoint(
     run_dir: pathlib.Path,
     *,
@@ -43,7 +84,11 @@ def write_checkpoint(
     mark_ready: bool = True,
 ) -> pathlib.Path:
     run_dir.mkdir(parents=True, exist_ok=True)
-    hashes = {rel: sha256_file(repo_root / rel) for rel in sorted(leased_files)}
+    hashes: dict[str, str] = {}
+    for rel in sorted(leased_files):
+        if not BS.is_safe_rel_path(rel):
+            raise RespawnError(f"unsafe leased file in checkpoint: {rel!r}")
+        hashes[BS.normalize_rel_path(rel)] = sha256_file(repo_root / BS.normalize_rel_path(rel))
     meta = {
         "progress": progress,
         "next_step": next_step,
@@ -75,16 +120,45 @@ def parse_checkpoint(cp_path: pathlib.Path) -> dict[str, Any]:
     end = text.find("\n```", start + len(marker))
     if end < 0:
         raise RespawnError("unterminated json metadata block in checkpoint.md")
-    return json.loads(text[start + len(marker) : end])
+    try:
+        parsed = json.loads(text[start + len(marker) : end])
+    except (json.JSONDecodeError, RecursionError, ValueError) as exc:
+        raise RespawnError(f"invalid JSON in checkpoint.md: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise RespawnError("checkpoint.md metadata must be a JSON object")
+    return parsed
 
 
-def verify_leased_file_hashes(cp_path: pathlib.Path, repo_root: pathlib.Path) -> dict[str, str]:
+def verify_leased_file_hashes(
+    cp_path: pathlib.Path,
+    repo_root: pathlib.Path,
+    *,
+    expected_leased_files: list[str] | None = None,
+) -> dict[str, str]:
     meta = parse_checkpoint(cp_path)
     expected = meta.get("leased_file_hashes", {})
     if not isinstance(expected, dict):
         raise RespawnError("leased_file_hashes must be a dict")
+
+    real_root = repo_root.resolve()
+    for rel in expected:
+        if not BS.is_safe_rel_path(rel):
+            raise RespawnError(f"unsafe path key in checkpoint leased_file_hashes: {rel!r}")
+        resolved = (real_root / BS.normalize_rel_path(rel)).resolve()
+        try:
+            resolved.relative_to(real_root)
+        except ValueError as exc:
+            raise RespawnError(f"checkpoint key escapes repo root: {rel!r}") from exc
+
+    if expected_leased_files is not None:
+        required_keys = {BS.normalize_rel_path(f).casefold() for f in expected_leased_files}
+        present_keys = {BS.normalize_rel_path(k).casefold() for k in expected}
+        missing = sorted(required_keys - present_keys)
+        if missing:
+            raise RespawnError(f"checkpoint missing required lease-table files: {missing}")
+
     for rel, exp_hash in expected.items():
-        actual = sha256_file(repo_root / rel)
+        actual = sha256_file(real_root / BS.normalize_rel_path(rel))
         if actual != exp_hash:
             raise RespawnError(
                 f"leased file hash mismatch for {rel!r}: expected {exp_hash}, got {actual}"
@@ -100,6 +174,9 @@ def regenerate_sbpl_profile(
     run_dir: pathlib.Path,
     host_cache: pathlib.Path,
     write_set: list[str],
+    run_id: str = "",
+    brain: str = "",
+    allow_protected_paths: set[str] | None = None,
     git_dirs: list[pathlib.Path] | None = None,
     monitor_dir: pathlib.Path | None = None,
     deny_herdr_sock: str = "1",
@@ -123,16 +200,15 @@ def regenerate_sbpl_profile(
         cmd.extend(["--monitor-dir", str(monitor_dir)])
     if home_dir is not None:
         cmd.extend(["--home", str(home_dir)])
+
+    allowed_prot = {BS.normalize_rel_path(p).casefold() for p in (allow_protected_paths or set())}
     for w in write_set:
-        candidate = cwd / w
-        if candidate.is_symlink():
-            raise RespawnError(f"symlink swap refused in write_set at respawn: {w!r}")
-        resolved = candidate.resolve()
-        try:
-            resolved.relative_to(cwd.resolve())
-        except ValueError as exc:
-            raise RespawnError(f"write_set path escapes repo root at respawn: {w!r} -> {resolved}") from exc
+        is_explicit_prot = BS.normalize_rel_path(w).casefold() in allowed_prot
+        resolved = _validate_no_symlink_components(
+            cwd, w, run_id=run_id, brain=brain, allow_protected=is_explicit_prot
+        )
         cmd.extend(["--write", str(resolved)])
+
     for g in git_dirs or []:
         cmd.extend(["--git-dir", str(g)])
 
@@ -140,6 +216,16 @@ def regenerate_sbpl_profile(
     profile_path.parent.mkdir(parents=True, exist_ok=True)
     profile_path.write_text(res.stdout, encoding="utf-8")
     return profile_path
+
+
+def _snapshot_tree(root: pathlib.Path) -> dict[str, str]:
+    if not root.is_dir():
+        return {}
+    return {
+        p.relative_to(root).as_posix(): sha256_file(p)
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
 
 
 def execute_single_pane_respawn(
@@ -155,12 +241,15 @@ def execute_single_pane_respawn(
     stop_fn: Callable[[str], None],
     is_alive_fn: Callable[[str], bool],
     spawn_fn: Callable[[str, pathlib.Path, pathlib.Path], Any],
+    expected_leased_files: list[str] | None = None,
+    allow_protected_paths: set[str] | None = None,
+    git_dirs: list[pathlib.Path] | None = None,
     grace_timeout_seconds: float = 0.05,
     poll_interval_seconds: float = 0.01,
     deny_herdr_sock: str = "1",
     home_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
-    """Execute the full single-pane respawn sequence with credential preservation."""
+    """Execute the full single-pane respawn sequence with post-stop credential preservation check."""
     ready_file = run_dir / "READY"
     cp_path = run_dir / "checkpoint.md"
     deadline = time.monotonic() + grace_timeout_seconds
@@ -174,19 +263,17 @@ def execute_single_pane_respawn(
     if not cp_path.is_file():
         raise RespawnError(f"cannot respawn {brain!r}: checkpoint.md missing (timed_out={timed_out})")
 
-    # Snapshot engine-state credential files before stop to prove preservation
-    eng_state = host_cache / "engine-state"
-    cred_before = {
-        p.relative_to(eng_state).as_posix(): sha256_file(p)
-        for p in sorted(eng_state.rglob("*"))
-        if p.is_file()
-    } if eng_state.is_dir() else {}
-
     stop_fn(brain)
     if is_alive_fn(brain):
         raise RespawnError(f"refused respawn for {brain!r}: process still alive after stop")
 
-    verified_hashes = verify_leased_file_hashes(cp_path, repo_root)
+    # Snapshot engine-state AFTER process exit so live WAL close during stop_fn does not false-fail
+    eng_state = host_cache / "engine-state"
+    cred_after_stop = _snapshot_tree(eng_state)
+
+    verified_hashes = verify_leased_file_hashes(
+        cp_path, repo_root, expected_leased_files=expected_leased_files
+    )
 
     monitor_dir = repo_root / ".agents" / "sessions" / "runs" / run_id / "monitor"
     regenerate_sbpl_profile(
@@ -196,19 +283,18 @@ def execute_single_pane_respawn(
         run_dir=run_dir,
         host_cache=host_cache,
         write_set=new_write_set,
+        run_id=run_id,
+        brain=brain,
+        allow_protected_paths=allow_protected_paths,
+        git_dirs=git_dirs,
         monitor_dir=monitor_dir,
         deny_herdr_sock=deny_herdr_sock,
         home_dir=home_dir,
     )
 
-    # Confirm host-cache credentials were preserved intact across respawn
-    cred_after = {
-        p.relative_to(eng_state).as_posix(): sha256_file(p)
-        for p in sorted(eng_state.rglob("*"))
-        if p.is_file()
-    } if eng_state.is_dir() else {}
-    if cred_before != cred_after:
-        raise RespawnError("host-cache engine-state credentials were altered during respawn")
+    cred_before_spawn = _snapshot_tree(eng_state)
+    if cred_after_stop != cred_before_spawn:
+        raise RespawnError("host-cache engine-state credentials were altered during profile regeneration")
 
     spawn_result = spawn_fn(brain, profile_path, cp_path)
     if ready_file.is_file():
@@ -220,6 +306,6 @@ def execute_single_pane_respawn(
         "profile_path": str(profile_path),
         "checkpoint_path": str(cp_path),
         "verified_files": sorted(verified_hashes.keys()),
-        "credentials_preserved": len(cred_after),
+        "credentials_preserved": len(cred_before_spawn),
         "spawn_result": spawn_result,
     }

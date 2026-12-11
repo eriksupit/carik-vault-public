@@ -7,6 +7,7 @@ import fnmatch
 import json
 import pathlib
 import sys
+import unicodedata
 from typing import Any
 
 RISK_ORDER = {"R0": 0, "R1": 1, "R2": 2, "R3": 3}
@@ -15,9 +16,10 @@ VALID_ENFORCEMENT_TIERS = {"tier1-sandbox", "tier2-hooks", "tier3-advisory"}
 VALID_EFFECTS = {"none", "scratch", "durable", "git", "network", "external"}
 VALID_VERDICTS = {"PASS", "FAIL", "UNDETERMINED"}
 
-# Canonical fixed protected list (Design R8 L58, L130, L153)
+# Canonical fixed protected list (Design R8 L58, L130, L153), stored casefolded for APFS safety
 PROTECTED_EXACT = frozenset(
-    {
+    p.casefold()
+    for p in (
         ".git",
         ".agents/hooks.json",
         ".agents/policy.json",
@@ -30,36 +32,49 @@ PROTECTED_EXACT = frozenset(
         "AGENTS.md",
         "SCOPE.md",
         "WORKFLOW.md",
-    }
+    )
 )
 
-PROTECTED_PREFIXES = (
-    ".git/",
-    ".agents/skills/",
-    ".agents/hooks/",
-    ".agents/incidents/",
-    ".agents/memory/",
-    ".agents/sessions/runs/",
-    ".agents/sessions/pane-runs/",
-    "scripts/",
-    "profiles/",
-    "work/build/carik-source/",
-    ".claude/",
-    ".codex/",
-    ".pi/",
-    ".omp/",
+PROTECTED_PREFIXES = tuple(
+    p.casefold()
+    for p in (
+        ".git/",
+        ".agents/skills/",
+        ".agents/hooks/",
+        ".agents/incidents/",
+        ".agents/memory/",
+        ".agents/sessions/runs/",
+        ".agents/sessions/pane-runs/",
+        "scripts/",
+        "profiles/",
+        "work/build/carik-source/",
+        ".claude/",
+        ".codex/",
+        ".pi/",
+        ".omp/",
+    )
 )
 
 
 def normalize_rel_path(path: str) -> str:
-    p = path.strip().replace("\\", "/")
+    p = unicodedata.normalize("NFC", path).strip().replace("\\", "/")
     while p.startswith("./"):
         p = p[2:]
     p = p.rstrip("/")
     return p
 
 
+def _fold(path: str) -> str:
+    return normalize_rel_path(path).casefold()
+
+
 def is_safe_rel_path(path: str) -> bool:
+    if not isinstance(path, str):
+        return False
+    for ch in path:
+        cp = ord(ch)
+        if cp < 0x20 or (0x7F <= cp <= 0x9F):
+            return False
     p = normalize_rel_path(path)
     if not p or p in {".", ".."} or p.startswith("/"):
         return False
@@ -70,14 +85,16 @@ def is_safe_rel_path(path: str) -> bool:
 def is_own_run_dir(path: str, run_id: str, brain: str) -> bool:
     if not run_id or not brain:
         return False
-    p = normalize_rel_path(path)
-    own_prefix = f".agents/sessions/runs/{run_id}/{brain}"
+    p = _fold(path)
+    own_prefix = _fold(f".agents/sessions/runs/{run_id}/{brain}")
     return p == own_prefix or p.startswith(own_prefix + "/")
 
 
 def is_protected_path(path: str, *, run_id: str = "", brain: str = "") -> bool:
-    """Return True if path hits the fixed protected list (carving out requester's own run dir)."""
-    p = normalize_rel_path(path)
+    """Return True if path hits the fixed protected list (case-insensitive APFS safe, carving out own run dir)."""
+    if not is_safe_rel_path(path):
+        return True
+    p = _fold(path)
     if not p:
         return True
     if is_own_run_dir(p, run_id, brain):
@@ -85,7 +102,7 @@ def is_protected_path(path: str, *, run_id: str = "", brain: str = "") -> bool:
     if p in PROTECTED_EXACT:
         return True
     base = p.rsplit("/", 1)[-1]
-    if base == ".env" or base.startswith(".env."):
+    if base == ".env" or base.startswith(".env.") or base == ".envrc":
         return True
     for pref in PROTECTED_PREFIXES:
         bare = pref.rstrip("/")
@@ -95,14 +112,15 @@ def is_protected_path(path: str, *, run_id: str = "", brain: str = "") -> bool:
 
 
 def _glob_hits_or_ancestors_protected(glob_pat: str) -> str | None:
-    """Reject root-level **, protected paths, or any ancestor of a protected path."""
-    p = normalize_rel_path(glob_pat)
+    """Reject root-level **, protected paths, or any ancestor of a protected path (case-insensitive)."""
+    if not isinstance(glob_pat, str) or any(ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F for c in glob_pat):
+        return f"control characters rejected in write_envelope: {glob_pat!r}"
+    p = _fold(glob_pat)
     if not p or p in {"*", "**", "*/**", "./**"} or p.startswith("/"):
         return f"root-level or empty glob rejected: {glob_pat!r}"
     if ".." in p.split("/"):
         return f"parent traversal rejected: {glob_pat!r}"
 
-    # Strip trailing wildcard segments to inspect static prefix
     static = p
     for suffix in ("/**", "/*"):
         if static.endswith(suffix):
@@ -110,11 +128,9 @@ def _glob_hits_or_ancestors_protected(glob_pat: str) -> str | None:
     if not static or "*" in static.split("/")[0]:
         return f"root-level wildcard rejected: {glob_pat!r}"
 
-    # Reject if static prefix itself is protected
     if is_protected_path(static):
         return f"protected path rejected in write_envelope: {glob_pat!r}"
 
-    # Reject if static prefix is an ancestor of any protected exact path or prefix
     all_protected = list(PROTECTED_EXACT) + [x.rstrip("/") for x in PROTECTED_PREFIXES]
     for prot in all_protected:
         if prot == static or prot.startswith(static + "/"):
@@ -139,11 +155,11 @@ def validate_write_envelope(envelope: list[str]) -> list[str]:
 
 
 def path_in_envelope(path: str, envelope: list[str]) -> bool:
-    p = normalize_rel_path(path)
-    if not is_safe_rel_path(p):
+    if not is_safe_rel_path(path):
         return False
+    p = _fold(path)
     for pat in envelope:
-        np = normalize_rel_path(pat)
+        np = _fold(pat)
         if np.endswith("/**"):
             base = np[:-3]
             if p == base or p.startswith(base + "/"):
@@ -160,19 +176,13 @@ def derive_risk_class(
     run_id: str = "",
     brain: str = "",
 ) -> str:
-    """Monitor-derived risk class (ignores any brain-declared value).
-
-    R0: empty effective write_set and no side effects
-    R1: scratch-only writes/effects (under own run dir or scratch/)
-    R2: durable vault writes
-    R3: .git/, network, or external effects
-    """
+    """Monitor-derived risk class (ignores any brain-declared value)."""
     eff_set = {e.strip().lower() for e in effects if isinstance(e, str) and e.strip()}
     if eff_set & {"git", "network", "external"}:
         return "R3"
 
     effective_writes = [
-        normalize_rel_path(w)
+        _fold(w)
         for w in write_set
         if isinstance(w, str) and w.strip() and not is_own_run_dir(w, run_id, brain)
     ]
@@ -243,7 +253,7 @@ def build_session_brief(
     declared_risk_class: str | None = None,
 ) -> dict[str, Any]:
     """Build a normalized Session Brief whose risk_class is strictly monitor-derived."""
-    del declared_risk_class  # Explicitly ignored: monitor derives risk_class
+    del declared_risk_class
     eff = list(effects or [])
     adv = list(advisory_inputs or [])
     derived = derive_risk_class(write_set, eff, run_id=run_id, brain=brain)

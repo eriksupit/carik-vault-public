@@ -1,4 +1,5 @@
 import concurrent.futures
+import hashlib
 import importlib.util
 import os
 import pathlib
@@ -38,16 +39,21 @@ def _contract(max_expansions: int = 3) -> dict:
     }
 
 
+def _hash(c: dict) -> str:
+    return hashlib.sha256(RM.canonical_payload_bytes(c)).hexdigest()
+
+
 class TestM1AdaptiveExpansionSuite(unittest.TestCase):
     def test_01_grant_inside_envelope_via_checkpoint_ready_respawn(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp).resolve()
+            c = _contract()
             mon = RM.ReferenceMonitor(root, "r1")
-            _, digest = mon.submit_goal_contract(_contract())
+            _, digest = mon.submit_goal_contract(c)
             mon.submit_owner_command(f"approve {digest}")
 
-            mgr = LM.LeaseManager(root, "r1", _contract(), approved_contract_hash=digest)
-            mgr.grant_initial_lease("writer", "work/research/intake.md")
+            mgr = LM.LeaseManager(root, "r1", c, approved_contract_hash=digest, monitor=mon)
+            mgr.register_brain("writer", initial_write_set=["work/research/intake.md"], web_enabled=False)
             f1 = root / "work/research/intake.md"
             f1.parent.mkdir(parents=True)
             f1.write_text("v1\n", encoding="utf-8")
@@ -76,6 +82,7 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
                 host_cache=host_cache,
                 profile_path=root / "sandbox/writer.sb",
                 new_write_set=mgr.active_leases_for("writer"),
+                expected_leased_files=["work/research/intake.md"],
                 stop_fn=lambda b: alive.__setitem__(b, False),
                 is_alive_fn=lambda b: alive[b],
                 spawn_fn=lambda b, p, cp: "ok",
@@ -85,13 +92,17 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
 
     def test_02_outside_envelope_refused_pending_amendment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", _contract(), approved_contract_hash="h1")
+            c = _contract()
+            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", c, approved_contract_hash=_hash(c))
+            mgr.register_brain("writer", initial_write_set=["work/research/0.md"], web_enabled=False)
             res = mgr.request_expansion("writer", "notes/unapproved.md")
             self.assertEqual(res["status"], "requires_contract_amendment")
 
     def test_03_protected_path_refused_and_protected_grant_requires_approve(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", _contract(), approved_contract_hash="h1")
+            c = _contract()
+            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", c, approved_contract_hash=_hash(c))
+            mgr.register_brain("writer", initial_write_set=["work/research/0.md"], web_enabled=False)
             res = mgr.request_expansion("writer", "SCOPE.md")
             self.assertEqual(res["status"], "requires_protected_grant")
             block, digest = mgr.request_protected_grant("writer", "SCOPE.md", "amendment")
@@ -100,24 +111,27 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
 
     def test_04_overlapping_lease_queued_and_wait_for_cycle_blocked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", _contract(), approved_contract_hash="h1")
-            mgr.grant_initial_lease("a", "work/research/a.md")
-            mgr.grant_initial_lease("b", "work/research/b.md")
+            c = _contract()
+            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", c, approved_contract_hash=_hash(c))
+            mgr.register_brain("a", initial_write_set=["work/research/a.md"], web_enabled=False)
+            mgr.register_brain("b", initial_write_set=["work/research/b.md"], web_enabled=False)
             self.assertEqual(mgr.request_expansion("a", "work/research/b.md")["status"], "queued")
             cyc = mgr.request_expansion("b", "work/research/a.md")
             self.assertEqual(cyc["status"], "BLOCKED")
             self.assertIn("a", cyc["owner_only_fact"])
 
-    def test_05_symlink_swap_between_request_and_respawn_refused(self) -> None:
+    def test_05_leaf_and_parent_symlink_swap_between_request_and_respawn_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp).resolve()
             outside = root.parent / f"outside-{root.name}.txt"
             outside.write_text("secret\n", encoding="utf-8")
             try:
-                mgr = LM.LeaseManager(root, "r1", _contract(), approved_contract_hash="h1")
+                c = _contract()
+                mgr = LM.LeaseManager(root, "r1", c, approved_contract_hash=_hash(c))
+                mgr.register_brain("writer", initial_write_set=["work/research/0.md"], web_enabled=False)
                 self.assertEqual(mgr.request_expansion("writer", "work/research/swap.md")["status"], "granted")
 
-                # Swap target with symlink after lease grant, before respawn SBPL regeneration
+                # (a) Leaf symlink swap
                 swap = root / "work/research/swap.md"
                 swap.parent.mkdir(parents=True)
                 os.symlink(outside, swap)
@@ -143,14 +157,29 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
                         spawn_fn=lambda *_: "bad",
                         home_dir=root / "home",
                     )
+
+                # (b) Intermediate parent-directory symlink swap pointing to repo root -> AGENTS.md
+                os.symlink("../..", root / "work/research/sub")
+                with self.assertRaises(RC.RespawnError):
+                    RC.regenerate_sbpl_profile(
+                        profile_path=root / "sandbox/writer.sb",
+                        cwd=root,
+                        role="worker",
+                        run_dir=run_dir,
+                        host_cache=host_cache,
+                        write_set=["work/research/sub/AGENTS.md"],
+                        home_dir=root / "home",
+                    )
             finally:
                 if outside.exists():
                     outside.unlink()
 
     def test_06_holder_exit_required_before_reassignment_on_done_blocked_abandoned(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", _contract(), approved_contract_hash="h1")
-            mgr.grant_initial_lease("writer", "work/research/x.md")
+            c = _contract()
+            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", c, approved_contract_hash=_hash(c))
+            mgr.register_brain("writer", initial_write_set=["work/research/x.md"], web_enabled=False)
+            mgr.register_brain("peer", initial_write_set=["work/research/y.md"], web_enabled=False)
             for state in ("DONE", "BLOCKED", "ABANDONED"):
                 mgr.mark_state_change("writer", state)
                 self.assertEqual(mgr.request_expansion("peer", "work/research/x.md")["status"], "queued")
@@ -160,17 +189,20 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
     def test_07_max_expansions_keyed_to_run_brain_persists_across_respawn(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
-            mgr1 = LM.LeaseManager(root, "r1", _contract(max_expansions=1), approved_contract_hash="h1")
+            c = _contract(max_expansions=1)
+            mgr1 = LM.LeaseManager(root, "r1", c, approved_contract_hash=_hash(c))
+            mgr1.register_brain("writer", initial_write_set=["work/research/0.md"], web_enabled=False)
             self.assertEqual(mgr1.request_expansion("writer", "work/research/1.md")["status"], "granted")
-            mgr2 = LM.LeaseManager(root, "r1", _contract(max_expansions=1), approved_contract_hash="h1")
+            mgr2 = LM.LeaseManager(root, "r1", c, approved_contract_hash=_hash(c))
             self.assertEqual(mgr2.request_expansion("writer", "work/research/2.md")["status"], "refused")
 
     def test_08_tainted_session_auto_expansion_refused_monotonically(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
-            mgr = LM.LeaseManager(root, "r1", _contract(), approved_contract_hash="h1")
-            mgr.set_taint("writer", has_raw_kb_input=True)
-            mgr_after_respawn = LM.LeaseManager(root, "r1", _contract(), approved_contract_hash="h1")
+            c = _contract()
+            mgr = LM.LeaseManager(root, "r1", c, approved_contract_hash=_hash(c))
+            mgr.register_brain("writer", initial_write_set=["work/research/0.md"], web_enabled=False, has_raw_kb_input=True)
+            mgr_after_respawn = LM.LeaseManager(root, "r1", c, approved_contract_hash=_hash(c))
             self.assertTrue(mgr_after_respawn.set_taint("writer", web_enabled=False, has_raw_kb_input=False))
             self.assertEqual(
                 mgr_after_respawn.request_expansion("writer", "work/research/t.md")["status"],
@@ -182,8 +214,11 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
         self.assertTrue(BS.validate_write_envelope([".agents/**"]))
         self.assertTrue(BS.validate_write_envelope([".agents/sessions/runs/**"]))
         self.assertTrue(BS.validate_write_envelope(["SCOPE.md"]))
+        self.assertTrue(BS.validate_write_envelope(["work/Build/**"]))
         with tempfile.TemporaryDirectory() as tmp:
-            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", _contract(), approved_contract_hash="h1")
+            c = _contract()
+            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", c, approved_contract_hash=_hash(c))
+            mgr.register_brain("writer", initial_write_set=["work/research/0.md"], web_enabled=False)
             self.assertEqual(
                 mgr.request_expansion("writer", ".agents/sessions/runs/r1/oracle/posts/1.md")["status"],
                 "refused",
@@ -191,24 +226,25 @@ class TestM1AdaptiveExpansionSuite(unittest.TestCase):
 
     def test_10_read_only_brain_first_durable_write_requires_owner_approve(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", _contract(), approved_contract_hash="h1")
-            mgr.register_read_only_brain("oracle")
+            c = _contract()
+            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", c, approved_contract_hash=_hash(c))
+            mgr.register_brain("oracle", initial_write_set=[], web_enabled=False)
             res = mgr.request_expansion("oracle", "work/research/note.md")
             self.assertEqual(res["status"], "requires_owner_approval")
             self.assertIn("read-only", res["reason"])
 
     def test_11_concurrent_requests_race_resolved_deterministically(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", _contract(), approved_contract_hash="h1")
-            results = []
-            for brain in ("brain-1", "brain-2"):
-                results.append(mgr.request_expansion(brain, "work/research/shared.md")["status"])
+            c = _contract()
+            mgr = LM.LeaseManager(pathlib.Path(tmp), "r1", c, approved_contract_hash=_hash(c))
+            mgr.register_brain("brain-1", initial_write_set=["work/research/b1.md"], web_enabled=False)
+            mgr.register_brain("brain-2", initial_write_set=["work/research/b2.md"], web_enabled=False)
+            results = [mgr.request_expansion(b, "work/research/shared.md")["status"] for b in ("brain-1", "brain-2")]
             self.assertEqual(results, ["granted", "queued"])
 
     def test_12_respawn_credential_preservation_and_two_pane_concurrent_turn(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp).resolve()
-            outcomes = []
 
             def run_pane_respawn(brain: str) -> dict:
                 run_dir = root / ".agents/sessions/runs/r1" / brain

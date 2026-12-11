@@ -1,6 +1,6 @@
 #!/bin/bash
 # Out-of-sandbox launcher for Carik Reference Monitor (M1 Task 2.1).
-# Usage: run-start.sh <run_id> <contract.json> [--sweep-stale]
+# Usage: run-start.sh <run_id> <contract.json> [--sweep-stale] [--render-only]
 # Must be invoked from an unsandboxed owner shell (never inside a pane sandbox).
 set -o pipefail
 
@@ -8,15 +8,25 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 MONITOR_PY="$SCRIPT_DIR/reference-monitor.py"
 die() { echo "run-start: $*" >&2; exit 1; }
 
-[ $# -ge 2 ] || die "usage: run-start.sh <run_id> <contract.json> [--sweep-stale]"
+[ $# -ge 2 ] || die "usage: run-start.sh <run_id> <contract.json> [--sweep-stale] [--render-only]"
 run_id=$1
 contract=$2
 shift 2
 
 case "$run_id" in
-  "" | *[!A-Za-z0-9._-]*) die "invalid run_id: $run_id" ;;
+  "" | "." | ".." | *[!A-Za-z0-9._-]*) die "invalid run_id: $run_id" ;;
 esac
 [ -f "$contract" ] || die "contract file not found: $contract"
+
+sweep_stale=0
+render_only=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --sweep-stale) sweep_stale=1; shift ;;
+    --render-only) render_only=1; shift ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
 
 # Refuse execution if already inside a nested sandbox-exec
 if [ "$(uname -s)" = "Darwin" ]; then
@@ -24,15 +34,32 @@ if [ "$(uname -s)" = "Darwin" ]; then
     die "refusing to start Reference Monitor inside a sandbox (run from owner shell)"
 fi
 
-if [ "$1" = "--sweep-stale" ]; then
-  cache_root="${HOME}/Library/Caches/carik-runs"
-  if [ -d "$cache_root" ]; then
-    find "$cache_root" -mindepth 1 -maxdepth 1 -type d ! -name "$run_id" -exec rm -rf {} + 2>/dev/null || true
-  fi
+# Interactive approvals require PM_DENY_HERDR_SOCK=1 so panes cannot forge monitor pane input
+if [ "$render_only" -eq 0 ] && [ "${PM_DENY_HERDR_SOCK:-0}" != "1" ]; then
+  die "refusing interactive approval loop without PM_DENY_HERDR_SOCK=1 (pass --render-only for preview)"
 fi
 
 cwd=$(pwd -P)
+vault_slug=$(basename "$cwd")
+
+if [ "$sweep_stale" -eq 1 ]; then
+  # Sweep ONLY terminal runs belonging to THIS vault that have an explicit terminal.flag in monitor dir
+  cache_root="${HOME}/Library/Caches/carik-runs"
+  if [ -d "$cache_root" ]; then
+    for old_run_dir in "$cwd/.agents/sessions/runs"/*; do
+      [ -d "$old_run_dir" ] || continue
+      old_id=$(basename "$old_run_dir")
+      [ "$old_id" = "$run_id" ] && continue
+      if [ -f "$old_run_dir/monitor/terminal.flag" ]; then
+        rm -rf "$cache_root/$old_id" "$cache_root/$vault_slug-$old_id" 2>/dev/null || true
+      fi
+    done
+  fi
+fi
+
 monitor_dir="$cwd/.agents/sessions/runs/$run_id/monitor"
 mkdir -p "$monitor_dir" && chmod 700 "$monitor_dir" || die "cannot create $monitor_dir"
 
-exec python3 -B "$MONITOR_PY" --repo-root "$cwd" --run-id "$run_id" --contract "$contract"
+extra_args=()
+[ "$render_only" -eq 1 ] && extra_args+=(--render-only)
+exec python3 -B "$MONITOR_PY" --repo-root "$cwd" --run-id "$run_id" --contract "$contract" "${extra_args[@]}"

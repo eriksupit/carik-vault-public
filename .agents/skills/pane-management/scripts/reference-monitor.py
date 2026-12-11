@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Out-of-sandbox Reference Monitor core: Goal Contract gate, untrusted request ingress,
-fail-closed UTF-8/C0-C1/bidi approval renderer, and break-glass override (M1 Task 2.1).
+fail-closed UTF-8/C0-C1/bidi approval renderer, unified approval registry, and one-shot
+break-glass override (M1 Task 2.1).
 """
 from __future__ import annotations
 
@@ -51,8 +52,8 @@ class MonitorError(Exception):
 
 
 def validate_safe_display_text(raw: bytes | str) -> str:
-    """Fail-closed check: require valid UTF-8 and refuse C0/C1 control bytes (except \\n, \\t)
-    and Unicode bidi/format override codepoints so rendered text matches hashed bytes 1:1.
+    """Fail-closed check: require valid UTF-8 (no surrogates), refuse C0/C1 control bytes
+    (except \\n, \\t) and Unicode format/bidi codepoints so rendered text matches hashed bytes 1:1.
     """
     if isinstance(raw, bytes):
         try:
@@ -60,24 +61,30 @@ def validate_safe_display_text(raw: bytes | str) -> str:
         except UnicodeDecodeError as exc:
             raise MonitorError(f"invalid UTF-8 payload refused: {exc}") from exc
     else:
+        try:
+            raw.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise MonitorError(f"invalid Unicode surrogate refused: {exc}") from exc
         text = raw
 
     for idx, ch in enumerate(text):
         cp = ord(ch)
         if ch in ("\n", "\t"):
             continue
-        if cp < 0x20 or (0x7F <= cp <= 0x9F):
-            raise MonitorError(f"forbidden C0/C1 control codepoint U+{cp:04X} at offset {idx}")
+        if cp < 0x20 or (0x7F <= cp <= 0x9F) or cp in (0x2028, 0x2029):
+            raise MonitorError(f"forbidden C0/C1/line-sep control codepoint U+{cp:04X} at offset {idx}")
         if cp in BIDI_CONTROL_CODEPOINTS or unicodedata.category(ch) == "Cf":
             raise MonitorError(f"forbidden Unicode format/bidi codepoint U+{cp:04X} at offset {idx}")
     return text
 
 
 def canonical_payload_bytes(payload: dict[str, Any]) -> bytes:
-    serialized = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
-    raw = serialized.encode("utf-8")
-    validate_safe_display_text(raw)
-    return raw
+    try:
+        serialized = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+        validate_safe_display_text(serialized)
+        return serialized.encode("utf-8", errors="strict")
+    except (TypeError, ValueError, RecursionError, UnicodeEncodeError) as exc:
+        raise MonitorError(f"payload cannot be canonically encoded: {exc}") from exc
 
 
 def render_approval_block(kind: str, payload: dict[str, Any]) -> tuple[str, str]:
@@ -98,8 +105,8 @@ def render_approval_block(kind: str, payload: dict[str, Any]) -> tuple[str, str]
 
 
 def read_untrusted_request(req_path: pathlib.Path, *, expected_brain: str) -> dict[str, Any]:
-    """Open request JSON with O_NOFOLLOW, cap size, validate safe text, and derive
-    requester identity strictly from the directory name (never from JSON content).
+    """Open request JSON with O_NOFOLLOW, cap size, validate safe text, catch RecursionError,
+    and derive requester identity strictly from the directory name.
     """
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
@@ -119,12 +126,11 @@ def read_untrusted_request(req_path: pathlib.Path, *, expected_brain: str) -> di
     text = validate_safe_display_text(raw)
     try:
         data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise MonitorError(f"invalid JSON in request {req_path}: {exc}") from exc
+    except (json.JSONDecodeError, RecursionError, ValueError) as exc:
+        raise MonitorError(f"invalid or deeply nested JSON in request {req_path}: {exc}") from exc
     if not isinstance(data, dict):
         raise MonitorError("request JSON must be an object")
 
-    # Identity is OS-enforced by write directory, never self-asserted inside JSON
     data = dict(data)
     data["_requester_brain"] = expected_brain
     data["_request_file"] = str(req_path)
@@ -132,9 +138,11 @@ def read_untrusted_request(req_path: pathlib.Path, *, expected_brain: str) -> di
 
 
 class ReferenceMonitor:
-    """Out-of-sandbox Reference Monitor owning the append-only ledger and approval gates."""
+    """Out-of-sandbox Reference Monitor owning the append-only ledger, unified approval registry,
+    and one-shot action-scoped break-glass overrides.
+    """
 
-    def __init__(self, repo_root: pathlib.Path, run_id: str) -> None:
+    def __init__(self, repo_root: pathlib.Path, run_id: str, *, replay_ledger: bool = False) -> None:
         self.repo_root = repo_root.resolve()
         self.run_id = run_id
         self.monitor_dir = self.repo_root / ".agents" / "sessions" / "runs" / run_id / "monitor"
@@ -144,7 +152,9 @@ class ReferenceMonitor:
         self.approved_contract_hash: str | None = None
         self.approved_contract: dict[str, Any] | None = None
         self.overrides: list[dict[str, Any]] = []
-        self._load_ledger()
+        self.active_overrides: list[dict[str, Any]] = []
+        if replay_ledger:
+            self._load_ledger()
 
     def _append_ledger(self, record: dict[str, Any]) -> None:
         entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **record}
@@ -158,27 +168,43 @@ class ReferenceMonitor:
         for line in self.ledger_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
-            rec = json.loads(line)
+            try:
+                rec = json.loads(line)
+            except (json.JSONDecodeError, RecursionError):
+                continue
             ev = rec.get("event")
             if ev == "goal_contract_approved":
-                self.approved_contract_hash = rec["sha256"]
-                self.approved_contract = rec["contract"]
+                contract = rec.get("contract")
+                claimed = rec.get("sha256")
+                if isinstance(contract, dict) and isinstance(claimed, str):
+                    try:
+                        recomputed = hashlib.sha256(canonical_payload_bytes(contract)).hexdigest()
+                    except MonitorError:
+                        continue
+                    if recomputed == claimed and not BS.validate_goal_contract(contract):
+                        self.approved_contract_hash = claimed
+                        self.approved_contract = contract
             elif ev == "owner_override":
+                # Audit record only: NEVER re-arm active_overrides from disk
                 self.overrides.append(rec)
+
+    def register_pending_approval(self, kind: str, payload: dict[str, Any]) -> tuple[str, str]:
+        """Unified approval registry entry for any owner-gated action (goal_contract, protected_grant, etc.)."""
+        block, digest = render_approval_block(kind, payload)
+        self.pending_approvals[digest] = {"kind": kind, "payload": payload}
+        self._append_ledger({"event": f"{kind}_rendered", "sha256": digest})
+        return block, digest
 
     def submit_goal_contract(self, contract: dict[str, Any]) -> tuple[str, str]:
         """Exempt from pre-existing Goal Contract gate (breaks circularity)."""
         errs = BS.validate_goal_contract(contract)
         if errs:
             raise MonitorError("Goal Contract rejected: " + "; ".join(errs))
-        block, digest = render_approval_block("goal_contract", contract)
-        self.pending_approvals[digest] = {"kind": "goal_contract", "payload": contract}
-        self._append_ledger({"event": "goal_contract_rendered", "sha256": digest})
-        return block, digest
+        return self.register_pending_approval("goal_contract", contract)
 
     def submit_owner_command(self, line: str) -> dict[str, Any]:
         """Process typed owner command directly in the monitor pane:
-        'approve <sha256>' or 'override <reason>'.
+        'approve <sha256>' or one-shot break-glass 'override <reason>'.
         """
         cmd = validate_safe_display_text(line).strip()
         if cmd.startswith("approve "):
@@ -205,37 +231,64 @@ class ReferenceMonitor:
                         "payload": pending["payload"],
                     }
                 )
-            return {"status": "approved", "kind": pending["kind"], "sha256": digest}
+            return {
+                "status": "approved",
+                "kind": pending["kind"],
+                "sha256": digest,
+                "payload": pending["payload"],
+            }
 
         if cmd.startswith("override "):
             reason = cmd[len("override ") :].strip()
             if not reason:
                 raise MonitorError("override requires a non-empty reason")
-            rec = {"event": "owner_override", "reason": reason}
+            override_id = f"ovr-{len(self.overrides) + 1}"
+            rec = {"event": "owner_override", "override_id": override_id, "reason": reason}
             self.overrides.append(rec)
+            self.active_overrides.append(rec)
             self._append_ledger(rec)
-            return {"status": "overridden", "reason": reason}
+            return {"status": "overridden", "override_id": override_id, "reason": reason}
 
         raise MonitorError(f"unrecognized owner command: {cmd!r}")
 
     def require_goal_contract(self, action: str) -> str:
-        """Gate every mediated action (spawn, phase_advance, write_grant, protected_grant)
-        behind an owner-approved Goal Contract hash.
+        """Gate every mediated action behind an owner-approved Goal Contract hash,
+        or consume a one-shot break-glass override token.
         """
         if action in {"goal_contract_render", "owner_override"}:
             return "exempt"
-        if not self.approved_contract_hash:
-            raise MonitorError(f"action {action!r} refused: no owner-approved Goal Contract hash in ledger")
-        return self.approved_contract_hash
+        if self.approved_contract_hash:
+            return self.approved_contract_hash
+        if self.active_overrides:
+            tok = self.active_overrides.pop(0)
+            self._append_ledger(
+                {
+                    "event": "override_consumed",
+                    "override_id": tok.get("override_id", "ovr"),
+                    "action": action,
+                    "reason": tok.get("reason", ""),
+                }
+            )
+            return f"override:{tok.get('override_id', 'ovr')}"
+        raise MonitorError(f"action {action!r} refused: no owner-approved Goal Contract hash in ledger")
 
-    def ingest_brain_requests(self, brain: str) -> list[dict[str, Any]]:
+    def ingest_brain_requests(self, brain: str) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+        """Ingest all *.json requests for brain, isolating per-file errors so one malformed
+        request never crashes the monitor or blocks sibling requests.
+        """
         req_dir = self.repo_root / ".agents" / "sessions" / "runs" / self.run_id / brain / "requests"
+        if req_dir.is_symlink():
+            return [], [{"file": str(req_dir), "error": "symlinked requests directory refused"}]
         if not req_dir.is_dir():
-            return []
+            return [], []
         loaded: list[dict[str, Any]] = []
+        errors: list[dict[str, str]] = []
         for req_file in sorted(req_dir.glob("*.json")):
-            loaded.append(read_untrusted_request(req_file, expected_brain=brain))
-        return loaded
+            try:
+                loaded.append(read_untrusted_request(req_file, expected_brain=brain))
+            except Exception as exc:
+                errors.append({"file": str(req_file), "error": str(exc)})
+        return loaded, errors
 
 
 def main(argv: list[str] | None = None) -> int:

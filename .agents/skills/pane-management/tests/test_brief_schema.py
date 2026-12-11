@@ -51,15 +51,23 @@ class TestBriefSchema(unittest.TestCase):
             [".agents/sessions/runs/**"],
             [".agents/sessions/pane-runs/**"],
             ["scripts/**"],
+            ["Scripts/**"],
             ["profiles/**"],
             ["work/build/carik-source/**"],
+            ["work/Build/**"],
             ["SCOPE.md"],
+            ["scope.md"],
+            ["agents.md"],
             ["WORKFLOW.md"],
             [".claude/**"],
             [".env.local"],
+            [".envrc"],
         ):
             errs = BS.validate_write_envelope(bad)
             self.assertTrue(errs, f"expected write_envelope rejection for {bad}")
+        self.assertTrue(BS.is_protected_path("work/Build/carik-source/AGENTS.md"))
+        self.assertTrue(BS.is_protected_path("agents.md"))
+        self.assertFalse(BS.is_safe_rel_path("work/bad\x00name.md"))
 
     def test_risk_class_is_monitor_derived_and_ignores_declared_value(self) -> None:
         c = _valid_contract()
