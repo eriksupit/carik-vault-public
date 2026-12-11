@@ -75,15 +75,33 @@ def _scalar(lines: list[str], index: int, raw: str, path: Path, field: str) -> t
         else:
             parsed = "\n".join(chunks)
         return parsed.rstrip("\n") if value.endswith("-") else parsed, cursor
-    if not value:
-        raise SkillValidationError(f"{path}: {field} is empty")
     if value.startswith(("'", '"')):
         return _decode_quoted(value, path), index + 1
-    if ": " in value:
-        raise SkillValidationError(f"{path}: plain {field} contains an unquoted ': ' sequence")
-    if " #" in value:
-        raise SkillValidationError(f"{path}: plain {field} contains an unquoted comment")
-    return value, index + 1
+    # Plain scalar: YAML folds indented continuation lines into one value, joining
+    # adjacent lines with a space and turning each blank line into a newline.
+    parts = [value] if value else []
+    cursor = index + 1
+    while cursor < len(lines) and (lines[cursor].startswith((" ", "\t")) or not lines[cursor].strip()):
+        parts.append(lines[cursor].strip())
+        cursor += 1
+    while parts and not parts[-1]:
+        parts.pop()
+    if not parts:
+        raise SkillValidationError(f"{path}: {field} is empty")
+    folded = ""
+    for part in parts:
+        if not part:
+            folded += "\n"
+        elif folded and not folded.endswith("\n"):
+            folded += " " + part
+        else:
+            folded += part
+    for part in parts:
+        if ": " in part:
+            raise SkillValidationError(f"{path}: plain {field} contains an unquoted ': ' sequence")
+        if " #" in part:
+            raise SkillValidationError(f"{path}: plain {field} contains an unquoted comment")
+    return folded, cursor
 
 
 def parse_skill_metadata(path: Path) -> SkillMetadata:
