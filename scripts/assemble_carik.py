@@ -38,6 +38,9 @@ def _assert_within_build(path: Path) -> Path:
 
 
 def _is_excluded(rel_path: Path, patterns: list[str]) -> bool:
+    posix = rel_path.as_posix()
+    if posix == ".agents/sessions/runs" or posix.startswith(".agents/sessions/runs/"):
+        return True
     for part in rel_path.parts:
         for pat in patterns:
             if fnmatch.fnmatch(part, pat):
@@ -147,6 +150,10 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
         leaked_inc = sorted(name for name in actual if name.startswith(inc_prefix))
         if leaked_inc:
             raise ValueError(f"Incident data leaked into release ZIP: {leaked_inc[:5]}")
+        runs_prefix = f"{zip_prefix}/.agents/sessions/runs/"
+        leaked_runs = sorted(name for name in actual if name.startswith(runs_prefix))
+        if leaked_runs:
+            raise ValueError(f"Session runs data leaked into release ZIP: {leaked_runs[:5]}")
         if (package_dir / ".agents" / "incidents").is_dir():
             if inc_prefix not in zf.namelist():
                 raise ValueError(f"Missing empty incident directory entry in ZIP: {inc_prefix}")

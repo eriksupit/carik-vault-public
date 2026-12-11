@@ -37,6 +37,7 @@ target/
 .agents/approvals/
 .agents/telemetry/
 .agents/sessions/workers/
+.agents/sessions/runs/
 .pi/
 
 # Owner persona and private backups (never shared)
