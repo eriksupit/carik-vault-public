@@ -10,6 +10,7 @@ deterministic software engineering).
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -334,6 +335,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
     scripts_dest.mkdir(exist_ok=True)
     for sname in (
         "prose_style_audit.py",
+        "preview_artifact.py",
         "spawn_vault.py",
         "test_spawn_vault.py",
         "governance_store.py",
@@ -345,6 +347,23 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         src_s = vault_root / "scripts" / sname
         if src_s.is_file():
             shutil.copy2(src_s, scripts_dest / sname)
+
+    # Preview stylesheet: copy from source if present, else generate via preview_artifact.py
+    previews_dest = target_dir / ".agents" / "previews"
+    src_preview_css = vault_root / ".agents" / "previews" / "style.css"
+    if src_preview_css.is_file():
+        previews_dest.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_preview_css, previews_dest / "style.css")
+    else:
+        preview_script = scripts_dest / "preview_artifact.py"
+        if preview_script.is_file():
+            spec = importlib.util.spec_from_file_location("_carik_preview_artifact", preview_script)
+            if spec is not None and spec.loader is not None:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                ensure_fn = getattr(mod, "ensure_preview_assets", None)
+                if callable(ensure_fn):
+                    ensure_fn(previews_dest)
 
     for rel in (
         ".agents/Indonesian-Logic-Language.md",
@@ -419,7 +438,6 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         "upstream_skills": copied_skills,
         "upstream_owned_paths": [
             "CARIK-CHARTER.md",
-            "CREATIVE-LAW.md",
             ".agents/carik-release.json",
             ".agents/commands/",
             ".agents/hooks.json",
@@ -438,6 +456,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             "AGENTS.md",
             "README.md",
             "WORKFLOW.md",
+            "CREATIVE-LAW.md",
             "MULAI-DARI-SINI.md",
             "CLAUDE.md",
             "SCOPE.md",
@@ -456,6 +475,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             ".agents/update-protect.txt",
             ".agents/Incidents.md",
             ".agents/archive/",
+            ".agents/previews/",
             ".agents/sessions/",
             ".agents/incidents/",
             ".obsidian/",

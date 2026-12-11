@@ -306,6 +306,7 @@ def _populate_staging(
             ".agents/update-protect.txt",
             ".agents/Incidents.md",
             ".agents/incidents/",
+            ".agents/sessions/",
             ".agents/archive/",
             ".obsidian/",
         ],

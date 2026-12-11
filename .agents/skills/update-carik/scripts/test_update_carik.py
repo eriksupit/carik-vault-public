@@ -651,6 +651,66 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIsNotNone(res_dirty["dirty_git_warning"])
         self.assertIn("1 uncommitted Git path(s)", res_dirty["dirty_git_warning"])
 
+    def test_app_build_protects_creative_law(self) -> None:
+        app_src = self.make_app_build_source("app-src-law")
+        write(app_src / "CREATIVE-LAW.md", "FACTORY CARIK LAW\n")
+        tgt = self.root / "app-child-law"
+        write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+        write(tgt / "CREATIVE-LAW.md", "CHILD PROJECT CREATIVE LAW\n")
+
+        res = update_carik.run_update(tgt, app_src, False, None, True)
+        self.assertEqual(res["status"], "applied", res)
+        self.assertEqual((tgt / "CREATIVE-LAW.md").read_text(), "CHILD PROJECT CREATIVE LAW\n")
+        self.assertNotIn("CREATIVE-LAW.md", res["updated"])
+        self.assertIn("CREATIVE-LAW.md", res["protected_with_upstream_changes"])
+
+    def test_app_build_seeds_preview_css_and_protects_previews(self) -> None:
+        # 1. Source without .agents/previews/style.css (like GitHub main.zip) falls back to DEFAULT_CSS AST
+        app_src_git = self.make_app_build_source("app-src-preview-git")
+        write(app_src_git / "scripts/preview_artifact.py", 'DEFAULT_CSS = ":root { --bg: #fff; }\\n"\n')
+        tgt_missing = self.root / "app-child-preview-missing"
+        write(tgt_missing / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(tgt_missing / "CARIK-CHARTER.md", "CHARTER v1\n")
+        write(tgt_missing / ".agents/previews/local-note.html", "<h1>LOCAL PREVIEW</h1>\n")
+
+        res_seed = update_carik.run_update(tgt_missing, app_src_git, False, None, True)
+        self.assertEqual(res_seed["status"], "applied", res_seed)
+        self.assertIn(".agents/previews/style.css", res_seed["added"])
+        self.assertEqual((tgt_missing / ".agents/previews/style.css").read_text(), ":root { --bg: #fff; }\n")
+        self.assertEqual((tgt_missing / ".agents/previews/local-note.html").read_text(), "<h1>LOCAL PREVIEW</h1>\n")
+
+        # 2. Existing custom style.css is never overwritten (even when source has style.css on disk)
+        app_src_local = self.make_app_build_source("app-src-preview-local")
+        write(app_src_local / ".agents/previews/style.css", "UPSTREAM CSS\n")
+        write(app_src_local / ".agents/previews/factory.html", "<h1>FACTORY HTML</h1>\n")
+        tgt_custom = self.root / "app-child-preview-custom"
+        write(tgt_custom / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(tgt_custom / "CARIK-CHARTER.md", "CHARTER v1\n")
+        write(tgt_custom / ".agents/previews/style.css", "CUSTOM CSS\n")
+
+        res_keep = update_carik.run_update(tgt_custom, app_src_local, False, None, True)
+        self.assertEqual(res_keep["status"], "applied", res_keep)
+        self.assertEqual((tgt_custom / ".agents/previews/style.css").read_text(), "CUSTOM CSS\n")
+        self.assertIn(".agents/previews/style.css", res_keep["protected_with_upstream_changes"])
+        self.assertFalse((tgt_custom / ".agents/previews/factory.html").exists())
+
+    def test_public_protects_sessions_directory(self) -> None:
+        tgt = self.root / "pub-sessions"
+        write(tgt / "AGENTS.md", "AGENTS v1\n")
+        write(tgt / ".agents/sessions/2026-12-12--notes-scratchpad.md", "USER SCRATCHPAD\n")
+        rel = self.make_release(
+            "pub-rel-sessions",
+            "AGENTS v2\n",
+            owned_extra=[".agents/sessions/2026-12-12--notes-scratchpad.md"],
+        )
+        write(rel / ".agents/sessions/2026-12-12--notes-scratchpad.md", "UPSTREAM OVERWRITE\n")
+
+        res = update_carik.run_update(tgt, rel, False, None, True)
+        self.assertEqual(res["status"], "applied", res)
+        self.assertEqual((tgt / ".agents/sessions/2026-12-12--notes-scratchpad.md").read_text(), "USER SCRATCHPAD\n")
+        self.assertNotIn(".agents/sessions/2026-12-12--notes-scratchpad.md", res["updated"])
+
 
 if __name__ == "__main__":
     unittest.main()

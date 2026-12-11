@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -671,6 +672,77 @@ class TestSpawnVault(unittest.TestCase):
         ok2, msg2 = spawn_vault.spawn_vault(target_dir=target2, project_name="Sterile Inc 2", vault_source=source)
         self.assertTrue(ok2, msg2)
         self.assertEqual(b"", (target2 / ".agents" / "incidents" / ".gitkeep").read_bytes())
+
+    def test_spawn_includes_preview_assets_and_passes_preview_hooks(self):
+        if spawn_vault is None:
+            self.skipTest("spawn_vault not yet implemented")
+
+        target = self.temp_dir / "preview-child-vault"
+        ok, msg = spawn_vault.spawn_vault(
+            target_dir=target,
+            project_name="Preview Child",
+            vault_source=VAULT_ROOT,
+        )
+        self.assertTrue(ok, msg)
+
+        self.assertTrue((target / "scripts" / "preview_artifact.py").is_file())
+        self.assertTrue((target / ".agents" / "previews" / "style.css").is_file())
+
+        gitignore_text = (target / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(".agents/previews/*", gitignore_text)
+        self.assertIn("!.agents/previews/style.css", gitignore_text)
+
+        # Initialize git in the spawned child vault to verify .gitignore rules and preview hook tests
+        subprocess.run(["git", "init", "-q"], cwd=target, check=True)
+        ign_html = subprocess.run(
+            ["git", "check-ignore", "-q", "--no-index", ".agents/previews/preview.html"],
+            cwd=target,
+            check=False,
+        )
+        self.assertEqual(ign_html.returncode, 0, "HTML previews must remain git-ignored in child vault")
+        ign_css = subprocess.run(
+            ["git", "check-ignore", "-q", "--no-index", ".agents/previews/style.css"],
+            cwd=target,
+            check=False,
+        )
+        self.assertNotEqual(ign_css.returncode, 0, ".agents/previews/style.css must not be git-ignored")
+
+        for hook_test in ("test_preview_style.py", "test_preview_artifact.py"):
+            res = subprocess.run(
+                [sys.executable, "-B", str(target / ".agents" / "hooks" / hook_test)],
+                cwd=target,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                res.returncode,
+                0,
+                f"{hook_test} failed in spawned child vault:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}",
+            )
+
+    def test_spawn_generates_preview_style_when_missing_in_source(self):
+        if spawn_vault is None:
+            self.skipTest("spawn_vault not yet implemented")
+
+        source = self.temp_dir / "fresh-clone-source"
+        shutil.copytree(
+            VAULT_ROOT,
+            source,
+            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".DS_Store", "carik", "previews"),
+        )
+        self.assertFalse((source / ".agents" / "previews" / "style.css").exists())
+
+        target = self.temp_dir / "fresh-clone-child"
+        ok, msg = spawn_vault.spawn_vault(
+            target_dir=target,
+            project_name="Fresh Clone Child",
+            vault_source=source,
+        )
+        self.assertTrue(ok, msg)
+        css_file = target / ".agents" / "previews" / "style.css"
+        self.assertTrue(css_file.is_file(), "style.css must be generated even when absent in vault_source")
+        self.assertIn(":root", css_file.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

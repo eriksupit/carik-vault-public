@@ -15,6 +15,7 @@ Uses Python standard library only (zero external dependencies):
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import fnmatch
 import hashlib
@@ -54,13 +55,13 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/update-protect.txt",
     ".agents/Incidents.md",
     ".agents/incidents/",
+    ".agents/sessions/",
     ".agents/archive/",
     ".obsidian/",
 )
 
 APP_BUILD_UPSTREAM_OWNED_PATHS = (
     "CARIK-CHARTER.md",
-    "CREATIVE-LAW.md",
     ".agents/carik-release.json",
     ".agents/commands/",
     ".agents/hooks.json",
@@ -80,6 +81,7 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     "AGENTS.md",
     "README.md",
     "WORKFLOW.md",
+    "CREATIVE-LAW.md",
     "MULAI-DARI-SINI.md",
     "CLAUDE.md",
     "SCOPE.md",
@@ -98,6 +100,7 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     ".agents/update-protect.txt",
     ".agents/Incidents.md",
     ".agents/archive/",
+    ".agents/previews/",
     ".agents/sessions/",
     ".agents/incidents/",
     ".obsidian/",
@@ -106,9 +109,9 @@ APP_BUILD_PROTECTED_USER_PATHS = (
 APP_BUILD_EXCLUDE_PATTERNS = ("test_*.py", "__pycache__", "*.pyc", ".DS_Store", "openai.yaml", ".git")
 APP_BUILD_EXCLUDE_PATHS = ("scripts/assemble_carik.py",)
 
-# Protected continuity files a migrated child vault may lack; copied only if absent.
+# Protected continuity/asset files a migrated child vault may lack; copied only if absent.
 SEED_IF_MISSING = ("SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md", ".agents/SOUL.md")
-APP_BUILD_SEED_IF_MISSING = (".agents/SOUL.md",)
+APP_BUILD_SEED_IF_MISSING = (".agents/SOUL.md", ".agents/previews/style.css")
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -361,6 +364,24 @@ def _merge_skill_manifest(src_bytes: bytes, dst_path: Path, upstream_skills: set
     return (json.dumps(merged, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
+def _extract_default_preview_css(release_root: Path) -> bytes | None:
+    """Read DEFAULT_CSS from scripts/preview_artifact.py statically via AST (no execution)."""
+    script_path = release_root / "scripts" / "preview_artifact.py"
+    if not script_path.is_file() or script_path.is_symlink():
+        return None
+    try:
+        tree = ast.parse(script_path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "DEFAULT_CSS":
+                    if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                        return node.value.value.encode("utf-8")
+    return None
+
+
 def _has_symlink(target_root: Path, rel_posix: str) -> bool:
     cur = target_root
     for part in rel_posix.split("/"):
@@ -386,6 +407,7 @@ def _ownership_drift(target_root: Path, rels: list[str], release_meta: dict[str,
         rel
         for rel in rels
         if rel not in SEED_IF_MISSING
+        and rel not in APP_BUILD_SEED_IF_MISSING
         and rel != ".agents/carik-release.json"
         and os.path.lexists(target_root / rel)
         and not _is_upstream_allowed(rel, owned, skills, [])
@@ -630,6 +652,22 @@ def run_update(
                     planned_writes.append((rel_posix, src_bytes, is_exec))
                 else:
                     unchanged.append(rel_posix)
+
+        if release_profile == "app-build":
+            rel_css = ".agents/previews/style.css"
+            if rel_css not in added and rel_css not in skipped_protected and rel_css not in symlinked:
+                css_bytes = _extract_default_preview_css(release_root)
+                if css_bytes is not None:
+                    if _has_symlink(target_root, rel_css):
+                        symlinked.append(rel_css)
+                    elif os.path.lexists(target_root / rel_css):
+                        skipped_protected.append(rel_css)
+                        dst_existing = target_root / rel_css
+                        if dst_existing.is_file() and _sha256_bytes(dst_existing.read_bytes()) != _sha256_bytes(css_bytes):
+                            protected_with_upstream_changes.append(rel_css)
+                    else:
+                        added.append(rel_css)
+                        planned_writes.append((rel_css, css_bytes, False))
 
         if synthesized_meta:
             rel_meta = ".agents/carik-release.json"

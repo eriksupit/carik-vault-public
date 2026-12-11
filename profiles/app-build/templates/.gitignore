@@ -32,7 +32,8 @@ target/
 .taste-skill/
 
 # Generated HTML previews and local runtime state
-.agents/previews/
+.agents/previews/*
+!.agents/previews/style.css
 .agents/allow-external
 .agents/approvals/
 .agents/telemetry/
