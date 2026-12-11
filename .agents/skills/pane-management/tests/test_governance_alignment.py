@@ -61,3 +61,21 @@ class GovernanceAlignmentTest(unittest.TestCase):
     @unittest.skipUnless(LEGACY_DESIGN.is_file(), "Private orchestration design is absent")
     def test_legacy_design_references_approved_peer_brains_design(self):
         self.assertIn("2026-12-11-peer-brains-session-skills.md", LEGACY_DESIGN.read_text(encoding="utf-8"))
+
+    def test_pane_management_skill_matches_carik_skills_format_and_no_legacy_role_cards(self):
+        skill_text = (ROOT / ".agents/skills/pane-management/SKILL.md").read_text(encoding="utf-8")
+        # Frontmatter: exactly 2 keys (name, description)
+        fm_match = re.match(r"^---\n(.*?)\n---\n", skill_text, re.DOTALL)
+        self.assertIsNotNone(fm_match, "SKILL.md missing YAML frontmatter")
+        fm_keys = re.findall(r"^([a-zA-Z0-9_-]+):", fm_match.group(1), re.MULTILINE)
+        self.assertEqual(fm_keys, ["name", "description"])
+        # Exact 4 H2 sections in canonical CARIK-SKILLS-FORMAT.md order
+        h2s = re.findall(r"^## .+$", skill_text, re.MULTILINE)
+        self.assertEqual(h2s, ["## Purpose", "## Procedure", "## Rules & Boundaries", "## Output & Verification"])
+        # Zero global directory references in SKILL.md
+        self.assertNotIn("~/.agents", skill_text)
+        self.assertNotIn("~/.claude", skill_text)
+        # Template AGENTS.md cleaned of legacy role cards / report.sh
+        tmpl = (ROOT / "profiles/app-build/templates/AGENTS.md").read_text(encoding="utf-8")
+        self.assertNotIn("role cards", tmpl)
+        self.assertNotIn("report.sh", tmpl)

@@ -111,13 +111,13 @@ class DoorbellBrokerTest(unittest.TestCase):
 
     def test_status_and_blind_posts_ring_without_progress(self):
         self.post("amy", "00", topic="blind")
-        for index, target in enumerate(("", " ", "supervisor", "monitor", None), 1):
+        for index, target in enumerate(("", " ", "monitor", None), 1):
             self.post("amy", f"0{index}", target=target, peer="ben", topic="blind")
-        for index, status in enumerate(("BLOCKED", "DONE", "NEEDS_CONTEXT", "READY"), 6):
+        for index, status in enumerate(("BLOCKED", "DONE", "NEEDS_CONTEXT", "READY"), 5):
             self.post("amy", f"0{index}", target="ben", status=status)
-        self.broker = self.api.DoorbellBroker(self.repo, "run-1", post_budget=9)
+        self.broker = self.api.DoorbellBroker(self.repo, "run-1", post_budget=8)
         self.scan()
-        self.assertEqual(self.rung_names(), [f"0{index}" for index in range(9)])
+        self.assertEqual(self.rung_names(), [f"0{index}" for index in range(8)])
         self.assertTrue(all(item.endswith("exchange=0") for item in self.out))
         self.assertEqual(self.ledger()[-1]["reason"], "budget")
 

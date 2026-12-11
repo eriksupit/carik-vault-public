@@ -163,7 +163,7 @@ class TestGitChildren(unittest.TestCase):
             (st / "baseline.tsv").write_text("", encoding="utf-8")
             roster = st / "roster.json"
             roster.write_text(
-                json.dumps({"state_dir": "state", "supervisor": {"write": ["state"]}, "agents": []}),
+                json.dumps({"state_dir": "state", "monitor": {"write": ["state"]}, "brains": []}),
                 encoding="utf-8",
             )
             res = subprocess.run(

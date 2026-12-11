@@ -75,18 +75,19 @@ esac
         self.env.update(PATH=f"{bin_dir}:{os.environ['PATH']}", TEST_ENGINE=engine)
         roster = self.root / "input.json"
         roster.write_text(json.dumps({
-            "prefix": "test", "state_dir": "records", "supervisor": {"write": ["records/"]},
-            "agents": [{"role": "worker", "engine": engine, "description": "Inspect evidence", "write": []}],
+            "prefix": "test", "state_dir": "records", "monitor": {"write": ["records/"]},
+            "allowed_global_skills": ["poteto-mode"],
+            "brains": [{"id": "brain-a", "engine": engine, "skills": ["poteto-mode"], "objective": "Inspect evidence", "write": []}],
         }))
         output = self.run_script("spawn-team.sh", roster)
-        card = (self.root / "records/roles/test-worker.md").read_text()
-        profile = (self.root / "records/sandbox/test-worker.sb").read_text()
+        card = (self.root / "records/briefs/test-brain-a.md").read_text()
+        profile = (self.root / "records/sandbox/test-brain-a.sb").read_text()
         handshake = (self.root / "handshake.txt").read_text()
         launch = shlex.split((self.root / "launch.txt").read_text())
         return output, card, profile.splitlines(), handshake, launch
 
     def test_default_spawn_denies_only_control_paths_and_routes_read_only_worker_through_posts(self):
-        run_path = ".agents/sessions/runs/test/test-worker"
+        run_path = ".agents/sessions/runs/test/test-brain-a"
         omp_agent = self.home / ".omp/agent"
         omp_agent.mkdir(parents=True)
         (omp_agent / "config.yml").write_text("fixture: true\n")
@@ -111,7 +112,7 @@ esac
                      f'(deny file-write* (subpath "{self.home}/.pi"))',
                      f'(deny file-write* (subpath "{self.home}/.config/herdr"))'):
             self.assertNotIn(rule, profile)
-        cache = self.home / "Library/Caches/carik-runs/test/test-worker"
+        cache = self.home / "Library/Caches/carik-runs/test/test-brain-a"
         self.assertIn(f"TMPDIR={cache / 'tmp'}", launch)
         self.assertFalse(any(arg.startswith(("PI_CODING_AGENT_DIR=", "XDG_STATE_HOME=", "XDG_CACHE_HOME="))
                              for arg in launch))
@@ -139,7 +140,7 @@ esac
 
     def test_explicit_floor_is_independent_of_reporting_mode(self):
         self.env.update(PM_SBPL_FLOOR="1", PM_MONITOR_TTY="/dev/ttys099")
-        engine_state = self.home / "Library/Caches/carik-runs/test/test-worker/engine-state"
+        engine_state = self.home / "Library/Caches/carik-runs/test/test-brain-a/engine-state"
         for deny_socket, engine, config in (("0", "pi", "settings.json"), ("1", "omp", "config.yml")):
             with self.subTest(deny_socket=deny_socket):
                 self.env["PM_DENY_HERDR_SOCK"] = deny_socket

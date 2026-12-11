@@ -1,14 +1,15 @@
 #!/bin/bash
 # Out-of-sandbox launcher for Carik Reference Monitor (M1 Task 2.1).
-# Usage: run-start.sh <run_id> <contract.json> [--sweep-stale] [--render-only]
+# Usage: run-start.sh <run_id> <contract.json> [--sweep-stale] [--render-only] [--spawn <roster.json>]
 # Must be invoked from an unsandboxed owner shell (never inside a pane sandbox).
 set -o pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 MONITOR_PY="$SCRIPT_DIR/reference-monitor.py"
+SPAWN_TEAM_SH="$SCRIPT_DIR/spawn-team.sh"
 die() { echo "run-start: $*" >&2; exit 1; }
 
-[ $# -ge 2 ] || die "usage: run-start.sh <run_id> <contract.json> [--sweep-stale] [--render-only]"
+[ $# -ge 2 ] || die "usage: run-start.sh <run_id> <contract.json> [--sweep-stale] [--render-only] [--spawn <roster.json>]"
 run_id=$1
 contract=$2
 shift 2
@@ -20,13 +21,20 @@ esac
 
 sweep_stale=0
 render_only=0
+spawn_roster=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --sweep-stale) sweep_stale=1; shift ;;
     --render-only) render_only=1; shift ;;
+    --spawn)
+      [ $# -ge 2 ] || die "--spawn requires a roster.json path"
+      spawn_roster=$2; shift 2 ;;
     *) die "unknown option: $1" ;;
   esac
 done
+if [ -n "$spawn_roster" ]; then
+  [ -f "$spawn_roster" ] || die "roster file not found: $spawn_roster"
+fi
 
 # Refuse execution if already inside a nested sandbox-exec
 if [ "$(uname -s)" = "Darwin" ]; then
@@ -62,4 +70,8 @@ mkdir -p "$monitor_dir" && chmod 700 "$monitor_dir" || die "cannot create $monit
 
 extra_args=()
 [ "$render_only" -eq 1 ] && extra_args+=(--render-only)
+if [ -n "$spawn_roster" ] && [ "$render_only" -eq 0 ]; then
+  python3 -B "$MONITOR_PY" --repo-root "$cwd" --run-id "$run_id" --contract "$contract" "${extra_args[@]}" || exit $?
+  exec /bin/bash "$SPAWN_TEAM_SH" --contract "$contract" "$spawn_roster"
+fi
 exec python3 -B "$MONITOR_PY" --repo-root "$cwd" --run-id "$run_id" --contract "$contract" "${extra_args[@]}"

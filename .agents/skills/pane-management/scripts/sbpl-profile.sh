@@ -5,9 +5,9 @@
 #   1. (version 1) + (allow default)
 #   2. Base root write deny: (deny file-write* (subpath "/"))
 #   3. Signal isolation + credential read denies + keychain mach-lookup denies + unix-socket denies
-#   4. Explicit write allowlists (own run dir, host-cache, write_set, integrator safe .git allowlist,
+#   4. Explicit write allowlists (own run dir, host-cache, write_set, safe .git allowlist when --git-write 1,
 #      device literals, optional inbox when PM_DENY_HERDR_SOCK=0)
-#   5. FINAL explicit denies LAST (monitor-tty read+write, integrator .git/config+hooks+info+commondir+modules,
+#   5. FINAL explicit denies LAST (monitor-tty read+write, .git/config+hooks+info+commondir+modules,
 #      monitor ledger/state, shared engine/skill/LaunchAgents dirs, and inbox when PM_DENY_HERDR_SOCK=1)
 # Compatible with macOS /bin/bash 3.2.
 set -o pipefail
@@ -83,7 +83,7 @@ emit_control_denies() {
 }
 
 cwd=""
-role="worker"
+git_write=0
 run_dir=""
 host_cache=""
 pty_path=""
@@ -102,7 +102,7 @@ while [ $# -gt 0 ]; do
     --test-fixture) test_fixture=1; shift ;;
     --legacy-denies) legacy_denies=1; shift ;;
     --cwd) cwd=$2; shift 2 ;;
-    --role) role=$2; shift 2 ;;
+    --git-write) git_write=$2; shift 2 ;;
     --run-dir) run_dir=$2; shift 2 ;;
     --host-cache) host_cache=$2; shift 2 ;;
     --write) writes+=("$2"); shift 2 ;;
@@ -119,14 +119,15 @@ done
 
 if [ "$test_fixture" -eq 1 ]; then
   cwd=$(pwd -P)
-  role="worker"
-  run_dir="$cwd/.agents/sessions/runs/m0-fixture/worker"
-  host_cache="$home_dir/Library/Caches/carik-runs/m0-fixture/worker"
+  git_write=0
+  run_dir="$cwd/.agents/sessions/runs/m0-fixture/brain-a"
+  host_cache="$home_dir/Library/Caches/carik-runs/m0-fixture/brain-a"
   monitor_dir="$cwd/.agents/sessions/runs/m0-fixture/monitor"
   writes=("$cwd/work")
   git_dirs=("$cwd/.git")
 fi
 
+case "$git_write" in 0|1) ;; *) die "--git-write must be 0 or 1" ;; esac
 case "$deny_herdr_sock" in 0|1) ;; *) die "PM_DENY_HERDR_SOCK must be 0 or 1" ;; esac
 
 if [ "$legacy_denies" = "1" ]; then
@@ -186,7 +187,7 @@ for w in "${writes[@]}"; do
   fi
 done
 
-if [ "$role" = "integrator" ]; then
+if [ "$git_write" = "1" ]; then
   for g in "${git_dirs[@]}"; do
     [ -n "$g" ] || continue
     rg=$(pm_realpath "$g")
@@ -204,7 +205,7 @@ echo "; --- FINAL explicit denies (emitted last for SBPL last-match precedence) 
 for g in "${git_dirs[@]}"; do
   [ -n "$g" ] || continue
   rg=$(pm_realpath "$g")
-  if [ "$role" = "integrator" ]; then
+  if [ "$git_write" = "1" ]; then
     echo "(deny file-write* (literal \"$(sbpl_escape "$rg/config")\"))"
     echo "(deny file-write* (literal \"$(sbpl_escape "$rg/config.lock")\"))"
     echo "(deny file-write* (literal \"$(sbpl_escape "$rg/commondir")\"))"

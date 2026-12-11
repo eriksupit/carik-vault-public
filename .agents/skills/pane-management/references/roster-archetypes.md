@@ -1,73 +1,87 @@
-# Roster Archetypes & Boundary Rules
+# Peer-Brains Roster Schema, Engine Rules & Boundary Reference
 
-One role catalogue for all harnesses, aligned with `.agents/SOUL.md` (the vault's domain-agnostic eight-role soul covering both probabilistic non-coding work and deterministic coding work). A role says *what* an agent does; `engine` (`omp`, `pi`, or `agy`) says *which harness* runs it. Any role can run on any engine, but every Gemini model runs on `agy` (§2).
+All Herdr CLI multi-pane runs operate under the **Peer-Brains `Session + Skills`** paradigm (`docs/design/2026-12-11-peer-brains-session-skills.md`). Legacy `role`, `supervisor`, `agents`, and `# Role card` fields are rejected fail-closed by `brief-schema.py` and `spawn-team.sh`.
 
-Canonical `.agents/SOUL.md` role aliases in CLI `pane-management`: `writer` (alias `doc-writer`), `redteam` (alias `auditor-redteam`), and `integrator` (strictly `[".git/"]` in Git CLI mode; non-coding Google Drive backups stay gated by `backup-drive` and never share `.git/`).
+Every peer brain is defined by its neutral `id`, verified `skills[]`, `objective`, disjoint `write[]` lease, and `effects[]`. Optional `.agents/SOUL.md` presets may inspire `Session Brief` composition, but never override the explicit `skills[]` and `write[]` boundaries in `roster.json`.
 
-## 1. Role catalogue
+## 1. Canonical `roster.json` Schema
 
-| Role slug | Responsibility | Write boundary (example) | Notes |
+```json
+{
+  "prefix": "cvp-run",
+  "state_dir": ".agents/memory/cvp-run",
+  "monitor": {
+    "write": [".agents/memory/cvp-run/"]
+  },
+  "allowed_global_skills": ["poteto-mode", "ponytail"],
+  "write_envelope": ["work/research/**"],
+  "max_expansions": 2,
+  "enforcement_achieved": "tier1-sandbox",
+  "budget": {
+    "posts": 20,
+    "max_rounds": 4,
+    "max_wall_seconds": 1800
+  },
+  "brains": [
+    {
+      "id": "brain-a",
+      "engine": "omp",
+      "model": "anthropic/claude-opus-5-5:high",
+      "skills": ["anti-sycophancy", "confidence", "poteto-mode", "ponytail"],
+      "objective": "Verify primary files and challenge architecture assumptions.",
+      "write": [],
+      "effects": []
+    },
+    {
+      "id": "brain-b",
+      "engine": "omp",
+      "model": "openai-codex/gpt-6.2-sol:high",
+      "skills": ["debate", "anti-sycophancy", "poteto-mode", "ponytail"],
+      "objective": "Run cross-model adversarial attack on security, hooks, and leak boundaries.",
+      "write": [],
+      "effects": []
+    },
+    {
+      "id": "brain-git",
+      "engine": "omp",
+      "model": "anthropic/claude-sonnet-5-5:medium",
+      "skills": ["branch-scope", "poteto-mode", "ponytail"],
+      "objective": "Manage branch, explicit public staging, commit, push, and PR on owner approval.",
+      "write": [".git/"],
+      "effects": ["git"]
+    }
+  ]
+}
+```
+
+### Schema Rules
+
+1. **Skill verification:** Every brain must declare a non-empty `skills[]` list of kebab-case skill names. Each name must exist in `.agents/skills/manifest.json` or in the roster's explicit `allowed_global_skills` list. Path-like strings and `EPHEMERAL` scratch skills are rejected.
+2. **Disjoint writes:** No two brains (or `monitor.write`) may share or nest write paths. `state_dir` must lie inside `monitor.write`.
+3. **Git capability (`--git-write`):** At most one brain per run may own `.git/`. It must declare `"write": [".git/"]` and `"effects": ["git"]`. `sbpl-profile.sh --git-write 1` allowlists only safe git metadata paths while keeping `.git/config`, `.git/hooks`, `.git/info`, `.git/commondir`, and `.git/modules` OS-denied.
+4. **Layout limits:** 1–8 brains total (`<= 4` per tab, `<= 2` tabs). Each `<prefix>-<id>` must match `^[a-z][a-z0-9_-]{0,31}$`.
+
+## 2. Engine Choice (`omp`, `pi`, `agy`)
+
+| | `omp` | `pi` | `agy` (Antigravity CLI) |
 |---|---|---|---|
-| `supervisor` | Coordinates, orchestrates, supervises, declares work solid (SKILL.md "Supervisor contract") | parent of `state_dir`, e.g. `vault/.agents/memory/` (script-only) | Reserved; changes no file by hand (the skill scripts write `state_dir`), never does task work, never runs mutating git/gh. Handoffs and decision logs go to `doc-writer`. |
-| `worker` | Implements features or fixes in a delegated area | explicit feature paths, e.g. `apps/mobile/src/` | Escalates unapproved decisions instead of guessing. |
-| `researcher` | Web/docs research with sources and short briefs | `vault/raw-kb/research/` | No app code, no mockups. |
-| `ui-architect` | Interactive mockups, visual and ergonomic design | `vault/raw-kb/user-provided/ui-ux-design-mockup/` | No native client code. |
-| `doc-writer` | Formal specs, system documentation, handoffs, decision logs | `vault/docs/`, `handoff/` | No implementation or server config. |
-| `oracle` | Second opinion before acting: challenges plans, flags architectural risk | `[]` read-only | Findings go to the supervisor by report. |
-| `reviewer` | Adversarial review of diffs, tests, edge cases, rule compliance; PR review with `gh pr review` | `[]` read-only | Never fixes; fixes go back to the owning worker via the supervisor. On a PR authored by the same GitHub account, use `gh pr review --comment` (GitHub forbids self-approval). |
-| `integrator` | Branch, stage, commit, push, `gh pr create`, `gh pr merge`, `git fetch`, on supervisor dispatch only | exactly `[".git/"]` | The only role allowed to write `.git/`; cannot touch the working tree, so it never runs a local merge, rebase, pull, or checkout that changes files. Create the feature branch before workers start writing. Merge happens on GitHub (`gh pr merge`). |
-| `scout` | Fast codebase recon: files, entry points, data flow, risks | `[]` read-only | |
-| `evidence-auditor` | Checks that research claims are supported by their sources | `[]` read-only | |
-| `auditor-redteam` | Security, usability, ergonomics attack | `[]` read-only | |
-
-Example paths are placeholders: replace them with the project's real directories. `spawn-team.sh --dry-run` rejects any roster where one owner's path equals or contains another owner's path (the supervisor included).
-
-## 2. Engine choice: omp, pi, agy
-
-| | omp | pi | agy (Antigravity CLI) |
-|---|---|---|---|
-| Launch (by `spawn-team.sh`) | `sandbox-exec -f <profile> omp …` | `sandbox-exec -f <profile> pi …` | `sandbox-exec -f <profile> agy <AGY_FLAGS> …` |
-| Role card | `--append-system-prompt <card>` | `--append-system-prompt <card>` | `-i "<card text>"`: first turn, settled before the handshake; the card says to re-read its file after compaction |
-| Model | `--model <pattern>` | `--model <pattern>` | `--model <id>`, exact id from `agy models`; default `gemini-3.8-flash-medium` |
+| Launch | `sandbox-exec -f <profile> omp …` | `sandbox-exec -f <profile> pi …` | `sandbox-exec -f <profile> agy <AGY_FLAGS> …` |
+| Session Brief injection | `--append-system-prompt <brief.md>` | `--append-system-prompt <brief.md>` | `-i "<brief.md text>"` (first turn settled before handshake) |
+| Model catalog | `omp models` (`provider/model[:effort]`) | `pi --list-models` | `agy models` (exact ID, default `gemini-3.8-flash-medium`) |
 | Herdr integration | `omp` | `pi` | `antigravity-cli` |
-| Write boundary | OS sandbox: writes under the project denied except the agent's paths | same | same |
-| Internal delegation | omp `task` subagents (run inside the same sandbox) | `pi-subagents` extension (`oracle`, `worker`, `reviewer`, `scout`, `researcher`, `evidence-auditor`, `delegate`), same sandbox | agy subagents, same sandbox |
 
-**Gemini → agy.** Every Gemini model (`gemini-*`: Argon `gemini-4-argon-{low,medium,high}`, `gemini-pro-orchestrator-g1-pro`, Hydrogen, Flash) runs on `agy`, whichever harness the supervisor uses. omp and pi list the same models under their `antigravity` provider; a roster must not use that path, and `spawn-team.sh --dry-run` rejects it. An `agy` agent without `model` runs `gemini-3.8-flash-medium`.
+- **Gemini -> `agy`:** Every Gemini model (`gemini-*`) runs on `agy` (`spawn-team.sh --dry-run` rejects Gemini models on `omp`/`pi`).
+- **Claude -> `omp`:** Every Claude model (`anthropic/claude-*`) runs on `omp`.
+- **OpenAI -> `omp`/`pi`:** Distinguish `openai-codex/*` (500K context, image input) from `openai-chatgpt/*` (128K context, no image input). Always inspect `omp models` before locking a model ID.
 
-**Claude → omp.** Every Claude model (`anthropic/claude-*`) must run on the `omp` engine (neither `agy` nor `pi`), per owner ruling; ensure the Herdr `omp` integration is `current` (`herdr integration install omp`).
+## 3. Common Peer-Brains Compositions (`<= 4` brains in 1 visible tab)
 
-**ChatGPT / OpenAI providers (`openai-chatgpt` vs `openai-codex`).** For ChatGPT / OpenAI models on `omp` (and `pi`), distinguish two separate providers: `openai-chatgpt` (ChatGPT plan — e.g. `openai-chatgpt/gpt-6.2-sol` on `omp`, 128K context, no image input) and `openai-codex` (Codex OAuth — e.g. `openai-codex/gpt-6.2-sol` on `omp` and `pi`, 500K context, image input supported; distinct from the plain API `openai` provider on `pi`). Always inspect the active catalog with `omp models` or `pi --list-models` before locking a `provider/model` entry in a roster.
+- **Cross-model adversarial review (2–3 brains):** `brain-a` (`omp` Anthropic, read-only, `skills: ["anti-sycophancy", "confidence"]`) + `brain-b` (`omp` OpenAI Codex, read-only, `skills: ["debate", "anti-sycophancy"]`) + optional `brain-impl` (disjoint durable `write[]`).
+- **Implementation + PR delivery (3–4 brains):** `brain-a` (read-only analysis/verification) + `brain-b` (cross-model adversarial reviewer, read-only) + `brain-impl` (disjoint durable `write[]`) + `brain-git` (`write: [".git/"]`, `effects: ["git"]`, `skills: ["branch-scope"]`).
 
-**pi-subagents is not a pane identity.** Its roles are subagents a pi session can spawn *inside its own pane*: a pi `worker` pane may call its `scout` subagent, for example. A pane's role always comes from its role card. Choose `pi` when the user asks for "mode pi" / "versi pi" or wants pi-subagents available inside that pane.
+## 4. Hard Boundary Invariants
 
-## 3. Patterns (disjoint example paths; ≤4 agents per tab, ≤2 tabs)
-
-### A. Review & sanity loop
-- `<prefix>-oracle` (read-only), `<prefix>-worker` (`<feature paths>`), `<prefix>-reviewer` (read-only)
-
-### B. Research & implementation
-- `<prefix>-researcher` (`vault/raw-kb/research/`), `<prefix>-worker` (`<feature paths>`), `<prefix>-oracle` (read-only), `<prefix>-reviewer` (read-only)
-
-### C. UI/UX redesign
-- `<prefix>-researcher` (`vault/raw-kb/research/`), `<prefix>-ui-architect` (`vault/raw-kb/user-provided/ui-ux-design-mockup/`), `<prefix>-mobile-executor` (`apps/mobile/src/`), `<prefix>-auditor-redteam` (read-only)
-
-### D. Fullstack feature
-- `<prefix>-backend-executor` (`server/src/api/`, `server/tests/api/`), `<prefix>-gateway-bridge` (`server/src/realtime/`, `server/tests/realtime/`), `<prefix>-frontend-executor` (`apps/web/src/`), `<prefix>-auditor-redteam` (read-only)
-
-### E. Research & proposal
-- `<prefix>-internal-researcher` (read-only), `<prefix>-market-researcher` (`vault/raw-kb/research/`), `<prefix>-proposal-redteam` (read-only)
-
-### F. Full lifecycle to merge (2 tabs, aligned with `.agents/SOUL.md` Tier 3 — 8 roles)
-- Tab 1: `<prefix>-scout` (read-only), `<prefix>-researcher` (`raw-kb/`, `work/research/`), `<prefix>-worker` (`<production paths>`), `<prefix>-writer` (`docs/`, `notes/`, `handoff/`, `SCOPE.md`)
-- Tab 2: `<prefix>-reviewer` (read-only), `<prefix>-redteam` (read-only), `<prefix>-integrator` (`.git/`)
-
-Any roster whose goal includes commit, push, PR, or merge MUST contain an `integrator`: no other agent can write `.git/`, and the supervisor never runs mutating git/gh commands.
-
-## 4. Boundary rules
-
-1. **One writer per path.** No two owners share or nest paths in one active session; the script enforces this.
-2. **Supervisor changes nothing.** It coordinates and declares work solid; the skill scripts it runs write `state_dir`, and every task, from research to handoff to merge, belongs to a pane agent.
-3. **Read-only roles never write**, not even minor corrections. They report findings; the owning worker fixes.
-4. **Git writes belong to the integrator.** Only the `integrator` sandbox allows `.git/`. It commits only the paths the supervisor names, and merges only after the supervisor's solid gate; merging into `main`/protected branches also needs the owner's explicit approval.
-5. **Single pane-map writer.** Only the skill scripts (`spawn-team.sh`, `record-report.sh`) write `<state_dir>/pane-map.md`; sub-agents report through `report.sh`, never by editing registry files.
+1. **One writer per path:** Enforced at `--dry-run`, spawn, and `audit-writes.sh`.
+2. **Read-only brains never write repo files:** `write: []` brains can write only to their own run directory `.agents/sessions/runs/<run>/<brain>/`.
+3. **Monitor owns gates and state:** Only the out-of-sandbox Reference Monitor and skill scripts write `state_dir` and `monitor/ledger.jsonl`.
+4. **No legacy role cards or `report.sh`:** Every brain operates from its rendered `<state_dir>/briefs/<brain>.md` and publishes immutable JSON files to `.agents/sessions/runs/<run>/<brain>/posts/`.

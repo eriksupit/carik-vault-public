@@ -32,7 +32,7 @@ def _valid_contract() -> dict:
         "write_envelope": ["work/research/**", "docs/notes/*.md"],
         "max_expansions": 3,
         "max_risk_class": "R2",
-        "budget": {"max_rounds": 4, "max_wall_seconds": 600},
+        "budget": {"posts": 12, "max_rounds": 4, "max_wall_seconds": 600},
         "enforcement_achieved": "tier1-sandbox",
     }
 
@@ -115,32 +115,136 @@ class TestBriefSchema(unittest.TestCase):
         )
         self.assertEqual(b3["risk_class"], "R3")
 
-    def test_cli_validate_roster_accepts_valid_and_rejects_bad_envelope(self) -> None:
+    def test_cli_validate_roster_and_render_briefs_enforce_skills_and_reject_legacy_roles(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             p = pathlib.Path(tmp) / "roster.json"
-            p.write_text(
-                json.dumps(
+            valid_roster = {
+                "prefix": "cvp",
+                "state_dir": ".agents/memory/cvp",
+                "monitor": {"write": [".agents/memory/cvp/"]},
+                "allowed_global_skills": ["poteto-mode", "ponytail"],
+                "write_envelope": ["work/research/**"],
+                "max_expansions": 2,
+                "enforcement_achieved": "tier1-sandbox",
+                "budget": {"posts": 10, "max_rounds": 3, "max_wall_seconds": 300},
+                "brains": [
                     {
-                        "write_envelope": ["work/research/**"],
-                        "max_expansions": 2,
-                        "enforcement_achieved": "tier1-sandbox",
-                        "budget": {"max_rounds": 3, "max_wall_seconds": 300},
-                        "agents": [{"role": "writer", "effects": ["durable"]}],
-                    }
-                ),
-                encoding="utf-8",
-            )
+                        "id": "brain-a",
+                        "engine": "omp",
+                        "skills": ["anti-sycophancy", "confidence", "poteto-mode", "ponytail"],
+                        "objective": "Audit primary files",
+                        "write": [],
+                        "effects": [],
+                    },
+                    {
+                        "id": "brain-git",
+                        "engine": "omp",
+                        "skills": ["branch-scope"],
+                        "objective": "Commit approved public paths",
+                        "write": [".git/"],
+                        "effects": ["git"],
+                    },
+                ],
+            }
+            p.write_text(json.dumps(valid_roster), encoding="utf-8")
             ok = subprocess.run(
-                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--validate-roster", str(p)],
+                [
+                    "python3",
+                    "-B",
+                    str(BRIEF_SCHEMA_PATH),
+                    "--repo-root",
+                    str(REPO_ROOT),
+                    "--validate-roster",
+                    str(p),
+                ],
                 capture_output=True,
                 text=True,
                 check=False,
             )
             self.assertEqual(ok.returncode, 0, ok.stderr)
 
-            p.write_text(json.dumps({"write_envelope": [".agents/**"], "agents": []}), encoding="utf-8")
+            # Render Session Briefs and verify no legacy role/supervisor prose
+            out_dir = pathlib.Path(tmp) / "briefs"
+            render = subprocess.run(
+                [
+                    "python3",
+                    "-B",
+                    str(BRIEF_SCHEMA_PATH),
+                    "--repo-root",
+                    str(REPO_ROOT),
+                    "--render-briefs",
+                    str(p),
+                    "--out-dir",
+                    str(out_dir),
+                    "--cwd",
+                    str(REPO_ROOT),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(render.returncode, 0, render.stderr)
+            md = (out_dir / "cvp-brain-a.md").read_text(encoding="utf-8")
+            self.assertIn("# Session Brief: cvp-brain-a", md)
+            self.assertIn("`anti-sycophancy`", md)
+            self.assertIn("`poteto-mode`", md)
+            self.assertNotIn("Role card", md)
+            self.assertNotIn("sub-agent", md)
+            self.assertNotIn("Your supervisor is", md)
+            brief_json = json.loads((out_dir / "cvp-brain-git.json").read_text(encoding="utf-8"))
+            self.assertEqual(brief_json["risk_class"], "R3")
+            self.assertEqual(brief_json["skills"], ["branch-scope"])
+
+            # Reject legacy supervisor/agents/role schema
+            p.write_text(
+                json.dumps(
+                    {
+                        "supervisor": {"write": [".agents/memory/cvp/"]},
+                        "agents": [{"role": "worker", "write": []}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            bad_legacy = subprocess.run(
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(REPO_ROOT), "--validate-roster", str(p)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad_legacy.returncode, 0)
+            self.assertIn("legacy", bad_legacy.stderr)
+
+            # Reject missing skills, unknown skills, and EPHEMERAL skills
+            for bad_skills in ([], ["nonexistent-skill-xyz"], ["ephemeral-scratch"]):
+                bad_roster = json.loads(json.dumps(valid_roster))
+                bad_roster["brains"][0]["skills"] = bad_skills
+                p.write_text(json.dumps(bad_roster), encoding="utf-8")
+                res = subprocess.run(
+                    ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(REPO_ROOT), "--validate-roster", str(p)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(res.returncode, 0, f"expected rejection for skills={bad_skills}")
+
+            # Reject case-folded APFS .GIT/ write without git effect
+            bad_git = json.loads(json.dumps(valid_roster))
+            bad_git["brains"][0]["write"] = [".GIT/"]
+            p.write_text(json.dumps(bad_git), encoding="utf-8")
+            bad_git_res = subprocess.run(
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(REPO_ROOT), "--validate-roster", str(p)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad_git_res.returncode, 0)
+
+            # Reject bad write_envelope
+            bad_env = json.loads(json.dumps(valid_roster))
+            bad_env["write_envelope"] = [".agents/**"]
+            p.write_text(json.dumps(bad_env), encoding="utf-8")
             bad = subprocess.run(
-                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--validate-roster", str(p)],
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(REPO_ROOT), "--validate-roster", str(p)],
                 capture_output=True,
                 text=True,
                 check=False,

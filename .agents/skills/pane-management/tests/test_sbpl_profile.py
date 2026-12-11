@@ -51,8 +51,8 @@ class TestSbplProfile(unittest.TestCase):
             out = run_sbpl(
                 "--cwd",
                 str(root),
-                "--role",
-                "integrator",
+                "--git-write",
+                "1",
                 "--run-dir",
                 str(root / "run"),
                 "--host-cache",

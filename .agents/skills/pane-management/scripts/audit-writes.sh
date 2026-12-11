@@ -2,9 +2,9 @@
 # Attribute every file change made since the team was spawned to a roster owner.
 # Usage: audit-writes.sh <roster.json>      (run from the project root = git toplevel)
 #
-# Sub-agents run in sandboxes that can only write their own paths, so a change
-# outside every agent boundary and outside the supervisor's own area can only
-# come from the supervisor or a human: that is reported as a VIOLATION.
+# Peer brains run in sandboxes that can only write their own leased paths, so a change
+# outside every brain boundary and outside the monitor's state_dir can only
+# come from an unsandboxed principal or a human: that is reported as a VIOLATION.
 # Covered: working-tree changes (tracked, untracked, deleted, renamed) and files
 # changed by commits since spawn. Pre-existing dirty files are ignored unless
 # their content changed after spawn (baseline = state_dir/baseline.tsv).
@@ -30,10 +30,10 @@ top=$("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null rev-parse --show
 norm() { local p=${1#./}; echo "${p%/}"; }
 owners=() areas=()
 while IFS=$'\t' read -r o p; do owners+=("$o"); areas+=("$(norm "$p")"); done < <(jq -r '
-  (.supervisor.write[] | "supervisor\t\(.)"), ("supervisor\t\(.state_dir)"),
-  (.agents[] | .role as $o | .write[] | select(. != ".git/" and . != ".git") | "\($o)\t\(.)")' "$roster")
+  (.monitor.write[] | "monitor\t\(.)"), ("monitor\t\(.state_dir)"),
+  (.brains[] | .id as $o | .write[] | select(. != ".git/" and . != ".git") | "\($o)\t\(.)")' "$roster")
 
-owner_of() { # owner_of <relative path> -> role, or empty
+owner_of() { # owner_of <relative path> -> brain id / monitor, or empty
   local f=$1 i a best="" bestlen=0
   for ((i = 0; i < ${#areas[@]}; i++)); do
     a=${areas[$i]}
@@ -79,7 +79,7 @@ while IFS= read -r f; do
   checked=$((checked + 1))
   o=$(owner_of "$f")
   if [ -z "$o" ]; then
-    echo "VIOLATION $f (outside every agent boundary and the supervisor area: written by the supervisor or a human)"
+    echo "VIOLATION $f (outside every brain boundary and monitor state_dir)"
     violations=$((violations + 1))
   else
     echo "OK $f -> $o"

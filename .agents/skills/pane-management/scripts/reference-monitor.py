@@ -17,6 +17,7 @@ import unicodedata
 from typing import Any
 
 MAX_REQUEST_BYTES = 256 * 1024
+MAX_ENVELOPE_MATCH_WARNING = 25
 BIDI_CONTROL_CODEPOINTS = frozenset(
     {
         0x061C,  # ARABIC LETTER MARK
@@ -195,12 +196,33 @@ class ReferenceMonitor:
         self._append_ledger({"event": f"{kind}_rendered", "sha256": digest})
         return block, digest
 
+    def _envelope_match_warnings(self, envelope: list[str], threshold: int = MAX_ENVELOPE_MATCH_WARNING) -> list[str]:
+        warnings: list[str] = []
+        for pat in envelope:
+            norm = BS.normalize_rel_path(pat)
+            count = 0
+            for candidate in self.repo_root.rglob("*"):
+                if not candidate.is_file():
+                    continue
+                rel = candidate.relative_to(self.repo_root).as_posix()
+                if BS.path_in_envelope(rel, [norm]):
+                    count += 1
+                    if count > threshold:
+                        break
+            if count > threshold:
+                warnings.append(f"WARNING: write_envelope glob {pat!r} matches >{threshold} existing files")
+        return warnings
+
     def submit_goal_contract(self, contract: dict[str, Any]) -> tuple[str, str]:
         """Exempt from pre-existing Goal Contract gate (breaks circularity)."""
         errs = BS.validate_goal_contract(contract)
         if errs:
             raise MonitorError("Goal Contract rejected: " + "; ".join(errs))
-        return self.register_pending_approval("goal_contract", contract)
+        block, digest = self.register_pending_approval("goal_contract", contract)
+        warnings = self._envelope_match_warnings(contract.get("write_envelope", []))
+        if warnings:
+            block = "\n".join(warnings) + "\n" + block
+        return block, digest
 
     def submit_owner_command(self, line: str) -> dict[str, Any]:
         """Process typed owner command directly in the monitor pane:
@@ -297,10 +319,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--contract", type=pathlib.Path, required=True)
     parser.add_argument("--render-only", action="store_true")
+    parser.add_argument("--verify-approved", action="store_true")
     args = parser.parse_args(argv)
 
-    mon = ReferenceMonitor(args.repo_root, args.run_id)
     contract = json.loads(args.contract.read_text(encoding="utf-8"))
+    if args.verify_approved:
+        mon = ReferenceMonitor(args.repo_root, args.run_id, replay_ledger=True)
+        expected = hashlib.sha256(canonical_payload_bytes(contract)).hexdigest()
+        if mon.approved_contract_hash != expected:
+            print(
+                f"ERROR: Goal Contract sha256={expected} is not approved in {mon.ledger_path}",
+                file=sys.stderr,
+            )
+            return 2
+        print(expected)
+        return 0
+
+    mon = ReferenceMonitor(args.repo_root, args.run_id)
     block, _ = mon.submit_goal_contract(contract)
     print(block, end="")
     if args.render_only:

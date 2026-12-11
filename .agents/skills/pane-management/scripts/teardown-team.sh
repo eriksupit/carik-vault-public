@@ -1,6 +1,6 @@
-#!/usr/bin/env bash
-# Close every pane (and the second tab) of a team spawned by spawn-team.sh and
-# clear the supervisor's pane/agent name. Role cards, profiles, and the pane map stay.
+#!/bin/bash
+# Close every pane (and the second tab) of a peer-brain run spawned by spawn-team.sh and
+# clear the launcher/monitor pane name. Session Briefs, profiles, and the pane map stay.
 # Usage: teardown-team.sh <roster.json>      (run from the project root)
 set -o pipefail
 
@@ -16,7 +16,8 @@ for p in $(awk -F'|' 'NR > 6 && $3 != "" { gsub(/ /, "", $3); print $3 }' "$map"
 done
 tab2=$(sed -n 's/^TAB2=//p' "$run")
 [ -n "$tab2" ] && { herdr tab close "$tab2" >/dev/null 2>&1 && echo "closed tab $tab2" || echo "tab $tab2 already gone"; }
-sup=$(sed -n 's/^SUP=//p' "$run")
-herdr pane rename "$sup" --clear >/dev/null 2>&1
-herdr agent rename "$sup" --clear >/dev/null 2>&1
-echo "team torn down; supervisor $sup names cleared"
+mon=$(sed -n 's/^MONITOR_PANE=//p' "$run")
+[ -n "$mon" ] || mon=$(sed -n 's/^SUP=//p' "$run")
+herdr pane rename "$mon" --clear >/dev/null 2>&1
+herdr agent rename "$mon" --clear >/dev/null 2>&1
+echo "run torn down; monitor pane $mon names cleared"

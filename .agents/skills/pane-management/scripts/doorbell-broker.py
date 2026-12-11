@@ -208,7 +208,7 @@ class DoorbellBroker:
     def dispatch(self, ledger, emit, brains, brain, path, post, digest):
         target = post.get("target", post.get("peer"))
         status = post.get("status")
-        if (isinstance(status, str) and status in STATUS_POSTS) or target in (None, "monitor", "supervisor"):
+        if (isinstance(status, str) and status in STATUS_POSTS) or target in (None, "monitor"):
             target = None
         elif isinstance(target, str) and not target.strip():
             target = None

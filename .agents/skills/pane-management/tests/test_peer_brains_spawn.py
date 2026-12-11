@@ -1,0 +1,200 @@
+import importlib.util
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
+SKILL_DIR = REPO_ROOT / ".agents" / "skills" / "pane-management"
+SCRIPTS_DIR = SKILL_DIR / "scripts"
+SPAWN_SH = SCRIPTS_DIR / "spawn-team.sh"
+RUN_START_SH = SCRIPTS_DIR / "run-start.sh"
+MONITOR_PY = SCRIPTS_DIR / "reference-monitor.py"
+
+
+def _load_monitor():
+    spec = importlib.util.spec_from_file_location("reference_monitor", MONITOR_PY)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+RM = _load_monitor()
+
+
+def _valid_contract() -> dict:
+    return {
+        "objective": "Verify Peer-Brains Session + Skills spawn",
+        "completion_condition": "All peer-brain spawn checks pass",
+        "evaluator": {"kind": "script", "check": "python3 -B -m unittest"},
+        "out_of_scope": "No external network changes",
+        "ultimate_goal": "Run skill-based peer brains cleanly",
+        "write_envelope": ["work/research/**"],
+        "max_expansions": 1,
+        "max_risk_class": "R2",
+        "budget": {"posts": 12, "max_rounds": 3, "max_wall_seconds": 300},
+        "enforcement_achieved": "tier1-sandbox",
+    }
+
+
+def _make_stub_bin(root: pathlib.Path, engine: str = "omp") -> pathlib.Path:
+    bin_dir = root / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for name, body in {
+        "git": "exit 1\n",
+        engine: "exit 0\n",
+        "sandbox-exec": "exit 0\n",
+        "herdr": """case "$1 $2" in
+  'integration status') echo "$TEST_ENGINE: current" ;;
+  'agent list') echo '{"result":{"agents":[]}}' ;;
+  'pane split') echo '{"result":{"pane":{"pane_id":"p2"}}}' ;;
+  'pane get') jq -n --arg cwd "$PWD" --arg engine "$TEST_ENGINE" '{result:{pane:{agent:$engine,agent_status:"idle",cwd:$cwd}}}' ;;
+  'pane run') printf '%s\\n' "$4" > "$PWD/launch.txt" ;;
+  'agent prompt') printf '%s\\n' "$4" > "$PWD/handshake.txt" ;;
+esac
+""",
+    }.items():
+        exe = bin_dir / name
+        exe.write_text("#!/bin/bash\n" + body, encoding="utf-8")
+        exe.chmod(0o700)
+    return bin_dir
+
+
+class TestPeerBrainsSpawn(unittest.TestCase):
+    def test_spawn_rejects_legacy_role_and_skillless_rosters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            bin_dir = _make_stub_bin(root)
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", TEST_ENGINE="omp", HERDR_ENV="1", HERDR_PANE_ID="p1")
+            for label, payload in (
+                (
+                    "legacy-role",
+                    {
+                        "prefix": "pb",
+                        "state_dir": "records",
+                        "supervisor": {"write": ["records/"]},
+                        "agents": [{"role": "worker", "engine": "omp", "description": "Old role", "write": []}],
+                    },
+                ),
+                (
+                    "missing-skills",
+                    {
+                        "prefix": "pb",
+                        "state_dir": "records",
+                        "monitor": {"write": ["records/"]},
+                        "brains": [{"id": "brain-a", "engine": "omp", "objective": "No skills", "write": []}],
+                    },
+                ),
+            ):
+                rpath = root / f"{label}.json"
+                rpath.write_text(json.dumps(payload), encoding="utf-8")
+                res = subprocess.run(
+                    ["/bin/bash", str(SPAWN_SH), "--dry-run", str(rpath)],
+                    cwd=root,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 2, f"expected rejection for {label}: {res.stdout}{res.stderr}")
+
+    def test_spawn_enforces_approved_contract_and_renders_session_brief(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            home = root / "home"
+            (home / ".config/herdr").mkdir(parents=True)
+            (home / ".local/state").mkdir(parents=True)
+            (home / "Library/Caches/carik-runs").mkdir(parents=True)
+            bin_dir = _make_stub_bin(root)
+            env = dict(
+                os.environ,
+                HOME=str(home),
+                PATH=f"{bin_dir}:{os.environ['PATH']}",
+                TEST_ENGINE="omp",
+                HERDR_ENV="1",
+                HERDR_PANE_ID="p1",
+            )
+            env.pop("PM_DENY_HERDR_SOCK", None)
+            env.pop("PM_SBPL_FLOOR", None)
+
+            contract_path = root / "contract.json"
+            contract = _valid_contract()
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+
+            roster_path = root / "roster.json"
+            roster_path.write_text(
+                json.dumps(
+                    {
+                        "prefix": "pb",
+                        "state_dir": "records",
+                        "monitor": {"write": ["records/"]},
+                        "allowed_global_skills": ["poteto-mode", "ponytail"],
+                        "brains": [
+                            {
+                                "id": "brain-a",
+                                "engine": "omp",
+                                "skills": ["poteto-mode", "ponytail"],
+                                "objective": "Audit runtime wiring",
+                                "write": [],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Unapproved contract must block spawn fail-closed
+            blocked = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), "--contract", str(contract_path), str(roster_path)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(blocked.returncode, 2)
+            self.assertIn("not approved", blocked.stderr)
+
+            # Approve contract in monitor ledger, then spawn succeeds
+            mon = RM.ReferenceMonitor(root, "pb")
+            _, digest = mon.submit_goal_contract(contract)
+            mon.submit_owner_command(f"approve {digest}")
+
+            ok = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), "--contract", str(contract_path), str(roster_path)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+            brief_md = (root / "records/briefs/pb-brain-a.md").read_text(encoding="utf-8")
+            self.assertIn("# Session Brief: pb-brain-a", brief_md)
+            self.assertIn("`poteto-mode`", brief_md)
+            self.assertIn("`ponytail`", brief_md)
+            self.assertNotIn("Role card", brief_md)
+            self.assertNotIn("sub-agent", brief_md)
+            self.assertNotIn("Your supervisor is", brief_md)
+            self.assertFalse((root / "records/roles").exists())
+
+            handshake = (root / "handshake.txt").read_text(encoding="utf-8")
+            self.assertIn("Session Brief", handshake)
+            self.assertIn("poteto-mode, ponytail", handshake)
+            self.assertNotIn("role card", handshake.lower())
+
+    def test_run_start_supports_spawn_flag_and_zero_legacy_role_card_text(self) -> None:
+        run_start_text = RUN_START_SH.read_text(encoding="utf-8")
+        self.assertIn("--spawn", run_start_text)
+        self.assertIn("--contract", run_start_text)
+        spawn_text = SPAWN_SH.read_text(encoding="utf-8")
+        self.assertNotIn("# Role card:", spawn_text)
+        self.assertNotIn("Your supervisor is", spawn_text)
+        self.assertNotIn("a sub-agent in the multi-pane team", spawn_text)
+
+
+if __name__ == "__main__":
+    unittest.main()
