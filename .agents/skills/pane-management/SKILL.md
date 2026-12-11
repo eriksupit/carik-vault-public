@@ -1,7 +1,7 @@
 ---
 name: pane-management
 description: >-
-  Coordinate multi-pane sandboxed Herdr teams (omp, pi, agy) via spawn-team.sh, report.sh, record-report.sh, audit-writes.sh, and teardown-team.sh with disjoint write boundaries. Use when the owner says "siapkan pane", "atur pane", "buat tim pane", or "teardown pane".
+  Coordinate multi-pane sandboxed Herdr teams (omp, pi, agy) with disjoint write boundaries, file-post reporting, and monitor-verified closure. Use when the owner says "siapkan pane", "atur pane", "buat tim pane", or "teardown pane".
 ---
 
 # pane-management
@@ -23,29 +23,27 @@ Coordinate spawning, dispatching, report verification, write-boundary auditing, 
    ```bash
    jq -n '<approved roster JSON>' | bash "$PM/scripts/spawn-team.sh" -
    ```
-   The script writes `roster.json`, `run.env`, `baseline.tsv`, role cards (`roles/<name>.md`), sandbox profiles (`sandbox/<name>.sb`), and `pane-map.md`, launches each agent under `sandbox-exec`, and sends the English initial handshake (`references/handshake-templates.md`).
-5. **Verify inbound reports (`READY n/n`).** Every worker reports strictly in English via `bash "$PM/scripts/report.sh" <supervisor-pane> <name> "STATUS: <DONE|BLOCKED|NEEDS_CONTEXT> — <summary>"`. The supervisor verifies the durable inbox via:
-   ```bash
-   bash "$PM/scripts/record-report.sh" --inbox <state_dir>/roster.json
-   ```
-   Self-heal any stuck pane (read pane, resend, or `teardown-team.sh` + respawn) until `READY n/n`, then stand by for owner dispatch.
+   The script writes `roster.json`, `run.env`, `baseline.tsv`, role cards, sandbox profiles, and `pane-map.md`. It launches each agent under `sandbox-exec` and sends the initial handshake in English. The default `PM_DENY_HERDR_SOCK=1` denies outbound Unix sockets under the Herdr config directory and denies reads and writes to the `PANE_MANAGEMENT_STATE` inbox.
+5. **Verify one `READY` post per launched worker.** From the repository root, run `python3 -B "$PM/scripts/doorbell-broker.py" "$prefix" --post-budget "$post_budget"` outside the worker sandbox. Use the run's approved post budget and an `fswatch` executable on `PATH`. Workers publish immutable `.json` files by atomic rename into `.agents/sessions/runs/<prefix>/<name>/posts/`. A readiness post has `status: "READY"`, `position_change: true`, and an English `body`. Verify the actual file referenced by each pointer. Once all verified workers have reported, stand by for owner dispatch.
 6. **Delegate, audit write boundaries, and tear down.** Dispatch tasks in 100% English via `herdr agent prompt` to each owning pane. Before declaring any work unit solid, run:
    ```bash
    bash "$PM/scripts/audit-writes.sh" <state_dir>/roster.json
    ```
-   (must exit `0`, paired with independent `STATUS: DONE` review/audit reports). After all work completes, close the team with `bash "$PM/scripts/teardown-team.sh" <state_dir>/roster.json`.
+   Require exit `0` and independent `DONE` review posts. After all work completes, use `closure-gate.py` from the Reference Monitor to validate and record `DONE`, `BLOCKED`, or `ABANDONED`. It writes `terminal.flag` after wiping only that run's host cache. Close the team panes with `bash "$PM/scripts/teardown-team.sh" <state_dir>/roster.json`.
+
+**DEPRECATED: legacy inbox reporting.** `report.sh` and `record-report.sh` remain executable for live pre-cutover sessions. Set `PM_DENY_HERDR_SOCK=0` explicitly when spawning a legacy team. New teams use `posts/`, `doorbell-broker.py`, and `closure-gate.py`; do not give default workers the legacy inbox mandate.
 
 ## Rules & Boundaries
 
-- **Tier 2 Constitutional Language Policy (Mandatory 100% English Inter-Agent Protocol):** All inter-agent communication — including `pane-management` role cards, initial handshakes, task delegation prompts, `report.sh` status reports, and single-pane agent-to-subagent prompts/reports — **MUST be conducted strictly in English**. Only direct conversation with the owner mirrors the owner's active language (Tier 3).
+- **Tier 2 Constitutional Language Policy:** Write all role cards, handshakes, task dispatches, reports, and other inter-agent communication in English. Direct conversation with the owner follows the owner's active language (Tier 3).
 - **Supervisor contract:** the supervisor **coordinates only** and must never manually edit/create/delete project files, write handoffs/logs, or run mutating Git/GH commands (`add`, `commit`, `push`, `merge`, `gh pr create/merge`). All edits belong to worker panes or this skill's scripts.
 - **Disjoint write boundaries:** no two agents may share or nest write paths; `.git/` belongs exclusively to `integrator`; read-only agents use `write: []`.
-- **Verify Worker Checkpoint paths before dispatch:** when a multi-step task brief names `.agents/sessions/workers/<worker>-<slug>.md`, confirm that path is covered by the worker's `write` list in `roster.json` before dispatching; read-only agents (`write: []`) report solely via `report.sh`.
+- **Verify worker checkpoint paths before dispatch:** when a task names a worker checkpoint, confirm that its path is covered by the worker's `write` list in `roster.json`. Read-only workers (`write: []`) may still write reports in their own run directory.
 - **Never delete functional scripts** (`spawn-team.sh`, `report.sh`, `record-report.sh`, `audit-writes.sh`, `teardown-team.sh`) or reference templates in this skill directory.
 - **Approval gates:** never spawn panes before owner approval of the roster, and never send `/bootstrap` or task dispatches before owner authorization.
 
 ## Output & Verification
 
-1. Setup phase: `spawn-team.sh --dry-run -` prints `ROSTER OK`, `spawn-team.sh -` exits `0`, and `record-report.sh --inbox` reaches `READY n/n`.
+1. Setup phase: `spawn-team.sh --dry-run -` prints `ROSTER OK`, `spawn-team.sh -` exits `0`, and one `READY` post is verified per launched worker.
 2. Closure phase: `audit-writes.sh <state_dir>/roster.json` exits `0` with zero write-boundary violations.
 3. Deliver readiness or audit summaries concisely (≤6 lines for initial readiness) in the owner's active language.

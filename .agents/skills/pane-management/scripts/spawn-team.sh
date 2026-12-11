@@ -16,7 +16,7 @@ REPORT_SH="$SKILL_DIR/scripts/report.sh"
 SBPL_PROFILE_SH="$SKILL_DIR/scripts/sbpl-profile.sh"
 GIT_CHILDREN_SH="$SKILL_DIR/scripts/git-children.sh"
 BRIEF_SCHEMA_PY="$SKILL_DIR/scripts/brief-schema.py"
-PM_DENY_HERDR_SOCK="${PM_DENY_HERDR_SOCK:-0}"
+PM_DENY_HERDR_SOCK="${PM_DENY_HERDR_SOCK:-1}"
 PM_SBPL_FLOOR="${PM_SBPL_FLOOR:-0}"
 # agy (Antigravity CLI): default model for agy agents without "model", and launch flags.
 # AGY_FLAGS comes from a live spike: agy's own terminal sandbox nests sandbox-exec, which
@@ -26,6 +26,8 @@ AGY_DEFAULT_MODEL=gemini-3.8-flash-medium
 AGY_FLAGS=(--mode auto --settings '{"enableTerminalSandbox":false}')
 
 die() { echo "spawn-team: $*" >&2; exit 1; }
+
+case "$PM_DENY_HERDR_SOCK" in 0|1) ;; *) die "PM_DENY_HERDR_SOCK must be 0 or 1" ;; esac
 
 dry_run=0
 [ "$1" = "--dry-run" ] && { dry_run=1; shift; }
@@ -206,6 +208,10 @@ fi
 SUP=$HERDR_PANE_ID
 state_dir=$(jq -r '.state_dir' "$roster" | sed 's:/*$::')
 mkdir -p "$state_dir/roles" "$state_dir/sandbox" || die "cannot create $state_dir"
+if [ "$PM_DENY_HERDR_SOCK" = "1" ]; then
+  monitor_dir="$cwd/.agents/sessions/runs/$prefix/monitor"
+  mkdir -p "$monitor_dir" && chmod 700 "$monitor_dir" || die "cannot create monitor directory $monitor_dir"
+fi
 if [ $from_stdin -eq 1 ]; then
   cp "$roster" "$state_dir/roster.json" || die "cannot persist the roster to $state_dir/roster.json"
   roster="$state_dir/roster.json"
@@ -318,27 +324,38 @@ for ((i = 0; i < n; i++)); do
   profile="$cwd/$state_dir/sandbox/$name.sb"
 
   jq -r --arg name "$name" --arg prefix "$prefix" --arg sup "$SUP" --arg supname "$sup_name" \
-        --arg cwd "$cwd" --arg report "$REPORT_SH" --arg card "$card" '
+        --arg cwd "$cwd" --arg report "$REPORT_SH" --arg card "$card" \
+        --arg deny "$PM_DENY_HERDR_SOCK" '
     "# Role card: \($name)\n",
     "You are `\($name)`, a sub-agent in the multi-pane team of project `\($prefix)`. Your supervisor is `\($supname)` in Herdr pane `\($sup)`.\n",
     "## Responsibility\n\(.description)\n",
     "## Working directory\n`\($cwd)`\n",
     "## Write boundary (OS-enforced)",
     (if .role == "integrator"
-      then "You may write ONLY git metadata (the git directory): create branches, stage, commit, push, `gh pr create`, `gh pr merge`, `git fetch`. The working tree under `\($cwd)` is read-only for you (macOS sandbox), so never run a local merge, rebase, pull, stash, or checkout that changes files. Act only on supervisor dispatch and commit only the paths the supervisor names."
+      then "For repository work you may write ONLY git metadata: create branches, stage, commit, push, `gh pr create`, `gh pr merge`, `git fetch`. Never run a local merge, rebase, pull, stash, or checkout that changes work files. Act only on supervisor dispatch and commit only the paths the supervisor names."
     elif (.write | length) == 0
-      then "STRICTLY READ-ONLY inside the project. You run in a macOS sandbox that denies every write under `\($cwd)`. Deliver findings only through reports."
-      else "You may create or modify files ONLY under: " + (.write | map("`" + . + "`") | join(", ")) + ". You run in a macOS sandbox that denies every other write under `\($cwd)`, including git metadata (only the integrator commits)." end),
+      then "No repository work writes. Deliver findings only through reports."
+      else "You may create or modify work files ONLY under: " + (.write | map("`" + . + "`") | join(", ")) + ". You run in a macOS sandbox that denies other work writes under `\($cwd)`, including git metadata (only the integrator commits)." end),
+    (if $deny == "1" then
+      "Your run directory `.agents/sessions/runs/\($prefix)/\($name)/` is writable for reports and run state, even if your work is read-only."
+    else empty end),
     (if (.forbidden // [] | length) > 0 then "Explicitly forbidden: " + (.forbidden | map("`" + . + "`") | join(", ")) + "." else empty end),
     "A write that fails with `Operation not permitted` is the boundary working: do not retry it elsewhere; report BLOCKED instead.\n",
     "## Language",
     "100% English for all inter-agent communication, reports to the supervisor, code, commit messages, and technical docs (Tier 2 policy).\n",
-    "## Report-back mandate (mandatory)",
-    "When any task finishes, fails, or is blocked, run this BEFORE ending your turn:",
-    "```bash",
-    "bash \($report) \($sup) \($name) \"STATUS: <DONE|BLOCKED|NEEDS_CONTEXT> — <summary>\"",
-    "```",
-    "The supervisor does not poll: a task without a delivered report counts as not done. For long tasks, report after each mandate. If the script exits non-zero, say so in your own pane.\n",
+    (if $deny == "1" then
+      "## Report-back through file posts (mandatory)",
+      "Before ending your turn on completion, failure, or a blocker, publish a new `.json` report by atomic rename into `.agents/sessions/runs/\($prefix)/\($name)/posts/`.",
+      "Include `status` (`DONE`, `BLOCKED`, or `NEEDS_CONTEXT`) and an English `body` summary. Set `position_change` to `true` only for a real change, or set `new_evidence` to an existing repository-relative path. Use single-line strings.",
+      "The supervisor runs `doorbell-broker.py` outside your sandbox. It emits a pointer, not your report text. Publish after each mandate; the Reference Monitor validates terminal run states separately.\n"
+    else
+      "## Report-back mandate (mandatory, legacy opt-in)",
+      "When any task finishes, fails, or is blocked, run this BEFORE ending your turn:",
+      "```bash",
+      "bash \($report) \($sup) \($name) \"STATUS: <DONE|BLOCKED|NEEDS_CONTEXT> — <summary>\"",
+      "```",
+      "The supervisor does not poll: a task without a delivered report counts as not done. For long tasks, report after each mandate. If the script exits non-zero, say so in your own pane.\n"
+    end),
     "If your context was compacted or summarized, re-read this card (`\($card)`) before your next action."
   ' <<<"$a" >"$card" || die "cannot write role card $card"
 
@@ -362,6 +379,8 @@ for ((i = 0; i < n; i++)); do
       done
       [ -d "${HOME}/.pi/agent/extensions" ] && cp -R "${HOME}/.pi/agent/extensions" "$host_cache/engine-state/pi/extensions"
     fi
+  fi
+  if [ "$PM_DENY_HERDR_SOCK" = "1" ] || [ "$PM_SBPL_FLOOR" = "1" ]; then
     sbpl_args=(--cwd "$cwd" --role "$role" --run-dir "$run_dir" --host-cache "$host_cache" --monitor-dir "$cwd/.agents/sessions/runs/$prefix/monitor" --deny-herdr-sock "$PM_DENY_HERDR_SOCK")
     while IFS= read -r p; do
       [ -n "$p" ] || continue
@@ -474,9 +493,15 @@ handshaken=()
 for r in "${results[@]}"; do
   IFS='|' read -r a_name a_pane _ _ a_write a_status <<<"$r"
   [ "$a_status" = verified ] || continue
-  msg="[INITIAL HANDSHAKE] Team \"$prefix\": you are $a_name. Your role card is loaded (source: $cwd/$state_dir/roles/$a_name.md). Do not edit any files for this handshake. Run this exact command; replace ONLY <summary>, copy everything else verbatim:
+  msg="[INITIAL HANDSHAKE] Team \"$prefix\": you are $a_name. Your role card is loaded (source: $cwd/$state_dir/roles/$a_name.md)."
+  if [ "$PM_DENY_HERDR_SOCK" = "1" ]; then
+    msg="$msg
+Publish a new .json file by atomic rename into .agents/sessions/runs/$prefix/$a_name/posts/ containing status READY, position_change true, and an English body confirming your role, write boundary, and file-post reporting. Do not edit any other files for this handshake. End your turn after publishing."
+  else
+    msg="$msg Do not edit any files for this handshake. Run this exact command; replace ONLY <summary>, copy everything else verbatim:
 bash $REPORT_SH $SUP $a_name \"STATUS: DONE — role: <summary>; write boundary: $a_write; report-back mandate accepted\"
 then end your turn."
+  fi
   herdr agent prompt "$a_name" "$msg" >/dev/null 2>&1 && handshaken+=("$a_name")
 done
 for a_name in "${handshaken[@]}"; do
@@ -493,6 +518,10 @@ for r in "${results[@]}"; do
   echo "AGENT $a_name $a_pane engine=$a_engine launch=$a_status handshake=$hs now=$final"
 done
 echo "PANE_MAP $map"
-echo "NEXT: bash $SKILL_DIR/scripts/record-report.sh --inbox $roster   (repeat when a report notification arrives)"
+if [ "$PM_DENY_HERDR_SOCK" = "1" ]; then
+  echo "NEXT: Run doorbell-broker.py for $prefix outside the sandbox. Verify READY posts for all launched agents."
+else
+  echo "NEXT: bash $SKILL_DIR/scripts/record-report.sh --inbox $roster   (repeat when a report notification arrives)"
+fi
 printf '%s\n' "${results[@]}" | grep -qv '|verified$' && exit 3
 exit 0

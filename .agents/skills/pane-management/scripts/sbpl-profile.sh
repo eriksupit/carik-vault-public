@@ -50,7 +50,7 @@ host_cache=""
 pty_path=""
 monitor_tty=""
 monitor_dir=""
-deny_herdr_sock="${PM_DENY_HERDR_SOCK:-0}"
+deny_herdr_sock="${PM_DENY_HERDR_SOCK:-1}"
 inbox_dir="${PANE_MANAGEMENT_STATE:-$HOME/.local/state/pane-management}"
 home_dir="${HOME:-/Users/unknown}"
 test_fixture=0
@@ -85,6 +85,8 @@ if [ "$test_fixture" -eq 1 ]; then
   writes=("$cwd/work")
   git_dirs=("$cwd/.git")
 fi
+
+case "$deny_herdr_sock" in 0|1) ;; *) die "PM_DENY_HERDR_SOCK must be 0 or 1" ;; esac
 
 [ -n "$cwd" ] || die "--cwd is required (or pass --test-fixture)"
 [ -n "$run_dir" ] || die "--run-dir is required"
@@ -199,5 +201,6 @@ for prot in ".claude" ".codex" ".omp" ".pi" ".agents/skills" ".config/herdr" "Li
 done
 
 if [ "$deny_herdr_sock" = "1" ]; then
+  echo "(deny file-read* (subpath \"$(sbpl_escape "$real_inbox")\"))"
   echo "(deny file-write* (subpath \"$(sbpl_escape "$real_inbox")\"))"
 fi

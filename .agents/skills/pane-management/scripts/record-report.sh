@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# DEPRECATED: New runs report through posts/ and doorbell-broker.py.
+# Retained for live pre-cutover runs and explicit PM_DENY_HERDR_SOCK=0 opt-ins.
 # Verify handshake reports against the roster and record them in the pane map.
 # Usage:
 #   record-report.sh <roster.json> '<full report line>'

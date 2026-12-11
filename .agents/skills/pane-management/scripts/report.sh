@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# DEPRECATED: New runs report through posts/ and doorbell-broker.py.
+# Retained for live pre-cutover runs and explicit PM_DENY_HERDR_SOCK=0 opt-ins.
 # Deliver one report-back message from a sub-agent to the supervisor.
 # Usage: report.sh <supervisor-pane-id> <sender-name> "<message>"
 #
