@@ -3,18 +3,24 @@
 
 Modes:
   PreToolUse: Exit code 2 on prohibited actions or malformed records, redacted
-              diagnostic on stderr.
+              diagnostic on stderr. Read-only tools remain allowed on GateError
+              so corruption can be inspected without self-lockout.
   Stop:       Class B advisory only: a matched stop token or registry error
               prints a redacted diagnostic on stderr and exits 0 without a
-              block decision (CREATIVE-LAW Invariant 4).
+              block decision (CARIK-CHARTER.md:21).
+
+Honest limit (RT-M4): N1 shell-command write detection is best-effort lexical
+analysis; physical OS sandbox write boundaries remain the deterministic fence.
 """
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import os
 import posixpath
 import re
+import shlex
 import stat
 import sys
 from pathlib import Path
@@ -26,17 +32,46 @@ INCIDENTS_DIR = ROOT / ".agents" / "incidents"
 INCIDENT_PATTERN = re.compile(r"^INC-\d{4}-[\w-]+\.md$")
 
 VALID_STATUSES = frozenset({"active", "closed", "archived"})
+INERT_TRIGGER_CLASSES = frozenset({"rule_only", "stop_token"})
 COMMAND_CLASSES = frozenset({"pre_tool_command", "bash_command"})
 PATH_CLASSES = frozenset({"pre_tool_path", "file_path"})
-ALL_TRIGGER_CLASSES = frozenset({"rule_only", "stop_token"}) | COMMAND_CLASSES | PATH_CLASSES
+ENFORCING_CLASSES = COMMAND_CLASSES | PATH_CLASSES
+ALL_TRIGGER_CLASSES = INERT_TRIGGER_CLASSES | ENFORCING_CLASSES
+
+READ_ONLY_TOOLS = frozenset({
+    "Read", "Grep", "Glob", "read_file", "view_file",
+    "grep_search", "find_by_name", "list_dir",
+})
+
+MIN_PREDICATE_LEN = 6
+GENERIC_COMMAND_TOKENS = frozenset({
+    "git", "python", "python3", "bash", "sh", "rm", "cp", "mv", "cat", "ls",
+})
+MAINTENANCE_PROBES = (
+    ".agents/Incidents.md",
+    ".agents/incidents/",
+    ".agents/incidents/INC-0001-example.md",
+    ".agents/incidents/2026-12-12--session/INC-0001-example.md",
+    ".agents/incidents/2026-12-12--session/INDEX.md",
+    ".agents/incidents/archive/INC-0001-example.md",
+)
+_SHELL_SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\||\n")
+_HARMLESS_REDIR_RE = re.compile(r"(?:\b\d+)?(?:>>?\s*/dev/null\b|>&\d+)|&>\s*/dev/null\b")
+_SHELL_MUTATOR_RE = re.compile(
+    r"(?:>>?|\b(?:tee|rm|mv|cp|touch|mkdir|ln|chmod|chown|truncate|dd|install)\b|"
+    r"\bsed\s+-[^\s]*i|\bperl\s+-[^\s]*i|\bgit\s+(?:checkout|restore|rm|mv)\b|"
+    r"\b(?:python3?|perl|ruby|node|bash|sh|zsh)\s+-[^\s]*[ce]\b)"
+)
+_SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 class GateError(ValueError):
     """Redacted validation or registry error."""
 
-    def __init__(self, error_class: str, inc_id: Optional[str] = None) -> None:
+    def __init__(self, error_class: str, inc_id: Optional[str] = None, path: Optional[str] = None) -> None:
         self.error_class = error_class
         self.inc_id = inc_id
+        self.path = path
         super().__init__(error_class)
 
 
@@ -107,88 +142,164 @@ def parse_simple_yaml(text: str) -> Dict[str, Any]:
     return data
 
 
-def _validate_record(meta: Dict[str, Any], filename: str) -> Dict[str, Any]:
+def _lint_enforcing_predicate(trigger_class: str, pred: Dict[str, Any], inc_id: str, rel_path: Optional[str] = None) -> None:
+    """Reject overly broad, generic, or self-matching enforcing predicates."""
+    if trigger_class in COMMAND_CLASSES:
+        tok = pred.get("token", "")
+        if len(tok) < MIN_PREDICATE_LEN or tok.strip() in GENERIC_COMMAND_TOKENS:
+            raise GateError("corrupted-record", inc_id, rel_path)
+        if ".agents/incidents" in tok or ".agents/Incidents.md" in tok:
+            raise GateError("corrupted-record", inc_id, rel_path)
+        for probe in (".agents/Incidents.md", ".agents/incidents/INC-0001-example.md"):
+            if tok in probe:
+                raise GateError("corrupted-record", inc_id, rel_path)
+    elif trigger_class in PATH_CLASSES:
+        for key, val in pred.items():
+            if len(val) < MIN_PREDICATE_LEN:
+                raise GateError("corrupted-record", inc_id, rel_path)
+            if ".agents/incidents" in val or ".agents/Incidents.md" in val:
+                raise GateError("corrupted-record", inc_id, rel_path)
+            for probe in MAINTENANCE_PROBES:
+                if key == "token" and val in probe:
+                    raise GateError("corrupted-record", inc_id, rel_path)
+                if key == "glob" and fnmatch.fnmatchcase(probe, val):
+                    raise GateError("corrupted-record", inc_id, rel_path)
+
+
+def _validate_record(meta: Dict[str, Any], filename: str, rel_path: Optional[str] = None) -> Dict[str, Any]:
     inc_id = _derive_id(filename)
 
     status = meta.get("status")
     if not isinstance(status, str) or status not in VALID_STATUSES:
-        raise GateError("corrupted-record", inc_id)
+        raise GateError("corrupted-record", inc_id, rel_path)
 
     trigger_class = meta.get("trigger_class")
     if not isinstance(trigger_class, str) or trigger_class not in ALL_TRIGGER_CLASSES:
-        raise GateError("corrupted-record", inc_id)
+        raise GateError("corrupted-record", inc_id, rel_path)
 
     has_pred = "activation_predicate" in meta
     if trigger_class == "rule_only":
         if has_pred:
-            raise GateError("corrupted-record", inc_id)
+            raise GateError("corrupted-record", inc_id, rel_path)
         return {
             "id": inc_id,
             "status": status,
             "trigger_class": trigger_class,
             "activation_predicate": {},
+            "path": rel_path,
         }
 
     pred = meta.get("activation_predicate")
     if not isinstance(pred, dict) or not pred:
-        raise GateError("corrupted-record", inc_id)
+        raise GateError("corrupted-record", inc_id, rel_path)
 
     if trigger_class in COMMAND_CLASSES or trigger_class == "stop_token":
         if set(pred.keys()) != {"token"}:
-            raise GateError("corrupted-record", inc_id)
+            raise GateError("corrupted-record", inc_id, rel_path)
         tok = pred.get("token")
         if not isinstance(tok, str) or not tok:
-            raise GateError("corrupted-record", inc_id)
+            raise GateError("corrupted-record", inc_id, rel_path)
     elif trigger_class == "pre_tool_path":
         if not set(pred.keys()).issubset({"token", "glob"}) or len(pred) != 1:
-            raise GateError("corrupted-record", inc_id)
+            raise GateError("corrupted-record", inc_id, rel_path)
         for v in pred.values():
             if not isinstance(v, str) or not v:
-                raise GateError("corrupted-record", inc_id)
+                raise GateError("corrupted-record", inc_id, rel_path)
     elif trigger_class == "file_path":
         if not set(pred.keys()).issubset({"token", "glob"}) or not pred:
-            raise GateError("corrupted-record", inc_id)
+            raise GateError("corrupted-record", inc_id, rel_path)
         for v in pred.values():
             if not isinstance(v, str) or not v:
-                raise GateError("corrupted-record", inc_id)
+                raise GateError("corrupted-record", inc_id, rel_path)
+
+    if trigger_class in ENFORCING_CLASSES:
+        _lint_enforcing_predicate(trigger_class, pred, inc_id, rel_path)
 
     return {
         "id": inc_id,
         "status": status,
         "trigger_class": trigger_class,
         "activation_predicate": pred,
+        "path": rel_path,
     }
 
 
-def load_incidents() -> List[Dict[str, Any]]:
-    """Load and validate all regular top-level files matching INCIDENT_PATTERN."""
-    if not INCIDENTS_DIR.exists() and not INCIDENTS_DIR.is_symlink():
+def iter_incident_files(incidents_dir: Path) -> List[Path]:
+    """Scan flat top-level INC-NNNN-*.md and 1-level session subfolders, skipping archive/ and symlinks."""
+    if not incidents_dir.exists() and not incidents_dir.is_symlink():
         return []
-    if INCIDENTS_DIR.is_symlink() or not INCIDENTS_DIR.is_dir():
+    if incidents_dir.is_symlink() or not incidents_dir.is_dir():
         raise GateError("registry-error")
 
     try:
-        entries = sorted(INCIDENTS_DIR.iterdir(), key=lambda p: p.name)
+        top_entries = sorted(incidents_dir.iterdir(), key=lambda p: p.name)
     except OSError as exc:
         raise GateError("registry-error") from exc
 
-    incidents: List[Dict[str, Any]] = []
-    for entry in entries:
+    found: List[Path] = []
+    for entry in top_entries:
         if entry.is_symlink():
             continue
-        if not entry.is_file():
-            continue
-        if not INCIDENT_PATTERN.match(entry.name):
-            continue
+        if entry.is_file():
+            if INCIDENT_PATTERN.match(entry.name):
+                found.append(entry)
+        elif entry.is_dir():
+            if entry.name == "archive":
+                continue
+            try:
+                sub_entries = sorted(entry.iterdir(), key=lambda p: p.name)
+            except OSError as exc:
+                raise GateError("registry-error") from exc
+            for sub in sub_entries:
+                if sub.is_symlink() or not sub.is_file():
+                    continue
+                if INCIDENT_PATTERN.match(sub.name):
+                    found.append(sub)
+    return found
 
+
+def _collect_archive_ids(incidents_dir: Path) -> set[str]:
+    archive_dir = incidents_dir / "archive"
+    if not archive_dir.exists() or archive_dir.is_symlink() or not archive_dir.is_dir():
+        return set()
+    ids: set[str] = set()
+    try:
+        for entry in sorted(archive_dir.iterdir(), key=lambda p: p.name):
+            if entry.is_symlink():
+                continue
+            if entry.is_file() and INCIDENT_PATTERN.match(entry.name):
+                ids.add(_derive_id(entry.name))
+            elif entry.is_dir():
+                for sub in sorted(entry.iterdir(), key=lambda p: p.name):
+                    if not sub.is_symlink() and sub.is_file() and INCIDENT_PATTERN.match(sub.name):
+                        ids.add(_derive_id(sub.name))
+    except OSError as exc:
+        raise GateError("registry-error") from exc
+    return ids
+
+
+def load_incidents() -> List[Dict[str, Any]]:
+    """Load and validate active INC-NNNN-*.md records (flat + 1-level session subfolders) with global ID uniqueness."""
+    files = iter_incident_files(INCIDENTS_DIR)
+    if not files:
+        return []
+
+    seen_ids = _collect_archive_ids(INCIDENTS_DIR)
+    incidents: List[Dict[str, Any]] = []
+    for entry in files:
         inc_id = _derive_id(entry.name)
+        rel_path = entry.relative_to(ROOT).as_posix()
+        if inc_id in seen_ids:
+            raise GateError("registry-error", inc_id, rel_path)
+        seen_ids.add(inc_id)
+
         try:
             content = entry.read_text(encoding="utf-8-sig", errors="strict")
             meta = parse_simple_yaml(content)
         except Exception as exc:
-            raise GateError("corrupted-record", inc_id) from exc
+            raise GateError("corrupted-record", inc_id, rel_path) from exc
 
-        incidents.append(_validate_record(meta, entry.name))
+        incidents.append(_validate_record(meta, entry.name, rel_path))
 
     return incidents
 
@@ -227,7 +338,6 @@ def _lexical_vault_rel(raw_path: str) -> Optional[str]:
                 return norm_p[len(prefix) :]
         return None
 
-    # Check for lexical escape above vault root by normalizing relative directly.
     rel_norm = posixpath.normpath(s)
     if rel_norm == ".":
         return ""
@@ -244,7 +354,6 @@ def _has_no_symlink_components(rel_parts: Tuple[str, ...]) -> bool:
         try:
             st = os.lstat(cur)
         except FileNotFoundError:
-            # Remaining components do not exist yet (e.g., creating a new record).
             return True
         except OSError:
             return False
@@ -253,26 +362,341 @@ def _has_no_symlink_components(rel_parts: Tuple[str, ...]) -> bool:
     return True
 
 
-def _is_repair_exempt(tool_name: str, paths: List[str]) -> bool:
-    """Return True iff non-Bash call has >=1 path and EVERY path is .agents/Incidents.md
-    or a descendant of .agents/incidents/ with no symlink components inside the vault."""
-    if tool_name in ("Bash", "run_command") or not paths:
+def _is_incident_area_rel(rel: str) -> bool:
+    parts = tuple(p.casefold() for p in rel.split("/") if p)
+    return parts == (".agents", "incidents.md") or (
+        len(parts) >= 3 and parts[0] == ".agents" and parts[1] == "incidents"
+    )
+
+
+def _is_grant_store_rel(rel: str) -> bool:
+    """Return True if path targets the grant store or Reference Monitor ledger (RT-H2)."""
+    parts = tuple(p.casefold() for p in rel.split("/") if p)
+    if len(parts) >= 2 and parts[0] == ".agents" and parts[1] == "approvals":
+        return True
+    if len(parts) >= 5 and parts[0] == ".agents" and parts[1] == "sessions" and parts[2] == "runs" and parts[4] == "monitor":
+        return True
+    return False
+
+
+def _is_derived_index_rel(rel: str) -> bool:
+    parts = tuple(p.casefold() for p in rel.split("/") if p)
+    if parts == (".agents", "incidents.md"):
+        return True
+    return (
+        len(parts) == 4
+        and parts[0] == ".agents"
+        and parts[1] == "incidents"
+        and parts[2] != "archive"
+        and parts[3] == "index.md"
+    )
+
+
+def _has_owner_incident_grant(operation: str, target_rel: str, post_content: Optional[str]) -> bool:
+    """Verify an explicit out-of-sandbox owner-approved grant with mandatory 64-hex content_sha256 (RT-H2, H2)."""
+    if not isinstance(post_content, str):
         return False
-    for raw_p in paths:
-        rel = _lexical_vault_rel(raw_p)
-        if rel is None or not rel:
-            return False
-        parts = tuple(p for p in rel.split("/") if p)
-        is_index = parts == (".agents", "Incidents.md")
-        is_descendant = len(parts) >= 3 and parts[0] == ".agents" and parts[1] == "incidents"
-        if not (is_index or is_descendant):
-            return False
-        if not _has_no_symlink_components(parts):
+    content_hash = hashlib.sha256(post_content.encode("utf-8")).hexdigest().lower()
+    target_cf = posixpath.normpath(target_rel.replace("\\", "/")).casefold()
+
+    # Test-only isolated grant file override (must still bind exact operation, target, and 64-hex content_sha256)
+    grant_override = os.environ.get("CARIK_INCIDENT_GRANT_FILE", "").strip()
+    if grant_override:
+        gp = Path(grant_override)
+        if gp.is_file() and not gp.is_symlink():
+            try:
+                data = json.loads(gp.read_text(encoding="utf-8"))
+                grants = data if isinstance(data, list) else (data.get("grants", []) if isinstance(data, dict) else [])
+                for g in grants:
+                    if not isinstance(g, dict):
+                        continue
+                    exp_hash = g.get("content_sha256")
+                    exp_target = g.get("target")
+                    if (
+                        g.get("operation") == operation
+                        and isinstance(exp_target, str)
+                        and posixpath.normpath(exp_target.replace("\\", "/")).casefold() == target_cf
+                        and isinstance(exp_hash, str)
+                        and _SHA256_HEX_RE.fullmatch(exp_hash)
+                        and exp_hash.lower() == content_hash
+                    ):
+                        return True
+            except Exception:
+                return False
+        return False
+
+    # Production route: read ONLY out-of-sandbox Reference Monitor ledger events (`incident_grant_approved`)
+    runs_dir = ROOT / ".agents" / "sessions" / "runs"
+    if not runs_dir.is_dir() or runs_dir.is_symlink():
+        return False
+    try:
+        for ledger in runs_dir.glob("*/monitor/ledger.jsonl"):
+            if ledger.is_symlink() or not ledger.is_file():
+                continue
+            for line in ledger.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict) or rec.get("event") != "incident_grant_approved":
+                    continue
+                exp_hash = rec.get("content_sha256")
+                exp_target = rec.get("target")
+                if (
+                    rec.get("operation") == operation
+                    and isinstance(exp_target, str)
+                    and posixpath.normpath(exp_target.replace("\\", "/")).casefold() == target_cf
+                    and isinstance(exp_hash, str)
+                    and _SHA256_HEX_RE.fullmatch(exp_hash)
+                    and exp_hash.lower() == content_hash
+                ):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def _segment_touches_protected(segment: str, cur_cwd: str) -> bool:
+    """Return True if any normalized token in `segment` targets incident area or grant store (RT-M1, RT-M4)."""
+    # Quick raw check after collapsing repeated slashes
+    collapsed = re.sub(r"/+", "/", segment).casefold()
+    if ".agents/incidents" in collapsed or ".agents/approvals" in collapsed:
+        return True
+    try:
+        tokens = shlex.split(segment)
+    except ValueError:
+        tokens = segment.split()
+    for raw_tok in tokens:
+        tok = raw_tok.strip().strip("'\"")
+        if not tok or tok.startswith("-"):
+            continue
+        # Strip leading redirection operators glued to path (e.g., >incidents/x.md)
+        tok = re.sub(r"^(?:\d*>>?|<)", "", tok)
+        if not tok:
+            continue
+        joined = tok if tok.startswith("/") else (f"{cur_cwd}/{tok}" if cur_cwd else tok)
+        rel = _lexical_vault_rel(joined)
+        if rel and (_is_incident_area_rel(rel) or _is_grant_store_rel(rel)):
+            return True
+    return False
+
+
+def _is_sterile_git_rm_cached_index(cleaned_seg: str, cur_cwd: str) -> bool:
+    """Allow ONLY the exact non-destructive index-only `git rm --cached [--] .agents/Incidents.md`."""
+    if ">" in cleaned_seg:
+        return False
+    try:
+        tokens = shlex.split(cleaned_seg)
+    except ValueError:
+        return False
+    if not tokens or os.path.basename(tokens[0]) not in ("git", "git.exe"):
+        return False
+    i = 1
+    eff_cwd = cur_cwd
+    while i < len(tokens) and tokens[i].startswith("-"):
+        if tokens[i] == "-C" and i + 1 < len(tokens):
+            cdir = tokens[i + 1]
+            joined = cdir if cdir.startswith("/") else (f"{eff_cwd}/{cdir}" if eff_cwd else cdir)
+            rel_c = _lexical_vault_rel(joined)
+            eff_cwd = rel_c if rel_c is not None else ""
+            i += 2
+        elif tokens[i] in ("-c", "--git-dir", "--work-tree"):
+            i += 2
+        else:
+            i += 1
+    if i >= len(tokens) or tokens[i] != "rm":
+        return False
+    rest = tokens[i + 1 :]
+    has_cached = False
+    after_dash = False
+    paths: List[str] = []
+    allowed_flags = frozenset({"--cached", "-q", "--quiet", "-f", "--force", "--ignore-unmatch"})
+    for tok in rest:
+        if tok == "--" and not after_dash:
+            after_dash = True
+            continue
+        if not after_dash and tok.startswith("-"):
+            if tok == "--cached":
+                has_cached = True
+            elif tok not in allowed_flags:
+                return False
+            continue
+        paths.append(tok)
+    if not has_cached or not paths:
+        return False
+    for p in paths:
+        joined = p if p.startswith("/") else (f"{eff_cwd}/{p}" if eff_cwd else p)
+        rel = _lexical_vault_rel(joined)
+        if rel is None or rel.casefold() != ".agents/incidents.md":
             return False
     return True
 
 
-def _extract_pre_tool_inputs(payload: Dict[str, Any]) -> Tuple[str, str, List[str]]:
+def _is_shell_incident_write(tool_name: str, command: str) -> bool:
+    """Best-effort per-segment shell mutation detector for incident area & grant store (N1, RT-M4, RT-M5)."""
+    if tool_name not in ("Bash", "run_command", "") or not command:
+        return False
+    cur_cwd = ""
+    for raw_seg in _SHELL_SEGMENT_SPLIT.split(command):
+        seg = raw_seg.strip()
+        if not seg:
+            continue
+        # Track `cd <dir>` across chained segments
+        try:
+            toks = shlex.split(seg)
+        except ValueError:
+            toks = seg.split()
+        if toks and toks[0] == "cd" and len(toks) >= 2:
+            target_dir = toks[1].strip("'\"")
+            joined = target_dir if target_dir.startswith("/") else (f"{cur_cwd}/{target_dir}" if cur_cwd else target_dir)
+            rel_cwd = _lexical_vault_rel(joined)
+            cur_cwd = rel_cwd if rel_cwd is not None else ""
+            continue
+        cleaned = _HARMLESS_REDIR_RE.sub(" ", seg)
+        if _is_sterile_git_rm_cached_index(cleaned, cur_cwd):
+            continue
+        if _segment_touches_protected(cleaned, cur_cwd) and _SHELL_MUTATOR_RE.search(cleaned):
+            return True
+    return False
+
+
+def _project_incident_post_image(disk_path: Path, tinput: Dict[str, Any]) -> Optional[str]:
+    """Compute the exact resulting text for Write/Edit/MultiEdit; return None if content-blind (RT-M2, RT-M3)."""
+    content = tinput.get("content")
+    if isinstance(content, str):
+        return content
+    if not disk_path.is_file():
+        return None
+    try:
+        existing = disk_path.read_text(encoding="utf-8-sig", errors="strict")
+    except OSError:
+        return None
+    edits = tinput.get("edits")
+    if isinstance(edits, list) and edits:
+        projected = existing
+        for item in edits:
+            if not isinstance(item, dict):
+                return None
+            old_s = item.get("old_string") if isinstance(item.get("old_string"), str) else item.get("target")
+            new_s = item.get("new_string") if isinstance(item.get("new_string"), str) else item.get("replacement")
+            if not isinstance(old_s, str) or not isinstance(new_s, str) or not old_s or old_s not in projected:
+                return None
+            projected = projected.replace(old_s, new_s, 1)
+        return projected
+    old_s = tinput.get("old_string") if isinstance(tinput.get("old_string"), str) else tinput.get("target")
+    new_s = tinput.get("new_string") if isinstance(tinput.get("new_string"), str) else tinput.get("replacement")
+    if isinstance(new_s, str) and isinstance(old_s, str) and old_s and old_s in existing:
+        return existing.replace(old_s, new_s, 1)
+    return None
+
+
+def _is_repair_exempt(
+    tool_name: str,
+    paths: List[str],
+    tool_input: Optional[Dict[str, Any]] = None,
+    *,
+    corrupted_path: Optional[str] = None,
+) -> bool:
+    """Validate non-Bash incident-area writes with mechanical inert-only new-file cap,
+    mandatory post-image validation (RT-M2, RT-M3), and monitor-bound owner grants (RT-H2, H2)."""
+    if tool_name in ("Bash", "run_command") or not paths:
+        return False
+
+    tinput = tool_input if isinstance(tool_input, dict) else {}
+
+    rels: List[str] = []
+    for raw_p in paths:
+        rel = _lexical_vault_rel(raw_p)
+        if rel is None or not rel:
+            return False
+        if _is_grant_store_rel(rel):
+            return False
+        parts = tuple(p for p in rel.split("/") if p)
+        if not _is_incident_area_rel(rel):
+            return False
+        if not _has_no_symlink_components(parts):
+            return False
+        rels.append(rel)
+
+    for rel in rels:
+        if _is_derived_index_rel(rel):
+            continue
+
+        disk_path = ROOT / rel
+        fname = Path(rel).name
+        is_record = bool(INCIDENT_PATTERN.match(fname))
+        if not is_record:
+            continue
+
+        if corrupted_path is not None:
+            # Corruption-scoped repair: ONLY the exact corrupted file may be repaired (never unrelated files),
+            # AND resulting post-image MUST be validated (RT-M3).
+            if rel.casefold() != corrupted_path.casefold():
+                return False
+            post_image = _project_incident_post_image(disk_path, tinput)
+            if post_image is None:
+                return False
+            try:
+                meta = parse_simple_yaml(post_image)
+                rec = _validate_record(meta, fname, rel)
+            except Exception:
+                return False
+            if rec["trigger_class"] in ENFORCING_CLASSES:
+                if not _has_owner_incident_grant("edit", rel, post_image):
+                    return False
+            continue
+
+        if not disk_path.exists():
+            # New file creation: allow inert-only (rule_only / stop_token) without permission;
+            # enforcing predicates or malformed frontmatter require an explicit owner grant.
+            post_image = _project_incident_post_image(disk_path, tinput)
+            if post_image is None:
+                return False
+            try:
+                meta = parse_simple_yaml(post_image)
+                rec = _validate_record(meta, fname, rel)
+            except Exception:
+                return False
+            if rec["trigger_class"] in INERT_TRIGGER_CLASSES:
+                continue
+            if not _has_owner_incident_grant("create", rel, post_image):
+                return False
+        else:
+            # Existing file mutation: ALWAYS compute and validate post-image (RT-M2).
+            existing_enforcing = False
+            try:
+                existing_meta = parse_simple_yaml(disk_path.read_text(encoding="utf-8-sig", errors="strict"))
+                existing_enforcing = existing_meta.get("trigger_class") in ENFORCING_CLASSES
+            except Exception:
+                existing_enforcing = True
+
+            post_image = _project_incident_post_image(disk_path, tinput)
+            if post_image is None:
+                return False
+            try:
+                new_meta = parse_simple_yaml(post_image)
+                new_rec = _validate_record(new_meta, fname, rel)
+            except Exception:
+                return False
+            if existing_enforcing or new_rec["trigger_class"] in ENFORCING_CLASSES:
+                if not _has_owner_incident_grant("edit", rel, post_image):
+                    return False
+
+    return True
+
+
+def _targets_incident_area(paths: List[str]) -> bool:
+    for raw_p in paths:
+        rel = _lexical_vault_rel(raw_p)
+        if rel and (_is_incident_area_rel(rel) or _is_grant_store_rel(rel)):
+            return True
+    return False
+
+
+def _extract_pre_tool_inputs(payload: Dict[str, Any]) -> Tuple[str, str, List[str], Dict[str, Any]]:
     tool_name = str(payload.get("tool_name") or payload.get("toolAction") or "")
     raw_input = payload.get("tool_input")
     tool_input = raw_input if isinstance(raw_input, dict) else {}
@@ -296,7 +720,7 @@ def _extract_pre_tool_inputs(payload: Dict[str, Any]) -> Tuple[str, str, List[st
                 paths.append(val)
                 break
 
-    return tool_name, command, paths
+    return tool_name, command, paths, tool_input
 
 
 def _emit_error(err: GateError) -> None:
@@ -332,7 +756,7 @@ def handle_pre_tool(command: str, paths: List[str], incidents: List[Dict[str, An
             continue
 
         tclass = inc["trigger_class"]
-        if tclass == "rule_only" or tclass == "stop_token":
+        if tclass in INERT_TRIGGER_CLASSES:
             continue
 
         pred = inc["activation_predicate"]
@@ -379,10 +803,33 @@ def main() -> None:
             is_stop_mode = True
 
         if not is_stop_mode:
-            tool_name, command, paths = _extract_pre_tool_inputs(payload)
-            if _is_repair_exempt(tool_name, paths):
+            tool_name, command, paths, tool_input = _extract_pre_tool_inputs(payload)
+
+            # N1: block Bash/run_command shell writes targeting .agents/incidents/ or .agents/Incidents.md
+            if _is_shell_incident_write(tool_name, command):
+                sys.stderr.write("[incident-gate] Blocked by incident gate (incident-shell-write-denied).\n")
+                sys.exit(2)
+
+            try:
+                incidents = load_incidents()
+            except GateError as err:
+                # H6: allow read-only tools on GateError so corruption can be inspected without lockout
+                if tool_name in READ_ONLY_TOOLS:
+                    _emit_error(err)
+                    sys.exit(0)
+                if err.path and _is_repair_exempt(tool_name, paths, tool_input, corrupted_path=err.path):
+                    sys.exit(0)
+                raise
+
+            if tool_name in READ_ONLY_TOOLS and _targets_incident_area(paths):
                 sys.exit(0)
-            incidents = load_incidents()
+
+            if _targets_incident_area(paths):
+                if _is_repair_exempt(tool_name, paths, tool_input):
+                    sys.exit(0)
+                sys.stderr.write("[incident-gate] Blocked by incident gate (incident-policy-denied).\n")
+                sys.exit(2)
+
             handle_pre_tool(command, paths, incidents)
         else:
             incidents = load_incidents()

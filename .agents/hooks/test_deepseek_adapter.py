@@ -101,7 +101,17 @@ class TestDeepseekAdapter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             transcript_path = Path(tmp) / "transcript.jsonl"
             transcript_path.write_text(
-                json.dumps({"type": "assistant/message", "content": "## Goal Contract\n- **Objective:** Test\n- **Completion condition:** tests pass"}) + "\n",
+                json.dumps({
+                    "type": "assistant/message",
+                    "content": (
+                        "## Goal Contract\n"
+                        "- **Objective:** Test\n"
+                        "- **Completion condition:** tests pass\n"
+                        "- **Evaluator:** unittest\n"
+                        "- **Out of scope:** none\n"
+                        "- **Ultimate goal:** keep vault verified"
+                    ),
+                }) + "\n",
                 encoding="utf-8",
             )
             payload = {

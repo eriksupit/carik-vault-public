@@ -18,13 +18,22 @@ class GovernanceReminderTests(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stderr)
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertLessEqual(len(context), 2000)
         self.assertIn("Governance active", context)
         self.assertIn("anti-sycophancy", context)
+        self.assertIn("clarify", context)
         self.assertIn("recommend skill", context)
         self.assertIn("brave", context)
+        self.assertIn("confidence", context)
+        self.assertIn("incident", context)
+        self.assertIn("scratchpad", context)
+        self.assertIn("Reference Monitor", context)
+        self.assertIn("anti-passive-retreat", context)
+        self.assertIn("repair-without-takeover", context)
         self.assertIn("goal-contract-gate.py", context)
         self.assertIn("closers must be declarative statements", context)
         self.assertIn("convene debate", context)
+        self.assertNotIn("supervisor", context.lower())
 
     def test_reminder_does_not_depend_on_prompt_wording(self) -> None:
         contexts = {

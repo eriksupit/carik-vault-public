@@ -209,7 +209,7 @@ def _load_redactor():
     return mod
 
 
-def _load_incident_pattern():
+def _load_incident_module():
     spec = importlib.util.spec_from_file_location(
         "incident_gate",
         HOOKS_DIR / "incident-gate.py",
@@ -219,28 +219,47 @@ def _load_incident_pattern():
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
-    pattern = getattr(mod, "INCIDENT_PATTERN", None)
-    if pattern is None:
-        raise RuntimeError("incident-gate-failure")
-    return pattern
+    return mod
 
 
 def _has_active_incident_candidates() -> bool:
     """Return False when .agents/incidents/ is absent or has zero regular non-symlink
-    files matching incident-gate.py's INCIDENT_PATTERN. Raises on non-directory
+    INC-NNNN-*.md files (flat or 1-level session subfolders). Raises on non-directory
     registry (including symlink) or I/O/loader failure."""
     inc_dir = ROOT_PAKET / ".agents" / "incidents"
     if not inc_dir.exists() and not inc_dir.is_symlink():
         return False
     if inc_dir.is_symlink() or not inc_dir.is_dir():
         raise RuntimeError("incident-gate-failure")
-    pattern = _load_incident_pattern()
+    mod = _load_incident_module()
+    iter_fn = getattr(mod, "iter_incident_files", None)
+    if callable(iter_fn):
+        return bool(iter_fn(inc_dir))
+    pattern = getattr(mod, "INCIDENT_PATTERN", None)
+    if pattern is None:
+        raise RuntimeError("incident-gate-failure")
     for entry in inc_dir.iterdir():
-        if entry.is_symlink():
-            continue
-        if not entry.is_file():
+        if entry.is_symlink() or not entry.is_file():
             continue
         if pattern.match(entry.name):
+            return True
+    return False
+
+
+def _targets_incident_area(canon_tool: str, canon_input: dict, persist: dict) -> bool:
+    if canon_tool == "Bash":
+        cmd = (canon_input.get("command") or "").casefold()
+        return ".agents/incidents" in cmd or ".agents/approvals" in cmd
+    candidates: list[str] = []
+    raw_fp = persist.get("file_path")
+    if isinstance(raw_fp, str) and raw_fp.strip():
+        candidates.append(raw_fp)
+    patch_paths = persist.get("patch_paths")
+    if isinstance(patch_paths, list):
+        candidates.extend(p for p in patch_paths if isinstance(p, str) and p.strip())
+    for p in candidates:
+        norm = p.replace("\\", "/").casefold()
+        if ".agents/incidents" in norm or ".agents/approvals" in norm:
             return True
     return False
 
@@ -262,6 +281,14 @@ def _build_incident_payload(canon_tool: str, canon_input: dict, persist: dict) -
                 paths.append(pp)
     if paths:
         inc_input["paths"] = paths
+    if isinstance(persist.get("content"), str):
+        inc_input["content"] = persist["content"]
+    if isinstance(persist.get("old_string"), str):
+        inc_input["old_string"] = persist["old_string"]
+    if isinstance(persist.get("new_string"), str):
+        inc_input["new_string"] = persist["new_string"]
+    if isinstance(canon_input.get("edits"), list):
+        inc_input["edits"] = canon_input["edits"]
     return {"tool_name": canon_tool, "tool_input": inc_input}
 
 
@@ -714,7 +741,7 @@ def main() -> int:
         _emit_antigravity(is_agy, "deny", "incident-gate-failure")
         return 2
 
-    if has_candidates:
+    if has_candidates or _targets_incident_area(canon_tool, canon_input, persist):
         inc_payload = _build_incident_payload(canon_tool, canon_input, persist)
         try:
             ig = _run_guard("incident-gate.py", inc_payload)

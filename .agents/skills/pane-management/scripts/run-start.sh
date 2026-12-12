@@ -34,6 +34,8 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "$spawn_roster" ]; then
   [ -f "$spawn_roster" ] || die "roster file not found: $spawn_roster"
+  roster_prefix=$(jq -r '.prefix // empty' "$spawn_roster") || die "cannot read prefix from $spawn_roster"
+  [ "$run_id" = "$roster_prefix" ] || die "run_id '$run_id' must equal roster prefix '$roster_prefix' (spawn-team.sh reads runs/<prefix>/monitor/ledger.jsonl)"
 fi
 
 # Refuse execution if already inside a nested sandbox-exec
@@ -72,6 +74,7 @@ extra_args=()
 [ "$render_only" -eq 1 ] && extra_args+=(--render-only)
 if [ -n "$spawn_roster" ] && [ "$render_only" -eq 0 ]; then
   python3 -B "$MONITOR_PY" --repo-root "$cwd" --run-id "$run_id" --contract "$contract" "${extra_args[@]}" || exit $?
-  exec /bin/bash "$SPAWN_TEAM_SH" --contract "$contract" "$spawn_roster"
+  /bin/bash "$SPAWN_TEAM_SH" --contract "$contract" "$spawn_roster"
+  exit $?
 fi
 exec python3 -B "$MONITOR_PY" --repo-root "$cwd" --run-id "$run_id" --contract "$contract" "${extra_args[@]}"

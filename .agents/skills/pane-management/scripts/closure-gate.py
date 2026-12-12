@@ -331,6 +331,29 @@ class ClosureGate:
             raise ClosureError("countersign does not match submission SHA-256")
         return signed.get("verdict")
 
+    @staticmethod
+    def verify_two_signer_receipt(
+        signers: list[dict], *, author: str, expected_digests: dict[str, str]
+    ) -> dict:
+        """Validate a run-level two-signer non-author PASS receipt over identical artifact digests (CG-5, M3)."""
+        if not isinstance(signers, list) or len(signers) != 2:
+            raise ClosureError("two-signer receipt requires exactly 2 distinct non-author PASS signers")
+        seen_ids: set[str] = set()
+        for entry in signers:
+            if not isinstance(entry, dict):
+                raise ClosureError("invalid signer entry in two-signer receipt")
+            sid = entry.get("signer") or entry.get("author")
+            if not isinstance(sid, str) or not sid or sid in (author, "monitor") or sid in seen_ids:
+                raise ClosureError("signers must be two distinct non-author brains")
+            seen_ids.add(sid)
+            if entry.get("verdict") != "PASS":
+                raise ClosureError(f"signer {sid} verdict must be PASS")
+            if entry.get("unresolved_high", 0) != 0 or entry.get("unresolved_med", 0) != 0:
+                raise ClosureError(f"signer {sid} has unresolved HIGH/MED findings")
+            if entry.get("artifact_digests") != expected_digests:
+                raise ClosureError(f"signer {sid} artifact_digests do not match canonical manifest")
+        return {"verified": True, "signers": sorted(seen_ids), "artifact_digests": expected_digests}
+
     def close(self, author, submission, *, write_set=None, effects=None,
               evaluator_brain=None, countersign_path="countersign.json", judge_brain=None,
               pane_alive=True, timed_out=False, process_exited=False):

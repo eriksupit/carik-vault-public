@@ -48,3 +48,25 @@ work/build/*.zip.old
 .agents/sessions/workers/
 .agents/sessions/runs/
 .pi/
+
+# Private incident registry & derived index (never commit private incidents)
+.agents/Incidents.md
+.agents/incidents/**
+!.agents/incidents/.gitkeep
+
+# Private factory session, research, memory, and handoff state
+work/research/
+work/review/
+work/implementation-plan/
+work/verification/
+notes/
+.agents/sessions/
+.agents/memory/
+.agents/Context.md
+.agents/Lessons.md
+.agents/Memory.md
+handoff/*
+!handoff/README.md
+raw-kb/*
+!raw-kb/SOURCES-TEMPLATE.md
+/SCOPE.md

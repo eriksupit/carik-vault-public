@@ -35,6 +35,10 @@
           {
             "type": "command",
             "command": "command -v python3 >/dev/null 2>&1 || exit 0; H=\"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.agents/hooks/codex-adapter.py\"; [ -f \"$H\" ] || exit 0; python3 \"$H\" direct git-scope-guard.py"
+          },
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; H=\"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.agents/hooks/codex-adapter.py\"; [ -f \"$H\" ] || exit 0; python3 \"$H\" direct goal-contract-gate.py"
           }
         ]
       },

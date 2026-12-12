@@ -186,10 +186,86 @@ class TestPeerBrainsSpawn(unittest.TestCase):
             self.assertIn("poteto-mode, ponytail", handshake)
             self.assertNotIn("role card", handshake.lower())
 
+            # H6/R4: Project-hardened non-floor profile denies credentials & .config/gh on non-git brains
+            sb_profile = (root / "records/sandbox/pb-brain-a.sb").read_text(encoding="utf-8")
+            self.assertIn(".ssh", sb_profile)
+            self.assertIn(".config/gh", sb_profile)
+            self.assertIn("Library/LaunchAgents", sb_profile)
+            self.assertNotIn(".config/gh/hosts.yml", sb_profile)
+
+            # P5-APPROVAL: one-shot contract consumption rejects replay on second launch
+            replay = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), "--contract", str(contract_path), str(roster_path)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(replay.returncode, 2, replay.stderr + replay.stdout)
+            self.assertIn("already consumed", replay.stderr)
+
+    def test_spawn_rejects_agy_with_sbpl_floor_1_and_invalid_floor_value(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            bin_dir = _make_stub_bin(root, engine="agy")
+            roster_path = root / "agy-roster.json"
+            roster_path.write_text(
+                json.dumps(
+                    {
+                        "prefix": "ag",
+                        "state_dir": "records",
+                        "monitor": {"write": ["records/"]},
+                        "allowed_global_skills": ["poteto-mode"],
+                        "brains": [
+                            {
+                                "id": "brain-a",
+                                "engine": "agy",
+                                "skills": ["poteto-mode"],
+                                "objective": "Verify agy guard",
+                                "write": [],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = dict(
+                os.environ,
+                PATH=f"{bin_dir}:{os.environ['PATH']}",
+                TEST_ENGINE="antigravity-cli",
+                HERDR_ENV="1",
+                HERDR_PANE_ID="p1",
+                PM_SBPL_FLOOR="1",
+            )
+            res = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), "--dry-run", str(roster_path)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+            self.assertIn("INC-0007", res.stderr)
+
+            env_bad = dict(env, PM_SBPL_FLOOR="2")
+            res_bad = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), "--dry-run", str(roster_path)],
+                cwd=root,
+                env=env_bad,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_bad.returncode, 1)
+            self.assertIn("PM_SBPL_FLOOR must be 0 or 1", res_bad.stderr)
+
     def test_run_start_supports_spawn_flag_and_zero_legacy_role_card_text(self) -> None:
         run_start_text = RUN_START_SH.read_text(encoding="utf-8")
         self.assertIn("--spawn", run_start_text)
         self.assertIn("--contract", run_start_text)
+        self.assertIn("roster_prefix", run_start_text)
         spawn_text = SPAWN_SH.read_text(encoding="utf-8")
         self.assertNotIn("# Role card:", spawn_text)
         self.assertNotIn("Your supervisor is", spawn_text)

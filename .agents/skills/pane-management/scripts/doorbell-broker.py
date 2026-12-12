@@ -237,6 +237,31 @@ class DoorbellBroker:
         if self.rung >= self.post_budget:
             self.record(ledger, "stop", reason="budget")
 
+    def read_terminal_countersigns(self):
+        """Read terminal countersign posts directly from the monitor outside the wakeup budget (CG-4, M3)."""
+        found = []
+        with directory(self.run_dir) as run_fd:
+            for brain in brains_with_posts(run_fd):
+                try:
+                    with posts_directory(run_fd, brain) as posts_fd:
+                        for name in sorted(os.listdir(posts_fd)):
+                            if not safe_token(name) or not name.endswith(".json"):
+                                continue
+                            try:
+                                post, digest = read_post(posts_fd, name)
+                            except (OSError, ValueError, RecursionError):
+                                continue
+                            if post.get("verdict") in ("PASS", "FAIL", "UNDETERMINED"):
+                                found.append({
+                                    "brain": brain,
+                                    "path": (self.run_relative / brain / "posts" / name).as_posix(),
+                                    "sha256": digest,
+                                    "post": post,
+                                })
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+        return found
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

@@ -178,7 +178,7 @@ def handle_pre_tool(payload: dict) -> int:
     if tool_name in PATH_TOOLS:
         gates.extend(["vault-boundary-guard.py", "incident-gate.py"])
     if tool_name == "bash":
-        gates.append("git-scope-guard.py")
+        gates.extend(["git-scope-guard.py", "goal-contract-gate.py"])
     if tool_name in WRITE_TOOLS:
         gates.extend(["goal-contract-gate.py", "discussion-intake-gate.py", "artifact-research-gate.py", "prose-language-gate.py"])
 
@@ -230,19 +230,9 @@ def handle_stop(payload: dict) -> int:
         "last_assistant_message": message,
     }
 
-    res = run_canonical_hook("incident-gate.py", claude_payload)
-    if res and res.stdout:
-        try:
-            out = json.loads(res.stdout)
-            if out.get("decision") == "block":
-                reason = (
-                    out.get("hookSpecificOutput", {}).get("additionalContext")
-                    or out.get("reason", "Hook requested continuation.")
-                )
-                sys.stdout.write(json.dumps({"decision": "continue", "reason": reason}))
-                return 0
-        except (json.JSONDecodeError, ValueError):
-            pass
+    res = run_canonical_hook("incident-gate.py", claude_payload, args=["stop"])
+    if res and res.stderr:
+        sys.stderr.write(res.stderr)
 
     sys.stdout.write(json.dumps({}))
     return 0

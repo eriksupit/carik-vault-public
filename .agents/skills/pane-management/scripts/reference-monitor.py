@@ -6,6 +6,7 @@ break-glass override (M1 Task 2.1).
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -152,6 +153,7 @@ class ReferenceMonitor:
         self.pending_approvals: dict[str, dict[str, Any]] = {}
         self.approved_contract_hash: str | None = None
         self.approved_contract: dict[str, Any] | None = None
+        self.consumed_contract_hashes: set[str] = set()
         self.overrides: list[dict[str, Any]] = []
         self.active_overrides: list[dict[str, Any]] = []
         if replay_ledger:
@@ -185,6 +187,10 @@ class ReferenceMonitor:
                     if recomputed == claimed and not BS.validate_goal_contract(contract):
                         self.approved_contract_hash = claimed
                         self.approved_contract = contract
+            elif ev == "launch_bundle_consumed":
+                consumed = rec.get("sha256")
+                if isinstance(consumed, str) and consumed:
+                    self.consumed_contract_hashes.add(consumed)
             elif ev == "owner_override":
                 # Audit record only: NEVER re-arm active_overrides from disk
                 self.overrides.append(rec)
@@ -229,6 +235,14 @@ class ReferenceMonitor:
         'approve <sha256>' or one-shot break-glass 'override <reason>'.
         """
         cmd = validate_safe_display_text(line).strip()
+        if cmd in ("y", "yes", "approve"):
+            if len(self.pending_approvals) != 1:
+                raise MonitorError(
+                    "shorthand 'y'/'approve' requires exactly 1 pending approval; specify 'approve <sha256>'"
+                )
+            digest = next(iter(self.pending_approvals))
+            cmd = f"approve {digest}"
+
         if cmd.startswith("approve "):
             digest = cmd[len("approve ") :].strip()
             pending = self.pending_approvals.pop(digest, None)
@@ -320,20 +334,37 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--contract", type=pathlib.Path, required=True)
     parser.add_argument("--render-only", action="store_true")
     parser.add_argument("--verify-approved", action="store_true")
+    parser.add_argument("--consume-approved", action="store_true")
     args = parser.parse_args(argv)
 
     contract = json.loads(args.contract.read_text(encoding="utf-8"))
-    if args.verify_approved:
-        mon = ReferenceMonitor(args.repo_root, args.run_id, replay_ledger=True)
-        expected = hashlib.sha256(canonical_payload_bytes(contract)).hexdigest()
-        if mon.approved_contract_hash != expected:
-            print(
-                f"ERROR: Goal Contract sha256={expected} is not approved in {mon.ledger_path}",
-                file=sys.stderr,
-            )
-            return 2
-        print(expected)
-        return 0
+    if args.verify_approved or args.consume_approved:
+        mon_dir = args.repo_root.resolve() / ".agents" / "sessions" / "runs" / args.run_id / "monitor"
+        mon_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = mon_dir / ".ledger.lock"
+        with lock_path.open("a+", encoding="utf-8") as lock_fh:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+            try:
+                mon = ReferenceMonitor(args.repo_root, args.run_id, replay_ledger=True)
+                expected = hashlib.sha256(canonical_payload_bytes(contract)).hexdigest()
+                if mon.approved_contract_hash != expected:
+                    print(
+                        f"ERROR: Goal Contract sha256={expected} is not approved in {mon.ledger_path}",
+                        file=sys.stderr,
+                    )
+                    return 2
+                if expected in mon.consumed_contract_hashes:
+                    print(
+                        f"ERROR: Goal Contract sha256={expected} already consumed for run {args.run_id} (replay rejected)",
+                        file=sys.stderr,
+                    )
+                    return 2
+                if args.consume_approved:
+                    mon._append_ledger({"event": "launch_bundle_consumed", "sha256": expected})
+                print(expected)
+                return 0
+            finally:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
     mon = ReferenceMonitor(args.repo_root, args.run_id)
     block, _ = mon.submit_goal_contract(contract)

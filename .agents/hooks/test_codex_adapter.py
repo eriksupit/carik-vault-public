@@ -244,6 +244,35 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(MODULE.patch_post(payload), 0)
         self.assertEqual(["frontmatter-reminder.py", "artifact-preview-gate.py"], calls)
 
+    def test_patch_pre_gates_delete_and_both_move_endpoints_p3_epoch(self) -> None:
+        del_calls = []
+        del_payload = {
+            "tool_name": "apply_patch",
+            "tool_input": {"command": "*** Begin Patch\n*** Delete File: scripts/old.py\n*** End Patch"},
+        }
+        with patch.object(
+            MODULE, "run_hook", lambda script, p, args=None: del_calls.append((script, p["tool_input"]["file_path"]))
+        ):
+            self.assertEqual(MODULE.patch_pre(del_payload), 0)
+        self.assertIn(("goal-contract-gate.py", "scripts/old.py"), del_calls)
+        self.assertIn(("incident-gate.py", "scripts/old.py"), del_calls)
+
+        mv_calls = []
+        mv_payload = {
+            "tool_name": "apply_patch",
+            "tool_input": {
+                "command": "*** Begin Patch\n*** Update File: scripts/a.py\n*** Move to: docs/b.md\n+x\n*** End Patch"
+            },
+        }
+        with patch.object(
+            MODULE, "run_hook", lambda script, p, args=None: mv_calls.append((script, p["tool_input"]["file_path"]))
+        ):
+            self.assertEqual(MODULE.patch_pre(mv_payload), 0)
+        self.assertIn(("goal-contract-gate.py", "scripts/a.py"), mv_calls)
+        self.assertIn(("goal-contract-gate.py", "docs/b.md"), mv_calls)
+        self.assertIn(("incident-gate.py", "scripts/a.py"), mv_calls)
+        self.assertIn(("incident-gate.py", "docs/b.md"), mv_calls)
+
 
 if __name__ == "__main__":
     unittest.main()
