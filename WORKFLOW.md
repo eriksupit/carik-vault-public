@@ -20,7 +20,7 @@ tags: [workflow, app-build]
 7. Report in `work/review/`: what changed, direct evidence, remaining risks, and one next step. Obtain owner approval to advance.
 8. Record an independent human or agent test/review in `work/review/`. Do not ship unless owner approval after the report and independent review both pass (Gate 5).
 
-At any verification or review failure, return to the earliest affected artifact and record reason, impact, and status. Owners alone promote draft to canon. Missing or contrary evidence blocks promotion; record contradictions and impact, and recommend retain, revise, or reject. Keep superseded history. Never silently change active decisions. In CLI multi-pane runs, phase transitions, `Goal Contract` approval, and `REC-n` updates are enforced by the out-of-sandbox Reference Monitor when the supervisor invokes the standalone CLI/library modules (automatic daemon-loop orchestration is not yet wired). The discipline applies across profiles; `work/WORKFLOW.md` maps domain stages without replacing it.
+At any verification or review failure, return to the earliest affected artifact and record reason, impact, and status. Owners alone promote draft to canon. Missing or contrary evidence blocks promotion; record contradictions and impact, and recommend retain, revise, or reject. Keep superseded history. Never silently change active decisions. In CLI multi-pane runs, phase transitions, `Goal Contract` approval, and `REC-n` updates are enforced by the out-of-sandbox Reference Monitor when the standalone CLI/library modules are invoked (automatic daemon-loop orchestration is not yet wired). The discipline applies across profiles; `work/WORKFLOW.md` maps domain stages without replacing it.
 
 ## Summary-First Approval
 

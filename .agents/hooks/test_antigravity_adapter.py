@@ -327,6 +327,34 @@ class TestAntigravityTranscriptResolution(unittest.TestCase):
             self.assertEqual(rc, 0, tool_name)
             self.assertEqual(out.get("decision"), "allow", f"{tool_name}: {out}")
 
+    def test_pre_tool_run_command_enforces_goal_contract_gate(self):
+        self.write_session(PREVIEW, "ya, lanjut")
+        payload = {
+            "conversationId": CONVERSATION_ID,
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "cp /tmp/a scripts/x.py"}},
+        }
+        rc, out, _ = run_adapter("pre-tool", payload, self.env)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn("Goal Contract missing", out.get("reason", ""))
+
+    def test_stop_advisory_persisted_and_injected_on_next_pre_invocation(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("agy_adapter_mod", ADAPTER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sid = "test-stop-advisory-r5"
+        mod._save_stop_advisory(sid, ["[incident-gate] advisory [INC-0099] (stop_token)."])
+        rc, out, _ = run_adapter("pre-invocation", {"conversationId": sid, "prompt": "next turn"}, self.env)
+        self.assertEqual(rc, 0)
+        steps = out.get("injectSteps", [])
+        self.assertTrue(any("[INC-0099]" in s.get("ephemeralMessage", "") for s in steps))
+        # Consumed once: second pre-invocation does not repeat it
+        rc2, out2, _ = run_adapter("pre-invocation", {"conversationId": sid, "prompt": "turn 3"}, self.env)
+        self.assertEqual(rc2, 0)
+        steps2 = out2.get("injectSteps", [])
+        self.assertFalse(any("[INC-0099]" in s.get("ephemeralMessage", "") for s in steps2))
+
 
 if __name__ == "__main__":
     unittest.main()

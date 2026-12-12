@@ -1,6 +1,6 @@
-# Initial-prompt skeleton (12 sections — merge of supervisor + agent variants)
+# Initial-prompt skeleton (12 sections — merge of lead + peer-brain variants)
 
-This is the full template for the paste-able initial-prompt `.txt` file. It is derived by merging two real-world variants: a supervisor/author variant (richer: working rules, closure deliverables) and an executor/agent variant (leaner: standby directive). The merged skeleton below is the universal superset.
+This is the full template for the paste-able initial-prompt `.txt` file. It is derived by merging two real-world variants: a lead/author variant (richer: working rules, closure deliverables) and an executor/agent variant (leaner: standby directive). The merged skeleton below is the universal superset.
 
 Output language: **English**. Format: plain text, paste-able verbatim into a fresh session — no dependency on markdown rendering. Section headers use `##` so they are readable both as text and as markdown.
 
@@ -46,15 +46,15 @@ Cite the question-discipline rule that governs when the session may ask the user
 
 ## Special Concerns / Pre-Execute
 
-<Numbered concerns + anti-pattern reminders that must be internalized before the first action. Merge of the supervisor "Special Concerns" section and the agent "anti-pattern reminder" bullets.>
+<Numbered concerns + anti-pattern reminders that must be internalized before the first action. Merge of the lead "Special Concerns" section and the agent "anti-pattern reminder" bullets.>
 
 ## Communication Rules
 
-<Role separation (who is supervisor / agent / user), message-prefix protocol, line-width and word-budget limits.>
+<Role separation (who is Reference Monitor / peer brain / owner), message-prefix protocol, line-width and word-budget limits.>
 
 ### Output Format for <role>
 
-<The exact wrapper the session must use when reporting, e.g. a fenced block prefixed `SUPERVISOR:` or `AGENT:`.>
+<The exact wrapper the session must use when reporting, e.g. a fenced block prefixed `MONITOR:` or `AGENT:`.>
 
 ## End-of-Session Closure Deliverables
 

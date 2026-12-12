@@ -29,6 +29,7 @@ AGY_FLAGS=(--mode auto --settings '{"enableTerminalSandbox":false}')
 die() { echo "spawn-team: $*" >&2; exit 1; }
 
 case "$PM_DENY_HERDR_SOCK" in 0|1) ;; *) die "PM_DENY_HERDR_SOCK must be 0 or 1" ;; esac
+case "$PM_SBPL_FLOOR" in 0|1) ;; *) die "PM_SBPL_FLOOR must be 0 or 1" ;; esac
 
 dry_run=0
 contract_file=""
@@ -165,6 +166,9 @@ done < <(jq -r --arg d "$AGY_DEFAULT_MODEL" '[.brains[]? | select(.engine | type
   | select(.m | type == "string" and . != "")] | sort_by(.e)[] | "\(.e)\t\(.m)"' "$roster" 2>/dev/null)
 
 # ---------- 1c. Environment checks ----------
+if [ "$PM_SBPL_FLOOR" = "1" ] && jq -e '[.brains[]?.engine] | index("agy") != null' "$roster" >/dev/null 2>&1; then
+  errors+=$'\n'"PM_SBPL_FLOOR=1 is incompatible with engine \"agy\" (INC-0007: strict floor sandbox denies Keychain/SecurityServer and breaks Antigravity CLI auth); leave PM_SBPL_FLOOR=0 or use omp/pi"
+fi
 command -v sandbox-exec >/dev/null ||
   errors+=$'\n'"sandbox-exec not found: write boundaries are enforced with macOS sandbox-exec; this host is unsupported"
 integrations=$(herdr integration status 2>/dev/null)
@@ -220,6 +224,12 @@ n=${#names[@]}
 if [ $dry_run -eq 1 ]; then
   echo "ROSTER OK (dry-run): $mon_name + $n brain(s): ${names[*]}"
   exit 0
+fi
+
+# One-shot contract consumption (P5-APPROVAL): prevent replay of an already-consumed contract on a second launch
+if [ -n "$contract_file" ]; then
+  python3 -B "$MONITOR_PY" --repo-root "$cwd" --run-id "$prefix" --contract "$contract_file" --consume-approved >/dev/null ||
+    die "failed to consume approved Goal Contract for $prefix"
 fi
 
 # ---------- 2. Run record, baseline, layout ----------
@@ -433,7 +443,7 @@ for ((i = 0; i < n; i++)); do
           echo "(deny file-write* (subpath \"$g\"))"
         fi
       done <<<"$git_dirs"
-      /bin/bash "$SBPL_PROFILE_SH" --legacy-denies "${control_args[@]}"
+      /bin/bash "$SBPL_PROFILE_SH" --project-hardened --git-write "$git_write" "${control_args[@]}"
     } >"$profile" || die "cannot write sandbox profile $profile"
   fi
 

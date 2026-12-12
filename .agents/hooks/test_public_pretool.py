@@ -747,6 +747,26 @@ class TestPublicPretool(unittest.TestCase):
         self.assertIn("[INC-0005]", res2.stderr.decode("utf-8"))
         self.assertEqual(json.loads(res2.stdout.decode("utf-8"))["decision"], "deny")
 
+    def test_incident_session_subfolder_parity_and_unapproved_enforcing_write_blocked(self) -> None:
+        # Even when .agents/incidents/ is empty, creating an unapproved enforcing incident via Write is blocked
+        bad_enf = "---\nid: INC-0008\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'git'\n---\n"
+        res_bad = self._run({
+            "tool_name": "Write",
+            "tool_input": {"file_path": str(self.tmp / ".agents" / "incidents" / "INC-0008-bad.md"), "content": bad_enf},
+        })
+        self.assertEqual(res_bad.returncode, 2)
+
+        # 1-level session subfolder active record wakes incident-gate via shared iter_incident_files
+        sub_dir = self.tmp / ".agents" / "incidents" / "2026-12-12--sess"
+        sub_dir.mkdir(parents=True, exist_ok=True)
+        (sub_dir / "INC-0009-sub.md").write_text(
+            "---\nid: INC-0009\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'SUB_ENFORCED_CMD'\n---\n",
+            encoding="utf-8",
+        )
+        res_sub = self._run({"tool_name": "Bash", "tool_input": {"command": "echo SUB_ENFORCED_CMD"}})
+        self.assertEqual(res_sub.returncode, 2)
+        self.assertIn("[INC-0009]", res_sub.stderr.decode("utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

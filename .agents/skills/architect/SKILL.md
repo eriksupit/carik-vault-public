@@ -8,7 +8,7 @@ description: >-
 
 ## Purpose
 
-Guide the main agent or supervisor to design code architecture contracts — caller usage, core data types, function signatures, and module boundaries — before writing full implementations, and define objective criteria for when to discard and redesign (*Scrap*) instead of patching symptoms. Runs 100% Python-free and cross-harness with zero dependency on external plugins or hardcoded models.
+Guide the main agent or peer brain to design code architecture contracts — caller usage, core data types, function signatures, and module boundaries — before writing full implementations, and define objective criteria for when to discard and redesign (*Scrap*) instead of patching symptoms. Runs 100% Python-free and cross-harness with zero dependency on external plugins or hardcoded models.
 
 ## Procedure
 

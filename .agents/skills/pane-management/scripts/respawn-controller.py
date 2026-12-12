@@ -248,8 +248,16 @@ def execute_single_pane_respawn(
     poll_interval_seconds: float = 0.01,
     deny_herdr_sock: str = "1",
     home_dir: pathlib.Path | None = None,
+    engine: str = "",
+    sbpl_floor: str = "1",
 ) -> dict[str, Any]:
     """Execute the full single-pane respawn sequence with post-stop credential preservation check."""
+    if sbpl_floor not in ("0", "1"):
+        raise RespawnError(f"invalid sbpl_floor={sbpl_floor!r}; must be '0' or '1'")
+    if sbpl_floor == "1" and engine == "agy":
+        raise RespawnError(
+            "PM_SBPL_FLOOR=1 is incompatible with engine 'agy' (INC-0007); refusing respawn before stopping pane"
+        )
     ready_file = run_dir / "READY"
     cp_path = run_dir / "checkpoint.md"
     deadline = time.monotonic() + grace_timeout_seconds

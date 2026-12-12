@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -86,6 +87,35 @@ def resolve_transcript_path(payload: dict) -> str:
     return ""
 
 
+def _stop_advisory_path(session_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", str(session_id or "unknown"))[:64]
+    return Path(tempfile.gettempdir()) / f"carik-stop-advisory-{safe}.txt"
+
+
+def _pop_stop_advisory(session_id: str) -> str:
+    path = _stop_advisory_path(session_id)
+    try:
+        if not path.is_file() or path.is_symlink():
+            return ""
+        text = path.read_text(encoding="utf-8").strip()
+        path.unlink(missing_ok=True)
+        return text
+    except OSError:
+        return ""
+
+
+def _save_stop_advisory(session_id: str, lines: list[str]) -> None:
+    if not lines:
+        return
+    path = _stop_advisory_path(session_id)
+    try:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def handle_pre_invocation(payload: dict) -> int:
     session_id = payload.get("conversationId", "unknown")
     prompt = payload.get("userMessage", "") or payload.get("prompt", "")
@@ -114,7 +144,10 @@ def handle_pre_invocation(payload: dict) -> int:
         except (json.JSONDecodeError, ValueError):
             pass
 
-    combined = "\n\n".join(filter(None, [gov_text, interview_text]))
+    # Surface any Class B stop_token advisory persisted from the previous Stop turn (R5)
+    stop_advisory = _pop_stop_advisory(str(session_id))
+
+    combined = "\n\n".join(filter(None, [gov_text, stop_advisory, interview_text]))
     if combined:
         sys.stdout.write(json.dumps({"injectSteps": [{"ephemeralMessage": combined}]}))
     else:
@@ -191,7 +224,7 @@ def handle_pre_tool(payload: dict) -> int:
     # Dispatch PreToolUse gates
     gates = ["vault-boundary-guard.py", "incident-gate.py"]
     if tool_name == "run_command":
-        gates.append("git-scope-guard.py")
+        gates.extend(["git-scope-guard.py", "goal-contract-gate.py"])
     elif tool_name in ("write_to_file", "replace_file_content", "multi_replace_file_content", "write_file", "edit_file"):
         gates.extend(["goal-contract-gate.py", "discussion-intake-gate.py", "artifact-research-gate.py", "prose-language-gate.py"])
 
@@ -237,16 +270,16 @@ def handle_stop(payload: dict) -> int:
         "last_assistant_message": message,
     }
 
-    res = run_canonical_hook("incident-gate.py", claude_payload)
-    if res and res.stdout:
-        try:
-            out = json.loads(res.stdout)
-            if out.get("decision") == "block":
-                reason = out.get("hookSpecificOutput", {}).get("additionalContext") or out.get("reason", "Hook requested continuation.")
-                sys.stdout.write(json.dumps({"decision": "continue", "reason": reason}))
-                return 0
-        except (json.JSONDecodeError, ValueError):
-            pass
+    res = run_canonical_hook("incident-gate.py", claude_payload, args=["stop"])
+    if res and res.stderr:
+        advisories = [
+            ln.strip()
+            for ln in res.stderr.splitlines()
+            if ln.strip().startswith("[incident-gate] advisory ")
+        ]
+        if advisories:
+            _save_stop_advisory(session_id, advisories)
+        sys.stderr.write(res.stderr)
 
     interview_res = run_canonical_hook(
         "interview_session_hook.py",

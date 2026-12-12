@@ -30,6 +30,16 @@ def run_gate(payload: dict, env_extra: dict | None = None) -> tuple[int, str, st
     return proc.returncode, proc.stdout, proc.stderr
 
 
+VALID_CONTRACT = (
+    "## Goal Contract\n"
+    "- **Objective:** Fix bug\n"
+    "- **Completion condition:** passes tests\n"
+    "- **Evaluator:** unittest\n"
+    "- **Out of scope:** unrelated refactors\n"
+    "- **Ultimate goal:** keep vault reliable"
+)
+
+
 class TestGoalContractGate(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -38,41 +48,52 @@ class TestGoalContractGate(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    def test_allows_exempt_or_telemetry_files(self):
-        payload = {
-            "session_id": "test-session",
-            "tool_input": {
-                "file_path": str(VAULT_ROOT / ".agents" / "telemetry" / "skill-usage.jsonl"),
-                "content": "test",
-            },
-        }
-        rc, _, stderr = run_gate(payload)
-        self.assertEqual(rc, 0)
-        self.assertEqual(stderr, "")
+    def test_allows_exempt_telemetry_and_incidents_r1(self):
+        self.transcript_path.write_text(
+            json.dumps({"type": "PLANNER_RESPONSE", "content": "No goal contract yet."}) + "\n",
+            encoding="utf-8",
+        )
+        for rel in (
+            ".agents/telemetry/skill-usage.jsonl",
+            ".agents/incidents/2026-12-12--s/INDEX.md",
+            ".agents/incidents/2026-12-12--s/INC-0008-rule.md",
+            ".agents/Incidents.md",
+        ):
+            payload = {
+                "session_id": "test-session",
+                "transcript_path": str(self.transcript_path),
+                "tool_input": {"file_path": str(VAULT_ROOT / rel), "content": "test"},
+            }
+            rc, _, stderr = run_gate(payload)
+            self.assertEqual(rc, 0, f"Unexpected block on exempt path {rel}: {stderr}")
 
     def test_denies_substantive_write_when_transcript_has_no_goal_contract(self):
         self.transcript_path.write_text(
             json.dumps({"type": "PLANNER_RESPONSE", "content": "I will edit the file now."}) + "\n",
             encoding="utf-8",
         )
-        payload = {
-            "session_id": "test-session",
-            "transcript_path": str(self.transcript_path),
-            "tool_input": {
-                "file_path": str(VAULT_ROOT / "docs" / "test.md"),
-                "content": "# Test content",
-            },
-        }
-        rc, _, stderr = run_gate(payload)
-        self.assertEqual(rc, 2)
-        self.assertIn("Goal Contract missing", stderr)
+        for rel in (
+            "docs/test.md",
+            "work/../scripts/x.py",
+            "Scripts/x.py",
+            "AGENTS.md",
+            "WORKFLOW.md",
+            ".claude/settings.json",
+            ".codex/hooks.json",
+            ".agents/hooks.json",
+        ):
+            payload = {
+                "session_id": "test-session",
+                "transcript_path": str(self.transcript_path),
+                "tool_input": {"file_path": rel, "content": "# Test content"},
+            }
+            rc, _, stderr = run_gate(payload)
+            self.assertEqual(rc, 2, f"Expected block on {rel}")
+            self.assertIn("Goal Contract missing", stderr)
 
-    def test_allows_substantive_write_when_transcript_contains_goal_contract(self):
+    def test_allows_substantive_write_when_transcript_contains_full_5_label_goal_contract(self):
         self.transcript_path.write_text(
-            json.dumps({
-                "type": "PLANNER_RESPONSE",
-                "content": "## Goal Contract\n- **Objective:** Fix bug\n- **Completion condition:** passes tests",
-            }) + "\n",
+            json.dumps({"type": "PLANNER_RESPONSE", "content": VALID_CONTRACT}) + "\n",
             encoding="utf-8",
         )
         payload = {
@@ -86,6 +107,77 @@ class TestGoalContractGate(unittest.TestCase):
         rc, _, stderr = run_gate(payload)
         self.assertEqual(rc, 0)
         self.assertEqual(stderr, "")
+
+    def test_rejects_partial_inline_heading_variant_and_quoted_blocks(self):
+        bad_texts = [
+            "I have not posted a ## Goal Contract yet.",
+            "## Goal Contract & Scope\n- Objective: a\n- Completion condition: b\n- Evaluator: c\n- Out of scope: d\n- Ultimate goal: e",
+            "## Goal Contract\n- Objective: only two labels\n- Completion condition: missing three",
+            "> ## Goal Contract\n> - Objective: a\n> - Completion condition: b\n> - Evaluator: c\n> - Out of scope: d\n> - Ultimate goal: e",
+            "```markdown\n" + VALID_CONTRACT + "\n```",
+        ]
+        for txt in bad_texts:
+            self.transcript_path.write_text(
+                json.dumps({"type": "PLANNER_RESPONSE", "content": txt}) + "\n",
+                encoding="utf-8",
+            )
+            payload = {
+                "session_id": "test-session",
+                "transcript_path": str(self.transcript_path),
+                "tool_input": {"file_path": "docs/test.md", "content": "x"},
+            }
+            rc, _, _ = run_gate(payload)
+            self.assertEqual(rc, 2, f"Should have rejected: {txt[:40]}")
+
+    def test_p3_epoch_new_turn_requires_fresh_block_or_valid_continuation_token(self):
+        import hashlib
+        digest = hashlib.sha256(VALID_CONTRACT.encode("utf-8")).hexdigest()
+        # Turn 1 has valid block; Turn 2 (new user message) has no block -> rejected
+        lines = [
+            json.dumps({"type": "user", "content": "Turn 1 task"}),
+            json.dumps({"type": "assistant", "content": VALID_CONTRACT}),
+            json.dumps({"type": "user", "content": "Turn 2 new task"}),
+            json.dumps({"type": "assistant", "content": "Editing now without contract."}),
+        ]
+        self.transcript_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        payload = {
+            "session_id": "test-session",
+            "transcript_path": str(self.transcript_path),
+            "tool_input": {"file_path": "scripts/x.py", "content": "x"},
+        }
+        self.assertEqual(run_gate(payload)[0], 2)
+
+        # Mismatched continuation scope -> rejected
+        lines[-1] = json.dumps({
+            "type": "assistant",
+            "content": "<!-- goal-contract-continue: turn=t2 scope=deadbeef1234 -->",
+        })
+        self.transcript_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertEqual(run_gate(payload)[0], 2)
+
+        # Prefix-only scope (8/16 hex) -> rejected (RT-M6, H3)
+        lines[-1] = json.dumps({
+            "type": "assistant",
+            "content": f"<!-- goal-contract-continue: turn=t2 scope={digest[:16]} -->",
+        })
+        self.transcript_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertEqual(run_gate(payload)[0], 2)
+
+        # Mismatched turn index with full 64-hex digest -> rejected (H3)
+        lines[-1] = json.dumps({
+            "type": "assistant",
+            "content": f"<!-- goal-contract-continue: turn=t1 scope={digest} -->",
+        })
+        self.transcript_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertEqual(run_gate(payload)[0], 2)
+
+        # Exact current turn + exact full 64-hex digest -> allowed
+        lines[-1] = json.dumps({
+            "type": "assistant",
+            "content": f"<!-- goal-contract-continue: turn=t2 scope={digest} -->",
+        })
+        self.transcript_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertEqual(run_gate(payload)[0], 0)
 
     def test_fails_open_on_missing_transcript_or_empty_payload(self):
         payload = {}
@@ -93,21 +185,26 @@ class TestGoalContractGate(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(stderr, "")
 
-    def test_denies_bash_mutation_without_goal_contract(self):
+    def test_denies_bash_mutations_cp_mv_sed_tee_without_goal_contract(self):
         self.transcript_path.write_text(
             json.dumps({"type": "PLANNER_RESPONSE", "content": "I will run bash now."}) + "\n",
             encoding="utf-8",
         )
-        payload = {
-            "session_id": "test-session",
-            "transcript_path": str(self.transcript_path),
-            "tool_input": {
-                "command": "echo '# plan' > docs/plans/new-plan.md",
-            },
-        }
-        rc, _, stderr = run_gate(payload)
-        self.assertEqual(rc, 2)
-        self.assertIn("Goal Contract missing", stderr)
+        for cmd in (
+            "echo '# plan' > docs/plans/new-plan.md",
+            "cp /tmp/a scripts/x.py",
+            "mv /tmp/a profiles/x.md",
+            "sed -i '' 's/a/b/' scripts/x.py",
+            "echo hi | tee -a AGENTS.md",
+        ):
+            payload = {
+                "session_id": "test-session",
+                "transcript_path": str(self.transcript_path),
+                "tool_input": {"command": cmd},
+            }
+            rc, _, stderr = run_gate(payload)
+            self.assertEqual(rc, 2, f"Expected block on bash cmd: {cmd}")
+            self.assertIn("Goal Contract missing", stderr)
 
 
 if __name__ == "__main__":

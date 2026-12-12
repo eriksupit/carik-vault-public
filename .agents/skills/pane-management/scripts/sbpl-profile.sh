@@ -94,6 +94,7 @@ inbox_dir="${PANE_MANAGEMENT_STATE:-$HOME/.local/state/pane-management}"
 home_dir="${HOME:-/Users/unknown}"
 test_fixture=0
 legacy_denies=0
+project_hardened=0
 writes=()
 git_dirs=()
 
@@ -101,6 +102,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --test-fixture) test_fixture=1; shift ;;
     --legacy-denies) legacy_denies=1; shift ;;
+    --project-hardened) project_hardened=1; shift ;;
     --cwd) cwd=$2; shift 2 ;;
     --git-write) git_write=$2; shift 2 ;;
     --run-dir) run_dir=$2; shift 2 ;;
@@ -134,6 +136,32 @@ if [ "$legacy_denies" = "1" ]; then
   if [ "$deny_herdr_sock" = "1" ]; then
     emit_herdr_socket_denies
   fi
+  legacy_denies=1
+  emit_control_denies
+  exit $?
+fi
+
+if [ "$project_hardened" = "1" ]; then
+  echo "; --- Project-hardened credential read denies & sensitive write denies (H6, R4) ---"
+  for cred in ".ssh" ".aws" ".gnupg" ".netrc" ".git-credentials" ".docker/config.json" ".config/gh"; do
+    rc=$(pm_realpath "$home_dir/$cred")
+    echo "(deny file-read* (subpath \"$(sbpl_escape "$rc")\"))"
+  done
+  echo '(deny file-read* (regex #"/\.env([^/]*)$"))'
+  if [ "$git_write" = "1" ]; then
+    for ghf in ".config/gh/hosts.yml" ".config/gh/config.yml"; do
+      rgf=$(pm_realpath "$home_dir/$ghf")
+      echo "(allow file-read* (literal \"$(sbpl_escape "$rgf")\"))"
+    done
+  fi
+  for sw in ".claude" ".codex" "Library/LaunchAgents" ".zshrc" ".bashrc" ".zprofile" ".bash_profile" ".profile"; do
+    rsw=$(pm_realpath "$home_dir/$sw")
+    echo "(deny file-write* (subpath \"$(sbpl_escape "$rsw")\"))"
+  done
+  if [ "$deny_herdr_sock" = "1" ]; then
+    emit_herdr_socket_denies
+  fi
+  legacy_denies=1
   emit_control_denies
   exit $?
 fi

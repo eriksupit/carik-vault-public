@@ -86,6 +86,52 @@ while IFS= read -r f; do
   fi
 done < <(sort -u <<<"$changed")
 
+# CG-3 / H1: Inspect staged index and every pending commit in BASE_HEAD..HEAD for private-path leaks
+is_private_rel() {
+  local low
+  low=$(printf '%s' "$(norm "$1")" | tr '[:upper:]' '[:lower:]')
+  case "$low" in
+    .agents/incidents/.gitkeep) return 1 ;;
+    .agents/incidents.md|.agents/incidents|.agents/incidents/*|.obsidian/appearance.json) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+while IFS=$'\t' read -r st p1 p2; do
+  [ -n "$st" ] || continue
+  for p in "$p1" "$p2"; do
+    [ -n "$p" ] || continue
+    if is_private_rel "$p"; then
+      low=$(printf '%s' "$(norm "$p")" | tr '[:upper:]' '[:lower:]')
+      if [ "$st" = "D" ] && [ "$low" = ".agents/incidents.md" ]; then
+        continue
+      fi
+      echo "VIOLATION staged private path $p (status $st)"
+      violations=$((violations + 1))
+    fi
+  done
+done < <("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null diff --cached --name-status 2>/dev/null)
+
+if [ -n "$BASE_HEAD" ] && [ -n "$head" ] && [ "$head" != "$BASE_HEAD" ]; then
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    while IFS=$'\t' read -r st p1 p2; do
+      [ -n "$st" ] || continue
+      for p in "$p1" "$p2"; do
+        [ -n "$p" ] || continue
+        if is_private_rel "$p"; then
+          low=$(printf '%s' "$(norm "$p")" | tr '[:upper:]' '[:lower:]')
+          if [ "$st" = "D" ] && [ "$low" = ".agents/incidents.md" ]; then
+            continue
+          fi
+          echo "VIOLATION commit $c private path $p (status $st)"
+          violations=$((violations + 1))
+        fi
+      done
+    done < <("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null diff-tree --no-commit-id --name-status -r "$c" 2>/dev/null)
+  done < <("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null rev-list "$BASE_HEAD..$head" 2>/dev/null)
+fi
+
 echo "AUDIT checked=$checked violations=$violations"
 [ $violations -eq 0 ] || exit 5
 exit 0

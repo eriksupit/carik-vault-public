@@ -204,9 +204,41 @@ def tool_payloads(payload: dict) -> list[tuple[str, dict]]:
 
 
 def patch_pre(payload: dict) -> int:
-    for action, f_payload in tool_payloads(payload):
+    tool_input = payload.get("tool_input")
+    tool_name = payload.get("tool_name")
+    if tool_name in ("Write", "Edit") and isinstance(tool_input, dict):
+        items = tool_payloads(payload)
+        for action, f_payload in items:
+            for script in (
+                "goal-contract-gate.py",
+                "discussion-intake-gate.py",
+                "artifact-research-gate.py",
+                "prose-language-gate.py",
+                "incident-gate.py",
+            ):
+                result = run_hook(script, f_payload)
+                if result is not None and result.returncode != 0:
+                    return emit(result, "PreToolUse")
+        return 0
+
+    for result_path, action, section, source_path in patch_targets(payload):
+        # P3-EPOCH: Delete and both sides of Move/Rename must pass goal-contract-gate + incident-gate
         if action == "Delete":
+            del_payload = file_payload(payload, result_path, action, section, source_path)
+            for script in ("goal-contract-gate.py", "incident-gate.py"):
+                result = run_hook(script, del_payload)
+                if result is not None and result.returncode != 0:
+                    return emit(result, "PreToolUse")
             continue
+
+        if source_path and source_path != result_path:
+            src_payload = file_payload(payload, source_path, action, section, source_path)
+            for script in ("goal-contract-gate.py", "incident-gate.py"):
+                result = run_hook(script, src_payload)
+                if result is not None and result.returncode != 0:
+                    return emit(result, "PreToolUse")
+
+        f_payload = file_payload(payload, result_path, action, section, source_path)
         for script in (
             "goal-contract-gate.py",
             "discussion-intake-gate.py",

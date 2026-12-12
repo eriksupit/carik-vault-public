@@ -204,23 +204,46 @@ class TestIncidentGate(unittest.TestCase):
         self.assertEqual(res_stop_json.stdout.strip(), "")
 
     def test_repair_exemption_and_symlink_component_rejection(self) -> None:
-        # Plant both a corrupted record and a broad path predicate
+        # Plant a corrupted record and a valid enforcing record
         self._write_inc("INC-0050-corrupt.md", "broken yaml without delimiters")
         self._write_inc(
-            "INC-0051-broad.md",
-            "---\nid: INC-0051\nstatus: active\ntrigger_class: pre_tool_path\nactivation_predicate:\n  glob: '*'\n---\n",
+            "INC-0051-valid-enf.md",
+            "---\nid: INC-0051\nstatus: active\ntrigger_class: pre_tool_path\nactivation_predicate:\n  glob: 'work/locked/*.md'\n---\n",
         )
 
-        # Native non-Bash targeting only .agents/Incidents.md or .agents/incidents/* is exempt
-        for targets in (
-            [".agents/Incidents.md"],
-            [".agents/incidents/INC-0050-corrupt.md"],
-            [".agents/incidents/archive/INC-0050-corrupt.md", ".agents/Incidents.md"],
-            [str(self.tmp / ".agents" / "incidents" / "INC-0050-corrupt.md")],
+        # H6: Read-only tools remain allowed on GateError so corruption can be inspected
+        for ro_tool in ("Read", "Grep", "Glob"):
+            with self.subTest(ro_tool=ro_tool):
+                res_ro = self._run({"tool_name": ro_tool, "tool_input": {"file_path": ".agents/incidents/INC-0050-corrupt.md"}})
+                self.assertEqual(res_ro.returncode, 0, res_ro.stderr)
+
+        # Native non-Bash targeting ONLY the exact corrupted file with valid inert post-image or derived index is exempt
+        repaired_inert = "---\nid: INC-0050\nstatus: active\ntrigger_class: rule_only\n---\n\n# Repaired\n"
+        for targets, extra in (
+            ([".agents/Incidents.md"], {}),
+            ([".agents/incidents/INC-0050-corrupt.md"], {"content": repaired_inert}),
+            ([".agents/incidents/INC-0050-corrupt.md", ".agents/Incidents.md"], {"content": repaired_inert}),
+            ([str(self.tmp / ".agents" / "incidents" / "INC-0050-corrupt.md")], {"content": repaired_inert}),
         ):
             with self.subTest(exempt_targets=targets):
-                res = self._run({"tool_name": "Edit", "tool_input": {"paths": targets}})
+                res = self._run({"tool_name": "Write", "tool_input": {"paths": targets, **extra}})
                 self.assertEqual(res.returncode, 0, res.stderr)
+
+        # RT-M3: Corrupt-then-repair laundering into enforcing record without grant -> exit 2
+        laundered = "---\nid: INC-0050\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'CUSTOM_LAUNDER_CMD'\n---\n"
+        self.assertEqual(
+            self._run({"tool_name": "Write", "tool_input": {"paths": [".agents/incidents/INC-0050-corrupt.md"], "content": laundered}}).returncode,
+            2,
+        )
+        # Content-blind edit on corrupted file -> exit 2
+        self.assertEqual(
+            self._run({"tool_name": "Edit", "tool_input": {"paths": [".agents/incidents/INC-0050-corrupt.md"]}}).returncode,
+            2,
+        )
+
+        # P1-AUTHZ: unrelated corruption NEVER waives editing another valid enforcing record
+        res_unrelated = self._run({"tool_name": "Edit", "tool_input": {"paths": [".agents/incidents/INC-0051-valid-enf.md"]}})
+        self.assertEqual(res_unrelated.returncode, 2, "unrelated corruption must not waive editing valid enforcing record")
 
         # Non-exempt: mixed target, lexical escape, targetless, Bash
         for tool, tinput in (
@@ -243,6 +266,199 @@ class TestIncidentGate(unittest.TestCase):
         sym_sub.symlink_to(self.tmp)
         res_sym_sub = self._run({"tool_name": "Write", "tool_input": {"paths": [".agents/incidents/archive/INC-0050.md"]}})
         self.assertEqual(res_sym_sub.returncode, 2, "symlink component under .agents/incidents/ must not be repair-exempt")
+
+    def test_session_subfolders_archive_exclusion_and_duplicate_id_rejection(self) -> None:
+        # 1-level session subfolder active record is enforced
+        sess_dir = self.inc_dir / "2026-12-12--session-a"
+        sess_dir.mkdir(parents=True)
+        (sess_dir / "INDEX.md").write_text("# Session Index\n", encoding="utf-8")
+        (sess_dir / "INC-0070-subcmd.md").write_text(
+            "---\nid: INC-0070\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'SUBFOLDER_CMD_BLOCK'\n---\n",
+            encoding="utf-8",
+        )
+        # archive/ record is skipped
+        arch_dir = self.inc_dir / "archive"
+        arch_dir.mkdir(parents=True)
+        (arch_dir / "INC-0071-archived.md").write_text(
+            "---\nid: INC-0071\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'ARCHIVED_CMD_IGNORED'\n---\n",
+            encoding="utf-8",
+        )
+        # symlinked subfolder is skipped
+        ext_dir = self.tmp / "ext_sess"
+        ext_dir.mkdir()
+        (ext_dir / "INC-0072-sym.md").write_text("CORRUPT SYMLINK DIR", encoding="utf-8")
+        (self.inc_dir / "2026-12-12--symlinked").symlink_to(ext_dir)
+
+        res_sub = self._run({"tool_name": "Bash", "tool_input": {"command": "run SUBFOLDER_CMD_BLOCK"}})
+        self.assertEqual(res_sub.returncode, 2)
+        self.assertIn("[INC-0070]", res_sub.stderr)
+
+        res_arch = self._run({"tool_name": "Bash", "tool_input": {"command": "run ARCHIVED_CMD_IGNORED"}})
+        self.assertEqual(res_arch.returncode, 0)
+
+        # Duplicate global ID across active and archive/ -> registry-error (exit 2)
+        self._write_inc(
+            "INC-0071-dup.md",
+            "---\nid: INC-0071\nstatus: active\ntrigger_class: rule_only\n---\n",
+        )
+        res_dup = self._run({"tool_name": "Bash", "tool_input": {"command": "echo ok"}})
+        self.assertEqual(res_dup.returncode, 2)
+        self.assertIn("registry-error", res_dup.stderr)
+
+    def test_predicate_lint_rejects_short_generic_and_self_matching(self) -> None:
+        bad_preds = {
+            "generic-git": "---\nid: INC-0075\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'git'\n---\n",
+            "generic-python3": "---\nid: INC-0075\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'python3'\n---\n",
+            "short-cmd": "---\nid: INC-0075\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'short'\n---\n",
+            "self-match-cmd": "---\nid: INC-0075\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: '.agents/incidents'\n---\n",
+            "broad-glob-star": "---\nid: INC-0075\nstatus: active\ntrigger_class: pre_tool_path\nactivation_predicate:\n  glob: '*'\n---\n",
+            "self-match-glob": "---\nid: INC-0075\nstatus: active\ntrigger_class: pre_tool_path\nactivation_predicate:\n  glob: '.agents/*'\n---\n",
+            "self-match-path-tok": "---\nid: INC-0075\nstatus: active\ntrigger_class: pre_tool_path\nactivation_predicate:\n  token: 'Incidents.md'\n---\n",
+        }
+        for label, body in bad_preds.items():
+            with self.subTest(label=label):
+                shutil.rmtree(self.inc_dir, ignore_errors=True)
+                self._write_inc("INC-0075-lint.md", body)
+                res = self._run({"tool_name": "Bash", "tool_input": {"command": "echo ok"}})
+                self.assertEqual(res.returncode, 2, f"Expected lint rejection for {label}")
+                self.assertIn("corrupted-record", res.stderr)
+
+    def test_n1_shell_write_blocked_and_r2_p1_authz_new_file_and_grant(self) -> None:
+        import hashlib
+        # N1: Bash/run_command shell writes to .agents/incidents/ or .agents/Incidents.md are blocked
+        for tool in ("Bash", "run_command"):
+            for cmd in (
+                "echo bad > .agents/incidents/INC-0080-shell.md",
+                "rm -f .agents/Incidents.md",
+                "python3 -c 'open(\".agents/Incidents.md\",\"w\")'",
+            ):
+                res = self._run({"tool_name": tool, "tool_input": {"command": cmd}})
+                self.assertEqual(res.returncode, 2, f"Allowed shell write: {cmd}")
+                self.assertIn("incident-shell-write-denied", res.stderr)
+
+        # R2: Non-Bash Write creating new rule_only or stop_token record -> exit 0
+        inert_rule = "---\nid: INC-0080\nstatus: active\ntrigger_class: rule_only\n---\n\n# Rule\n"
+        res_inert = self._run({
+            "tool_name": "Write",
+            "tool_input": {"file_path": ".agents/incidents/2026-12-12--s/INC-0080-inert.md", "content": inert_rule},
+        })
+        self.assertEqual(res_inert.returncode, 0, res_inert.stderr)
+
+        inert_stop = "---\nid: INC-0081\nstatus: active\ntrigger_class: stop_token\nactivation_predicate:\n  token: 'STOP_PHRASE_X'\n---\n"
+        res_stop = self._run({
+            "tool_name": "Write",
+            "tool_input": {"file_path": ".agents/incidents/INC-0081-stop.md", "content": inert_stop},
+        })
+        self.assertEqual(res_stop.returncode, 0, res_stop.stderr)
+
+        # R2: Non-Bash Write creating new enforcing record (generic or valid) without owner grant -> exit 2
+        bad_enf = "---\nid: INC-0082\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'git'\n---\n"
+        self.assertEqual(
+            self._run({"tool_name": "Write", "tool_input": {"file_path": ".agents/incidents/INC-0082-bad.md", "content": bad_enf}}).returncode,
+            2,
+        )
+        valid_enf = "---\nid: INC-0083\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'CUSTOM_DANGEROUS_CMD'\n---\n"
+        self.assertEqual(
+            self._run({"tool_name": "Write", "tool_input": {"file_path": ".agents/incidents/INC-0083-enf.md", "content": valid_enf}}).returncode,
+            2,
+        )
+
+        # RT-M5 + N1 sterile index untrack exception:
+        # `git rm --cached .agents/Incidents.md` is index-only (non-destructive) -> exit 0,
+        # while `git rm .agents/Incidents.md` (without --cached) and `git rm --cached .agents/incidents/INC-0001-x.md` -> exit 2.
+        for ok_git_cmd in (
+            "git rm --cached .agents/Incidents.md",
+            "git rm --cached -- .agents/Incidents.md",
+        ):
+            res_ok = self._run({"tool_name": "Bash", "tool_input": {"command": ok_git_cmd}})
+            self.assertEqual(res_ok.returncode, 0, f"Unexpected block on {ok_git_cmd}: {res_ok.stderr}")
+        for blocked_git_cmd in (
+            "git rm .agents/Incidents.md",
+            "git rm --cached .agents/incidents/INC-0001-x.md",
+        ):
+            res_blk = self._run({"tool_name": "Bash", "tool_input": {"command": blocked_git_cmd}})
+            self.assertEqual(res_blk.returncode, 2, f"Expected block on {blocked_git_cmd}")
+
+        # RT-M5: Read-only shell commands with 2>/dev/null, 2>&1, or bare words are NOT false-positived
+        for ro_cmd in (
+            "cat .agents/Incidents.md 2>/dev/null",
+            "git diff -- .agents/Incidents.md 2>&1 | head",
+            "grep -rn bash .agents/incidents",
+            "python3 .agents/hooks/test_incident_gate.py; ls .agents/incidents",
+        ):
+            res_ro = self._run({"tool_name": "Bash", "tool_input": {"command": ro_cmd}})
+            self.assertEqual(res_ro.returncode, 0, f"False positive on read-only cmd: {ro_cmd} ({res_ro.stderr})")
+
+        # RT-M1 + RT-M4: Case-insensitive APFS and cd/double-slash shell writes are blocked
+        for bypass_cmd in (
+            "printf x > .agents/INCIDENTS.md",
+            "cd .agents && echo hi > incidents/INC-0009-x.md",
+            "echo hi > .agents//incidents/INC-0009-x.md",
+            "git checkout -- .agents/incidents/INC-0001-rule.md",
+        ):
+            res_bp = self._run({"tool_name": "Bash", "tool_input": {"command": bypass_cmd}})
+            self.assertEqual(res_bp.returncode, 2, f"Missed N1 shell bypass: {bypass_cmd}")
+
+        # RT-M1: Uppercase .agents/INCIDENTS/ enforcing write without grant -> exit 2
+        bad_enf_upper = "---\nid: INC-0089\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'CUSTOM_UPPER_CMD'\n---\n"
+        self.assertEqual(
+            self._run({"tool_name": "Write", "tool_input": {"file_path": ".agents/INCIDENTS/INC-0089-up.md", "content": bad_enf_upper}}).returncode,
+            2,
+        )
+
+        # RT-H2: Agent writes to grant store (.agents/approvals/ or monitor ledger) are blocked
+        for grant_target in (
+            ".agents/approvals/incident-grants.json",
+            ".agents/sessions/runs/r1/monitor/ledger.jsonl",
+        ):
+            self.assertEqual(
+                self._run({"tool_name": "Write", "tool_input": {"file_path": grant_target, "content": "{}"}}).returncode,
+                2,
+                f"Agent must not write grant store {grant_target}",
+            )
+
+        # RT-M2: Content-blind Edit/MultiEdit on existing rule_only -> exit 2
+        self._write_inc("INC-0080-inert.md", inert_rule)
+        self.assertEqual(
+            self._run({"tool_name": "apply_patch", "tool_input": {"paths": [".agents/incidents/INC-0080-inert.md"]}}).returncode,
+            2,
+        )
+        self.assertEqual(
+            self._run({
+                "tool_name": "MultiEdit",
+                "tool_input": {
+                    "file_path": ".agents/incidents/INC-0080-inert.md",
+                    "edits": [{"old_string": "trigger_class: rule_only", "new_string": "trigger_class: pre_tool_command\nactivation_predicate:\n  token: 'CUSTOM_MULTI_CMD'"}],
+                },
+            }).returncode,
+            2,
+        )
+
+        # P1-AUTHZ (RT-H2, H2): Out-of-sandbox monitor ledger `incident_grant_approved` with exact 64-hex content_sha256 -> exit 0
+        mon_dir = self.tmp / ".agents" / "sessions" / "runs" / "r1" / "monitor"
+        mon_dir.mkdir(parents=True, exist_ok=True)
+        (mon_dir / "ledger.jsonl").write_text(
+            json.dumps({
+                "event": "incident_grant_approved",
+                "operation": "create",
+                "target": ".agents/incidents/INC-0083-enf.md",
+                "content_sha256": hashlib.sha256(valid_enf.encode("utf-8")).hexdigest(),
+            }) + "\n",
+            encoding="utf-8",
+        )
+        res_granted = self._run({
+            "tool_name": "Write",
+            "tool_input": {"file_path": ".agents/incidents/INC-0083-enf.md", "content": valid_enf},
+        })
+        self.assertEqual(res_granted.returncode, 0, res_granted.stderr)
+
+        # Editing an existing active enforcing record without edit grant -> exit 2
+        self._write_inc("INC-0083-enf.md", valid_enf)
+        res_edit_denied = self._run({
+            "tool_name": "Edit",
+            "tool_input": {"file_path": ".agents/incidents/INC-0083-enf.md", "old_string": "status: active", "new_string": "status: closed"},
+        })
+        self.assertEqual(res_edit_denied.returncode, 2)
 
     def test_stop_token_advisory_only_and_redacted(self) -> None:
         tok = "SECRET_STOP_TOKEN_XYZ"
