@@ -32,7 +32,7 @@ Every feature or application build must follow this ordered sequence. Skipping a
 
 ### 1. Research / Brainstorming (`work/research/`)
 - Define the problem, target users, success criteria, technical constraints, and non-goals.
-- Start from `work/research/intake.md` (`status: research-pending`). Register all reference material in `raw-kb/SOURCES.md` before citing it as evidence.
+- Start from `work/research/intake.md` (`status: research-pending`). **Research-First:** directly inspect live primary files, code paths, and premises before designing or dispatching work, distinct from external per-artifact research. Register all reference material in `raw-kb/SOURCES.md` before citing it as evidence.
 
 ### 2. Design Doc (`docs/design/`) — Owner Gate
 - Author the design document per `docs/design/README.md`: context, goals & non-goals, proposed design, alternatives considered (with exactly one recommendation), trade-offs & risks, impact, and open questions.
@@ -40,17 +40,19 @@ Every feature or application build must follow this ordered sequence. Skipping a
 
 ### 3. Implementation Plan (`work/implementation-plan/` & `docs/plans/`)
 - Break the approved design into isolated, independently revertible tasks.
-- Every task must state one goal and one deterministic verification method; the full plan must state one ultimate goal.
+- Every task must state one goal, one deterministic verification method, and its baseline test/behavioral check (expected failing or pre-edit baseline result plus `work/verification/` evidence path); the full plan must state one ultimate goal.
+- **Narrow auditable waiver:** a task may waive Baseline Test-First only for (a) purely cosmetic, copy-only, or documentation-only edits with zero behavioral/runtime effect, or (b) exploratory spikes lacking a cheap local test target, with waiver reason and scope explicitly recorded in the Gate 3 plan or `work/verification/`.
 - Apply deep modules, clean seams, and code locality principles when planning architecture.
 
 ### 4. Execution (`work/build/`)
+- **Baseline Test-First:** capture the failing or pre-edit baseline test/behavioral check on unchanged code **before** modifying production code or skill instructions (unless the narrow auditable waiver is recorded in Gate 3).
 - Build real source code task by task according to the approved plan.
 - **Files-over-App Separation:** FOA applies strictly to governance, design, plans, and continuity (`.agents/`, `docs/`, `work/research/`, `work/verification/`, `work/review/`). Under `work/build/`, the project may use any package manager, build toolchain, and test runner required.
 - **Code Execution Authorization (`lean-plan`):** Per the hook classification rules in [[CREATIVE-LAW]] (Class A natural-language regex hooks are removed, Class B is diagnostic, Class C is physical safety), the legacy regex hook `summary-first-gate.py` is not used. Once the implementation plan is approved and recorded in `docs/plans/`, Summary-First discipline and the `lean-plan` flow for code under `work/build/` are enforced through agent reasoning over the written contract without per-file regex tokens.
 - Keep every commit isolated per task in accordance with the Isolated Git Commit and GitHub Push rules below.
 
 ### 5. Verification / Audit / Resolve (`work/verification/`)
-- Run the deterministic verification specified for each task (unit tests, integration tests, typecheck, linter, build check).
+- Rerun the exact matched deterministic checks specified for each task (unit tests, integration tests, behavioral evals, typecheck, linter, build check) and record before/after baseline comparison evidence in `work/verification/`.
 - Treat every failure as a defect to trace to its root cause via deterministic reproduction, fix at the source, and re-verify—never patch symptoms. Audit all gaps against the task contract before claiming completion.
 
 ### 6. Self / Agent Review (`work/review/`)
@@ -65,10 +67,10 @@ Every feature or application build must follow this ordered sequence. Skipping a
 ## Evidence Gates
 
 Status promotion is valid only when every condition holds and the owner grants explicit approval:
-- **Gate 1 (Research → Design):** Problem, users, success criteria, constraints, and non-goals are clear; reference material is registered; one agent recommendation is issued; owner approves.
+- **Gate 1 (Research → Design):** Live primary files and premises are inspected (**Research-First**); problem, users, success criteria, constraints, and non-goals are clear; reference material is registered; one agent recommendation is issued; owner approves.
 - **Gate 2 (Design → Implementation Plan):** Design document exists in `docs/design/` with one recommended design, alternatives, trade-offs, and zero unresolved open questions; **explicit owner approval**.
-- **Gate 3 (Plan → Execution):** Every task states a goal and measurable verification; the plan states an ultimate goal; owner approves.
-- **Gate 4 (Execution → Report):** Implementation matches the design; all verification passes with direct evidence; self-review findings are closed with no deferred gaps.
+- **Gate 3 (Plan → Execution):** Every task states a goal, measurable verification, and baseline test/behavioral check (or a recorded narrow auditable waiver); the plan states an ultimate goal; owner approves.
+- **Gate 4 (Execution → Report):** Implementation matches the design; matched before/after baseline verification passes with direct evidence in `work/verification/`; self-review findings are closed with no deferred gaps.
 - **Gate 5 (Report → Ship):** Owner approval after report; independent review passes.
 
 ## Universal Development Discipline
@@ -88,8 +90,9 @@ Regardless of project, any product built with an agent in this vault follows one
 
 The discipline is a loop: a failure at verification, review, or reviewer test returns to the earliest step whose artifact must change, recording the reason, impact, and affected status.
 
-Four parts of this discipline are binding across every vault:
+Five parts of this discipline are binding across every vault:
 
+- **Research-First & Baseline Test-First.** Inspect live primary files and premises before designing or dispatching work, and capture the failing or pre-edit baseline test/behavioral check before modifying production code or skill instructions, then rerun the exact matched check after edits in `work/verification/` (waivable only via the narrow auditable waiver for purely cosmetic/copy/doc edits or spikes lacking a cheap local test target).
 - **Design doc gate.** Before any implementation plan, produce a design document in `docs/design/` per `docs/design/README.md`: one recommended design, alternatives named, trade-offs, and open questions. It is a working draft until the user explicitly approves it. No plan is written before that approval. Stress-test designs and extract ADRs using `grill-with-docs` and `architect`.
 - **Goal-anchored plan.** Every implementation plan states one goal per task and one ultimate goal for the whole plan. A task with no stated goal is not ready to execute. Apply deep modules, clean seams, and locality when planning architecture.
 - **Verify-review-report-review loop.** After execution: verify, audit, and resolve every gap via deterministic root-cause reproduction and contract checking; the agent reviews its own work for structural health; report to the user as an approval gate; then an independent reviewer (human or a separate review agent) tests and reviews.
