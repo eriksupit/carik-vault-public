@@ -36,7 +36,7 @@ BASE = (
     "(8) after two consecutive mistakes or an owner complaint, convene debate; "
     "(9) closers must be declarative statements (no interrogative validation questions). "
     "Optional host engineering tools (pstack/ponytail): usable in factory/app-build work, "
-    "fail open when absent; Carik guards and mandatory rules hold temporary precedence."
+    "fail open when absent; Carik guards and mandatory rules hold permanent precedence."
 )
 
 

@@ -36,6 +36,9 @@ FORBIDDEN_TOKENS = (
 )
 
 
+FORBIDDEN_HOST_TOOL_BYTES = (b"pstack", b"poteto-mode", b"ponytail")
+
+
 def is_private_owner_file(name: str) -> bool:
     folded = name.casefold()
     return folded == "persona-pemilik.md" or (folded.startswith("backup-") and folded.endswith(".zip"))
@@ -79,7 +82,8 @@ class TestAssembleCarik(unittest.TestCase):
                 "Committed ZIP .agents/incidents/ must be strictly empty",
             )
             extra_forbidden = (*FORBIDDEN_TOKENS, "pstack", "ponytail", "poteto-mode")
-            for n in names:
+            for info in zf.infolist():
+                n = info.filename
                 folded = n.casefold()
                 for bad in extra_forbidden:
                     self.assertNotIn(bad.casefold(), folded, f"Forbidden artifact in committed ZIP: {n}")
@@ -87,6 +91,14 @@ class TestAssembleCarik(unittest.TestCase):
                     is_private_owner_file(n.rstrip("/").rsplit("/", 1)[-1]),
                     f"Private owner file in committed ZIP: {n}",
                 )
+                if not info.is_dir():
+                    raw_lower = zf.read(info).lower()
+                    for tok in FORBIDDEN_HOST_TOOL_BYTES:
+                        self.assertNotIn(
+                            tok,
+                            raw_lower,
+                            f"Forbidden host-tool token {tok.decode()!r} in committed ZIP member content: {n}",
+                        )
 
     def _run_assemble(self) -> str:
         res = subprocess.run(
@@ -183,6 +195,29 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertIn("/owner-persona", agents_text)
         self.assertIn(".agents/skills/owner-persona/SKILL.md", agents_text)
         self.assertNotIn("If you use an online AI service", agents_text)
+
+    def test_host_engineering_tool_content_sterility(self) -> None:
+        self._run_assemble()
+        for p in sorted(TARGET.rglob("*")):
+            if p.is_file():
+                rel = p.relative_to(TARGET).as_posix()
+                raw_lower = p.read_bytes().lower()
+                for tok in FORBIDDEN_HOST_TOOL_BYTES:
+                    self.assertNotIn(
+                        tok,
+                        raw_lower,
+                        f"Forbidden host-tool token {tok.decode()!r} in work/build/carik/{rel}",
+                    )
+        with zipfile.ZipFile(ZIP_OUT, "r") as zf:
+            for info in zf.infolist():
+                if not info.is_dir():
+                    raw_lower = zf.read(info).lower()
+                    for tok in FORBIDDEN_HOST_TOOL_BYTES:
+                        self.assertNotIn(
+                            tok,
+                            raw_lower,
+                            f"Forbidden host-tool token {tok.decode()!r} in ZIP member {info.filename}",
+                        )
 
     def test_sync_skills_check_passes_inside_assembled_package(self) -> None:
         self._run_assemble()

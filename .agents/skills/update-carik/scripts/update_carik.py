@@ -5,11 +5,13 @@ Uses Python standard library only (zero external dependencies):
 - Reads official Carik release package (ZIP, extracted release folder, or GitHub URL).
 - Defaults to --dry-run (preview only, zero writes).
 - With --apply, updates only upstream-owned files declared in .agents/carik-release.json,
-  merges .agents/skills/manifest.json to preserve user custom skills, backs up overwritten
-  files to a unique work/archive/update-backup-YYYY-MM-DD-HHMMSS[-N]/ (with added.txt), and never
-  overwrites protected user paths.
-- Rejects the whole update on symlinks or on writes to existing paths the target does not
-  own; rolls back if a write fails.
+  merges .agents/skills/manifest.json to preserve user custom skills and retired tombstones
+  without harness_owned/retired collisions, backs up overwritten files to a unique
+  work/archive/update-backup-YYYY-MM-DD-HHMMSS[-N]/ (with added.txt), and never overwrites
+  protected user paths.
+- Rejects the whole update on symlinks, on writes to existing paths the target does not own,
+  or on retired skills that still exist on disk without a trusted prior file-digest baseline
+  (fail-closed, never auto-deleting local skill directories); rolls back if a write fails.
 - Seeds SEED_IF_MISSING files from the release only when the target lacks them.
 """
 from __future__ import annotations
@@ -397,6 +399,28 @@ def _download_github_zip(url: str, tmp_dir: Path) -> Path:
     return zip_out
 
 
+def _normalize_retired_list(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if isinstance(item, str) and item and item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
+def _union_retired(src_retired: list[str], dst_retired: list[str]) -> list[str]:
+    merged = list(src_retired)
+    seen = set(merged)
+    for name in sorted(dst_retired):
+        if name not in seen:
+            merged.append(name)
+            seen.add(name)
+    return merged
+
+
 def _merge_skill_manifest(src_bytes: bytes, dst_path: Path, upstream_skills: set[str]) -> bytes:
     src_data = json.loads(src_bytes.decode("utf-8"))
     if not dst_path.is_file():
@@ -406,14 +430,105 @@ def _merge_skill_manifest(src_bytes: bytes, dst_path: Path, upstream_skills: set
     except (OSError, ValueError):
         return src_bytes
 
-    merged_ho: dict[str, Any] = dict(src_data.get("harness_owned", {}))
-    for skill_name, entry in dst_data.get("harness_owned", {}).items():
-        if skill_name not in upstream_skills and skill_name not in merged_ho:
+    src_ho = src_data.get("harness_owned", {})
+    if not isinstance(src_ho, dict):
+        src_ho = {}
+    dst_ho = dst_data.get("harness_owned", {})
+    if not isinstance(dst_ho, dict):
+        dst_ho = {}
+
+    src_retired = _normalize_retired_list(src_data.get("retired", []))
+    dst_retired = _normalize_retired_list(dst_data.get("retired", []))
+    merged_retired = _union_retired(src_retired, dst_retired)
+    merged_retired_set = set(merged_retired)
+
+    merged_ho: dict[str, Any] = dict(src_ho)
+    for skill_name, entry in dst_ho.items():
+        if (
+            skill_name not in upstream_skills
+            and skill_name not in merged_ho
+            and skill_name not in merged_retired_set
+        ):
             merged_ho[skill_name] = entry
 
     merged = dict(src_data)
     merged["harness_owned"] = dict(sorted(merged_ho.items()))
+    if "retired" in src_data or merged_retired:
+        merged["retired"] = merged_retired
     return (json.dumps(merged, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _load_manifest_retirement_state(
+    release_root: Path, target_root: Path, upstream_skills: set[str]
+) -> tuple[list[str], list[str]]:
+    """Inspect incoming and destination manifests independently of manifest write eligibility.
+
+    Returns (contradictory_skills, effective_retired_tombstones).
+    """
+    src_manifest = release_root / ".agents" / "skills" / "manifest.json"
+    src_ho: dict[str, Any] = {}
+    src_vo: dict[str, Any] = {}
+    src_retired: list[str] = []
+    if src_manifest.is_file() and not src_manifest.is_symlink():
+        try:
+            src_data = json.loads(src_manifest.read_text(encoding="utf-8"))
+            if isinstance(src_data, dict):
+                if isinstance(src_data.get("harness_owned"), dict):
+                    src_ho = src_data["harness_owned"]
+                if isinstance(src_data.get("vault_owned"), dict):
+                    src_vo = src_data["vault_owned"]
+                src_retired = _normalize_retired_list(src_data.get("retired", []))
+        except (OSError, ValueError):
+            pass
+
+    dst_retired: list[str] = []
+    if not _has_symlink(target_root, ".agents/skills/manifest.json"):
+        dst_manifest = target_root / ".agents" / "skills" / "manifest.json"
+        if dst_manifest.is_file():
+            try:
+                dst_data = json.loads(dst_manifest.read_text(encoding="utf-8"))
+                if isinstance(dst_data, dict):
+                    dst_retired = _normalize_retired_list(dst_data.get("retired", []))
+            except (OSError, ValueError):
+                pass
+
+    effective_retired = _union_retired(src_retired, dst_retired)
+    effective_retired_set = set(effective_retired)
+    src_active = set(src_ho.keys()) | set(src_vo.keys()) | set(upstream_skills)
+    contradictions = sorted(src_active & effective_retired_set)
+    return contradictions, effective_retired
+
+
+def _inspect_retired_skills(target_root: Path, retired_skills: list[str]) -> tuple[list[str], list[str]]:
+    """Fail-closed check for active local paths matching retired skills without a trusted digest baseline.
+
+    Returns (symlink_paths, conflict_paths). Never deletes or follows symlinks.
+    """
+    retired_symlinks: list[str] = []
+    conflicts: list[str] = []
+    for skill_name in retired_skills:
+        if not skill_name or "/" in skill_name or "\\" in skill_name or skill_name in (".", ".."):
+            continue
+        rel = f".agents/skills/{skill_name}"
+        if _has_symlink(target_root, rel):
+            retired_symlinks.append(rel)
+            continue
+        skill_path = target_root / ".agents" / "skills" / skill_name
+        if not os.path.lexists(skill_path):
+            continue
+        nested_symlinks: list[str] = []
+        if skill_path.is_dir():
+            for dirpath, dirnames, filenames in os.walk(skill_path, followlinks=False):
+                cur = Path(dirpath)
+                for entry in sorted(dirnames + filenames):
+                    p = cur / entry
+                    if p.is_symlink():
+                        nested_symlinks.append(p.relative_to(target_root).as_posix())
+        if nested_symlinks:
+            retired_symlinks.extend(nested_symlinks)
+        else:
+            conflicts.append(f"{rel}/" if skill_path.is_dir() else rel)
+    return retired_symlinks, conflicts
 
 
 def _extract_default_preview_css(release_root: Path) -> bytes | None:
@@ -850,8 +965,57 @@ def run_update(
                 else:
                     unchanged.append(rel_meta)
 
+        manifest_contradictions, retired_skills_to_check = _load_manifest_retirement_state(
+            release_root, target_root, upstream_skills
+        )
+        retired_set = set(retired_skills_to_check)
+        planned_retired_writes = sorted(
+            {
+                f".agents/skills/{parts[2]}/"
+                for rel_posix, _, _ in planned_writes
+                if rel_posix.startswith(".agents/skills/")
+                for parts in (rel_posix.split("/"),)
+                if len(parts) >= 4 and parts[2] in retired_set
+            }
+        )
+        retired_symlinks, retirement_conflicts = _inspect_retired_skills(target_root, retired_skills_to_check)
+        for p in retired_symlinks:
+            if p not in symlinked:
+                symlinked.append(p)
+
         if symlinked:
             return {**base, "status": "rejected", "reason": "Target path traverses a symlink: " + ", ".join(symlinked)}
+
+        if manifest_contradictions or planned_retired_writes:
+            conflict_items = sorted(
+                set(f".agents/skills/{name}/" for name in manifest_contradictions) | set(planned_retired_writes)
+            )
+            return {
+                **base,
+                "status": "rejected",
+                "retirement_conflicts": conflict_items,
+                "reason": (
+                    "retirement-conflict: incoming release has contradictory active/retired declarations "
+                    "or planned skill writes under retired name(s): "
+                    + ", ".join(conflict_items)
+                    + ". Refusing update before any writes."
+                ),
+            }
+
+        if retirement_conflicts:
+            return {
+                **base,
+                "status": "rejected",
+                "retirement_conflicts": retirement_conflicts,
+                "reason": (
+                    "retirement-conflict: incoming manifest marks skill(s) as retired, but active local "
+                    "path(s) exist without a trusted prior file-digest baseline: "
+                    + ", ".join(retirement_conflicts)
+                    + ". The updater fails closed and never auto-deletes local skill directories. "
+                    "Review and archive or remove these path(s) manually (e.g., move to work/archive/), "
+                    "or rename custom skills, then re-run the update."
+                ),
+            }
 
         drift = _ownership_drift(
             target_root,
