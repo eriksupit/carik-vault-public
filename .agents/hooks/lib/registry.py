@@ -39,6 +39,7 @@ NOT_A_GATE = {
     "telemetry.py",
     "registry.py",
     "parity.py",
+    "interview_credential_redactor.py",
     "codex-adapter.py",
     "antigravity-adapter.py",
     "deepseek-adapter.py",

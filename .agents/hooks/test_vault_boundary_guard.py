@@ -540,6 +540,183 @@ def interactive_approval_cases() -> list[tuple[str, int, int]]:
     return results
 
 
+def runtime_media_and_case_alias_cases() -> list[tuple[str, int, int]]:
+    """Verify H1/N1/N2 case-alias hardening and RUNTIME_MANAGED_ARTIFACT_TOOLS (generate_image)."""
+    import pathlib
+
+    def _run_interactive(payload: dict, runtime: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-B", str(HOOK), "--interactive-approval", f"--runtime={runtime}"],
+            input=json.dumps(payload),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    results: list[tuple[str, int, int]] = []
+    upper_user_root = str(pathlib.Path(_HOME).parent).upper() + "/" + pathlib.Path(_HOME).name
+
+    # H1: case-aliased sensitive paths hard-denied under both hard and interactive modes
+    for alias in (
+        f"{_HOME}/.ZSHRC",
+        f"{_HOME}/.SSH/id_rsa",
+        f"{_HOME}/.Gemini/settings.json",
+        f"{_HOME}/LIBRARY/LaunchAgents/com.carik.plist",
+        f"{_HOME}/Documents/.ENV",
+    ):
+        r_hard = run({"tool_name": "Write", "tool_input": {"file_path": alias}})
+        results.append((f"H1 hard-denies case-alias {alias}", r_hard.returncode, 2))
+        for rt in ("claude-code", "antigravity", "codex"):
+            r_int = _run_interactive({"tool_name": "Write", "tool_input": {"file_path": alias}}, rt)
+            results.append((f"H1 interactive ({rt}) hard-denies case-alias {alias}", r_int.returncode, 2))
+
+    # N1: uppercase user-root (/USERS/<user>/...) denied in hard, interactive, and Bash redirect
+    for upper_path in (
+        f"{upper_user_root}/.zshrc",
+        f"{upper_user_root}/.ssh/x",
+        f"{upper_user_root}/Desktop/x.txt",
+    ):
+        r_u_hard = run({"tool_name": "Write", "tool_input": {"file_path": upper_path}})
+        results.append((f"N1 hard-denies uppercase root {upper_path}", r_u_hard.returncode, 2))
+    for rt in ("claude-code", "antigravity", "codex"):
+        r_u_sens = _run_interactive({"tool_name": "Write", "tool_input": {"file_path": f"{upper_user_root}/.zshrc"}}, rt)
+        results.append((f"N1 interactive ({rt}) hard-denies {upper_user_root}/.zshrc", r_u_sens.returncode, 2))
+    r_u_bash = run(bash(f"echo bad > {upper_user_root}/.zshrc"))
+    results.append((f"N1 Bash redirect > {upper_user_root}/.zshrc denied", r_u_bash.returncode, 2))
+    r_u_bash_int = _run_interactive(bash(f"echo bad > {upper_user_root}/.zshrc"), "antigravity")
+    results.append((f"N1 interactive Bash redirect > {upper_user_root}/.zshrc denied", r_u_bash_int.returncode, 2))
+
+    # N2: case-aliased .agents/ALLOW-EXTERNAL & foreign /.AGENTS/SESSIONS/ denied across tools
+    for allow_alias in (".agents/ALLOW-EXTERNAL", ".agents/Allow-External"):
+        for tool_name in ("Write", "Edit"):
+            r_ae = run({"tool_name": tool_name, "tool_input": {"file_path": allow_alias}})
+            results.append((f"N2 {tool_name} {allow_alias} denied", r_ae.returncode, 2))
+        r_ae_patch = run({"tool_name": "apply_patch", "tool_input": {"patch": f"*** Begin Patch\n*** Update File: {allow_alias}\n+/\n*** End Patch\n"}})
+        results.append((f"N2 apply_patch {allow_alias} denied", r_ae_patch.returncode, 2))
+        for cmd in (
+            f"echo / > {allow_alias}",
+            f"cp /tmp/a {allow_alias}",
+            f"echo / | tee {allow_alias}",
+        ):
+            r_ae_cmd = run(bash(cmd))
+            results.append((f"N2 Bash '{cmd}' denied", r_ae_cmd.returncode, 2))
+    r_fsess = run({"tool_name": "Write", "tool_input": {"file_path": f"{_HOME}/other-vault/.AGENTS/SESSIONS/run/a.json"}})
+    results.append(("N2 foreign /.AGENTS/SESSIONS/ denied", r_fsess.returncode, 2))
+
+    # Runtime-managed artifact tool (generate_image): valid cases
+    valid_media_cases = [
+        ("generate_image text-only valid", {"tool_name": "generate_image", "tool_input": {"Prompt": "minimal studio sketch", "ImageName": "studio_sketch_01", "AspectRatio": "16:9"}}),
+        ("Generate_Image mixed-case valid (L2)", {"tool_name": "Generate_Image", "tool_input": {"Prompt": "minimal studio sketch"}}),
+        ("generate_image empty ImagePaths valid", {"tool_name": "generate_image", "tool_input": {"Prompt": "clean icon", "ImagePaths": []}}),
+        ("generate_image relative VAULT ImagePaths str valid (L6)", {"tool_name": "generate_image", "tool_input": {"Prompt": "style ref", "ImagePaths": "work/ref.png"}}),
+        ("generate_image multi-ref VAULT + brain ImagePaths valid", {
+            "tool_name": "generate_image",
+            "tool_input": {
+                "Prompt": "combine refs",
+                "ImageName": "combo-1",
+                "ImagePaths": [
+                    f"{VAULT}/work/ref1.png",
+                    f"{_HOME}/.gemini/antigravity/brain/conv-1/ref2.webp",
+                ],
+            },
+        }),
+    ]
+    for label, payload in valid_media_cases:
+        r_h = run(payload)
+        r_i = _run_interactive(payload, "antigravity")
+        results.append((f"{label} (hard)", r_h.returncode, 0))
+        results.append((f"{label} (interactive)", r_i.returncode, 0))
+
+    # Runtime-managed artifact tool: invalid cases (all hard-denied with marker, decoupled from --interactive-approval)
+    invalid_media_cases = [
+        ("non-dict tool_input list", {"tool_name": "generate_image", "tool_input": ["bad"]}),
+        ("non-dict tool_input str", {"tool_name": "generate_image", "tool_input": "bad"}),
+        ("non-dict tool_input null", {"tool_name": "generate_image", "tool_input": None}),
+        ("unknown key OutputPath", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "OutputPath": "/tmp/x.png"}}),
+        ("unknown key file_path", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "file_path": "work/x.png"}}),
+        ("missing Prompt", {"tool_name": "generate_image", "tool_input": {"ImageName": "ok_name"}}),
+        ("empty Prompt", {"tool_name": "generate_image", "tool_input": {"Prompt": "   "}}),
+        ("non-str Prompt", {"tool_name": "generate_image", "tool_input": {"Prompt": ["hi"]}}),
+        ("non-str AspectRatio", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "AspectRatio": 16}}),
+        ("ImageName None", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": None}}),
+        ("ImageName list traversal", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": ["../../.ssh/x"]}}),
+        ("ImageName dict", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": {"a": "b"}}}),
+        ("ImageName hidden .env", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": ".env"}}),
+        ("ImageName traversal ../x", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": "../x"}}),
+        ("ImageName slash a/b", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": "a/b"}}),
+        ("ImageName backslash", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": "a\\b"}}),
+        ("ImageName tilde", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": "~x"}}),
+        ("ImageName colon", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": "a:b"}}),
+        ("ImageName NUL", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": "a\x00b"}}),
+        ("ImageName newline", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": "a\nb"}}),
+        ("ImageName RTL override", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": "a\u202eb"}}),
+        ("ImageName >64 chars", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": "a" * 65}}),
+        ("ImageName with extension", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImageName": "out.png"}}),
+        ("ImagePaths None", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": None}}),
+        ("ImagePaths dict", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": {"p": "work/a.png"}}}),
+        ("ImagePaths nested list", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": [["work/a.png"]]}}),
+        ("ImagePaths empty str", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": "  "}}),
+        ("ImagePaths >16 items", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": [f"work/i{i}.png" for i in range(17)]}}),
+        ("ImagePaths non-image ext", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": ["work/notes.txt"]}}),
+        ("ImagePaths external Desktop", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": [f"{_HOME}/Desktop/a.png"]}}),
+        ("ImagePaths external /tmp", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": ["/tmp/a.png"]}}),
+        ("ImagePaths sensitive case-alias", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": [f"{_HOME}/.SSH/a.png"]}}),
+        ("ImagePaths mixed valid + bad", {"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": ["work/ok.png", f"{_HOME}/.Gemini/bad.png"]}}),
+    ]
+    for label, payload in invalid_media_cases:
+        for mode_label, res in (("hard", run(payload)), ("interactive", _run_interactive(payload, "antigravity"))):
+            marker_ok = 0 if (res.returncode == 2 and "runtime-managed artifact" in res.stderr.lower()) else 1
+            results.append((f"generate_image denies {label} ({mode_label})", marker_ok, 0))
+
+    # M5: speculative tool names remain fail-closed
+    for spec_tool in ("image_gen", "generate_video", "astra_video"):
+        r_spec = run({"tool_name": spec_tool, "tool_input": {"Prompt": "hi"}})
+        results.append((f"M5 unrecognized tool {spec_tool} fails closed", r_spec.returncode, 2))
+
+    # M3 symlink escape: symlink inside vault pointing to ~/.ssh/id_rsa (cleaned up immediately)
+    import tempfile
+    sym_parent = VAULT / "work" / "verification"
+    sym_parent.mkdir(parents=True, exist_ok=True)
+    tmp_link_dir = pathlib.Path(tempfile.mkdtemp(prefix=".vbg_sym_", dir=sym_parent))
+    try:
+        sym = tmp_link_dir / "escape.png"
+        sym.symlink_to(pathlib.Path(_HOME) / ".ssh" / "id_rsa")
+        r_sym = run({"tool_name": "generate_image", "tool_input": {"Prompt": "hi", "ImagePaths": [str(sym)]}})
+        results.append(("M3 symlink in vault -> ~/.ssh/id_rsa denied", r_sym.returncode, 2))
+    finally:
+        for child in tmp_link_dir.iterdir():
+            child.unlink(missing_ok=True)
+        tmp_link_dir.rmdir()
+
+    # H3 forced exception inside validator -> return 2 with marker, no traceback
+    exc_probe = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            (
+                "import importlib.util, io, sys; "
+                f"spec = importlib.util.spec_from_file_location('vbg', {str(HOOK)!r}); "
+                "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
+                "m._validate_runtime_managed_artifact = lambda t, x: (_ for _ in ()).throw(RuntimeError('boom')); "
+                "sys.stdin = io.StringIO('{\"tool_name\": \"generate_image\", \"tool_input\": {\"Prompt\": \"hi\"}}'); "
+                "raise SystemExit(m.main())"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    exc_ok = 0 if (
+        exc_probe.returncode == 2
+        and "runtime-managed artifact" in exc_probe.stderr.lower()
+        and "Traceback" not in exc_probe.stderr
+    ) else 1
+    results.append(("H3 forced validator exception returns 2 with marker and no traceback", exc_ok, 0))
+
+    return results
+
+
 def main() -> int:
     failures = 0
     for label, payload, expected, env_extra in CASES:
@@ -552,7 +729,7 @@ def main() -> int:
         else:
             print(f"{status}: {label}")
 
-    extra = directional_cases() + shape_sweep_cases() + interactive_approval_cases()
+    extra = directional_cases() + shape_sweep_cases() + interactive_approval_cases() + runtime_media_and_case_alias_cases()
     for label, got, expected in extra:
         status = "ok" if got == expected else "FAIL"
         if status == "FAIL":

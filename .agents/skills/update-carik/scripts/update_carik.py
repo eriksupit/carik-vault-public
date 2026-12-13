@@ -55,6 +55,7 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/Lessons.md",
     ".agents/SOUL.md",
     ".agents/update-protect.txt",
+    ".agents/Debt.md",
     ".agents/Incidents.md",
     ".agents/incidents/",
     ".agents/sessions/",
@@ -100,6 +101,7 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     ".agents/Lessons.md",
     ".agents/SOUL.md",
     ".agents/update-protect.txt",
+    ".agents/Debt.md",
     ".agents/Incidents.md",
     ".agents/archive/",
     ".agents/previews/",
@@ -113,7 +115,7 @@ APP_BUILD_EXCLUDE_PATHS = ("scripts/assemble_carik.py",)
 
 # Protected continuity/asset files a migrated child vault may lack; copied only if absent.
 SEED_IF_MISSING = ("SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md", ".agents/SOUL.md")
-APP_BUILD_SEED_IF_MISSING = (".agents/SOUL.md", ".agents/previews/style.css")
+APP_BUILD_SEED_IF_MISSING = (".agents/SOUL.md", ".agents/previews/style.css", ".agents/Debt.md")
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -895,6 +897,10 @@ def run_update(
                     continue
                 seed_set = SEED_IF_MISSING if release_profile == "public" else APP_BUILD_SEED_IF_MISSING
                 if rel_posix in seed_set:
+                    if release_profile == "app-build" and rel_posix == ".agents/Debt.md":
+                        # Always seed app-build .agents/Debt.md from profiles/app-build/templates/.agents/Debt.md,
+                        # never from a local factory checkout's private .agents/Debt.md.
+                        continue
                     if _matches_prefix(rel_posix, local_protected, casefold=True) or os.path.lexists(target_root / rel_posix):
                         _record_protected_change(
                             target_root, rel_posix, src_file.read_bytes(), skipped_protected, protected_with_upstream_changes
@@ -948,6 +954,23 @@ def run_update(
                     else:
                         added.append(rel_css)
                         planned_writes.append((rel_css, css_bytes, False))
+
+            rel_debt = ".agents/Debt.md"
+            if rel_debt not in added and rel_debt not in skipped_protected and rel_debt not in symlinked:
+                debt_tpl = release_root / "profiles" / "app-build" / "templates" / ".agents" / "Debt.md"
+                if debt_tpl.is_file() and not debt_tpl.is_symlink():
+                    debt_bytes = debt_tpl.read_text(encoding="utf-8").replace(
+                        "{{DATE}}", dt.date.today().isoformat()
+                    ).encode("utf-8")
+                    if _matches_prefix(rel_debt, local_protected, casefold=True) or os.path.lexists(target_root / rel_debt):
+                        _record_protected_change(
+                            target_root, rel_debt, debt_bytes, skipped_protected, protected_with_upstream_changes
+                        )
+                    elif _has_symlink(target_root, rel_debt):
+                        symlinked.append(rel_debt)
+                    else:
+                        added.append(rel_debt)
+                        planned_writes.append((rel_debt, debt_bytes, False))
 
         if synthesized_meta:
             rel_meta = ".agents/carik-release.json"

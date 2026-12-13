@@ -1469,6 +1469,96 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual((tgt / "AGENTS.md").read_text(encoding="utf-8"), "AGENTS v2\n")
         self.assertEqual((tgt / ".agents/skills/manifest.json").read_bytes(), manifest_before_bytes)
 
+    def test_gitignore_remains_user_owned_during_updates(self) -> None:
+        # 1. Public profile update must never overwrite user-owned .gitignore
+        pub_target = self.root / "gitignore-pub-target"
+        write(pub_target / "AGENTS.md", "AGENTS v1\n")
+        write(pub_target / ".gitignore", "# owner custom rules\nmy-secret-dir/\n")
+        rel = self.make_release("gitignore-pub-rel", "AGENTS v2\n")
+        write(rel / ".gitignore", "# upstream default\ngenerated_images/\n")
+        res_pub = update_carik.run_update(pub_target, rel, False, None, True)
+        self.assertEqual(res_pub["status"], "applied", res_pub)
+        self.assertNotIn(".gitignore", res_pub["added"] + res_pub["updated"])
+        self.assertEqual(
+            (pub_target / ".gitignore").read_text(encoding="utf-8"),
+            "# owner custom rules\nmy-secret-dir/\n",
+        )
+
+        # 2. App-build profile update must also never overwrite user-owned .gitignore
+        src = self.make_app_build_source("gitignore-app-src")
+        write(src / ".gitignore", "# factory default\ngenerated_images/\n")
+        app_target = self.root / "gitignore-app-target"
+        write(app_target / "profiles/app-build/profile.json", json.dumps({"name": "app-build", "pipeline": ["research"]}))
+        write(app_target / "AGENTS.md", "# App\n")
+        write(app_target / ".gitignore", "# app owner rules\nlocal-cache/\n")
+        res_app = update_carik.run_update(app_target, src, False, None, True)
+        self.assertEqual(res_app["status"], "applied", res_app)
+        self.assertNotIn(".gitignore", res_app["added"] + res_app["updated"])
+        self.assertEqual(
+            (app_target / ".gitignore").read_text(encoding="utf-8"),
+            "# app owner rules\nlocal-cache/\n",
+        )
+
+    def test_app_build_debt_seed_protect_optout_and_media_propagation(self) -> None:
+        src = self.make_app_build_source("debt-media-src")
+        # Factory checkout may carry a private .agents/Debt.md that must NEVER leak into derived vaults
+        write(src / ".agents/Debt.md", "# Private Factory Debt\nDEBT-9999 factory secret\n")
+        write(
+            src / "profiles/app-build/templates/.agents/Debt.md",
+            "---\ntitle: Engineering Debt\ndate: {{DATE}}\nupdated: {{DATE}}\ntype: debt-ledger\nstatus: active\n---\n\n# Engineering Debt\n",
+        )
+        write(src / ".agents/skills/harness-aware/SKILL.md", "---\nname: harness-aware\ndescription: test\n---\n")
+        write(src / ".agents/skills/harness-aware/references/generated-media.md", "# Generated Media Retention\n")
+        write(src / ".agents/hooks/public-pretool.py", "# public-pretool v2\n", 0o755)
+        write(src / ".agents/hooks/antigravity-adapter.py", "# agy-adapter v2\n", 0o755)
+        # Register harness-aware in source skill manifest
+        manifest = json.loads((src / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
+        manifest["harness_owned"]["harness-aware"] = {"publish_user": True}
+        write(src / ".agents/skills/manifest.json", json.dumps(manifest))
+
+        # 1. Missing .agents/Debt.md -> seeded from profiles/app-build/templates/.agents/Debt.md (NOT factory private Debt.md)
+        t_seed = self.root / "debt-seed-target"
+        write(t_seed / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(t_seed / "AGENTS.md", "# App\n")
+        res_seed = update_carik.run_update(t_seed, src, False, None, True)
+        self.assertEqual(res_seed["status"], "applied", res_seed)
+        self.assertIn(".agents/Debt.md", res_seed["added"])
+        seeded_text = (t_seed / ".agents/Debt.md").read_text(encoding="utf-8")
+        self.assertIn("# Engineering Debt", seeded_text)
+        self.assertNotIn("DEBT-9999", seeded_text)
+        self.assertNotIn("{{DATE}}", seeded_text)
+        # Also verify harness-aware/references/generated-media.md + updated hooks propagated
+        self.assertIn(".agents/skills/harness-aware/references/generated-media.md", res_seed["added"])
+        self.assertIn(".agents/hooks/vault-boundary-guard.py", res_seed["added"])
+        self.assertIn(".agents/hooks/public-pretool.py", res_seed["added"])
+        self.assertIn(".agents/hooks/antigravity-adapter.py", res_seed["added"])
+        self.assertTrue((t_seed / ".agents/skills/harness-aware/references/generated-media.md").is_file())
+
+        # 2. Existing .agents/Debt.md -> preserved in skipped_protected, never overwritten
+        t_keep = self.root / "debt-keep-target"
+        write(t_keep / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(t_keep / "AGENTS.md", "# App\n")
+        write(t_keep / ".agents/Debt.md", "# Project Debt\nDEBT-0001 owner debt\n")
+        res_keep = update_carik.run_update(t_keep, src, False, None, True)
+        self.assertEqual(res_keep["status"], "applied", res_keep)
+        self.assertNotIn(".agents/Debt.md", res_keep["added"] + res_keep["updated"])
+        self.assertIn(".agents/Debt.md", res_keep["skipped_protected"])
+        self.assertEqual(
+            (t_keep / ".agents/Debt.md").read_text(encoding="utf-8"),
+            "# Project Debt\nDEBT-0001 owner debt\n",
+        )
+
+        # 3. update-protect.txt opt-out prevents seeding .agents/Debt.md when absent
+        t_optout = self.root / "debt-optout-target"
+        write(t_optout / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(t_optout / "AGENTS.md", "# App\n")
+        write(t_optout / ".agents/update-protect.txt", ".agents/Debt.md\n")
+        res_opt = update_carik.run_update(t_optout, src, False, None, True)
+        self.assertEqual(res_opt["status"], "applied", res_opt)
+        self.assertNotIn(".agents/Debt.md", res_opt["added"] + res_opt["updated"])
+        self.assertIn(".agents/Debt.md", res_opt["skipped_protected"])
+        self.assertFalse((t_optout / ".agents/Debt.md").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

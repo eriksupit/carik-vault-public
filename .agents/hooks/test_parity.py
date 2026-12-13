@@ -165,5 +165,65 @@ class ActivationIntegrationTest(unittest.TestCase):
         self.assertIn("absent-gate.py", result.stdout)
 
 
+class RuntimeMediaCrossEntrypointParityTest(unittest.TestCase):
+    """Assert identical allow/deny decisions for generate_image across VBG, AGA, PPT(agy), and PPT(claude)."""
+
+    def _run_all(self, tool_name: str, args: object) -> dict[str, bool]:
+        env = {"PYTHONDONTWRITEBYTECODE": "1", "PATH": "/usr/bin:/bin", "HOME": str(Path.home())}
+        vbg_hard = subprocess.run(
+            [sys.executable, "-B", str(HERE / "vault-boundary-guard.py")],
+            input=json.dumps({"tool_name": tool_name, "tool_input": args}),
+            text=True, capture_output=True, cwd=ROOT, env=env, check=False,
+        )
+        vbg_int = subprocess.run(
+            [sys.executable, "-B", str(HERE / "vault-boundary-guard.py"), "--interactive-approval", "--runtime=antigravity"],
+            input=json.dumps({"tool_name": tool_name, "tool_input": args}),
+            text=True, capture_output=True, cwd=ROOT, env=env, check=False,
+        )
+        aga = subprocess.run(
+            [sys.executable, "-B", str(HERE / "antigravity-adapter.py"), "pre-tool"],
+            input=json.dumps({"conversationId": "parity-test", "toolCall": {"name": tool_name, "args": args}}),
+            text=True, capture_output=True, cwd=ROOT, env=env, check=False,
+        )
+        ppt_agy = subprocess.run(
+            [sys.executable, "-B", str(HERE / "public-pretool.py")],
+            input=json.dumps({"toolCall": {"name": tool_name, "args": args}}),
+            text=True, capture_output=True, cwd=ROOT, env=env, check=False,
+        )
+        ppt_cc = subprocess.run(
+            [sys.executable, "-B", str(HERE / "public-pretool.py")],
+            input=json.dumps({"tool_name": tool_name, "tool_input": args}),
+            text=True, capture_output=True, cwd=ROOT, env=env, check=False,
+        )
+        aga_allow = aga.returncode == 0 and json.loads(aga.stdout).get("decision") == "allow"
+        ppt_agy_allow = ppt_agy.returncode == 0 and json.loads(ppt_agy.stdout).get("decision") == "allow"
+        return {
+            "vbg_hard": vbg_hard.returncode == 0,
+            "vbg_int": vbg_int.returncode == 0,
+            "aga": aga_allow,
+            "ppt_agy": ppt_agy_allow,
+            "ppt_cc": ppt_cc.returncode == 0,
+        }
+
+    def test_cross_entrypoint_parity_matrix(self):
+        home = Path.home()
+        cases = [
+            ("valid text-only", "generate_image", {"Prompt": "clean vector icon", "ImageName": "icon_01"}, True),
+            ("valid multi-ref", "generate_image", {"Prompt": "ref", "ImagePaths": ["work/a.png", str(home / ".gemini" / "antigravity" / "brain" / "c1" / "b.png")]}, True),
+            ("bad ImageName list", "generate_image", {"Prompt": "hi", "ImageName": ["../x"]}, False),
+            ("bad ImageName hidden", "generate_image", {"Prompt": "hi", "ImageName": ".env"}, False),
+            ("bad unknown key", "generate_image", {"Prompt": "hi", "OutputPath": "/tmp/a.png"}, False),
+            ("bad ImagePaths sensitive case-alias", "generate_image", {"Prompt": "hi", "ImagePaths": [str(home / ".SSH" / "a.png")]}, False),
+            ("bad non-dict list", "generate_image", ["x"], False),
+            ("bad non-dict str", "generate_image", "x", False),
+            ("bad non-dict null", "generate_image", None, False),
+            ("unknown image_gen", "image_gen", {"Prompt": "hi"}, False),
+        ]
+        for label, tool_name, args, expected_allow in cases:
+            outcomes = self._run_all(tool_name, args)
+            for ep, allowed in outcomes.items():
+                self.assertEqual(allowed, expected_allow, f"parity mismatch on {label} [{ep}]: {outcomes}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -26,6 +26,7 @@ Make the agent explicitly aware of the host application running this vault (CLI 
    - Google Antigravity Desktop App / IDE (`invoke_subagent` / `run_command` / Auxiliary Pane GUI) -> `references/antigravity-app.md`
    - Google Antigravity CLI (`agy`, terminal UI + `ANTIGRAVITY_SOURCE_METADATA` + `.agents/hooks.json`) -> `references/antigravity-cli.md`
    - OhMyPi / Pi (`omp`, `pi`) or Cursor / Windsurf / Kiro / Zed / DeepSeek -> `references/omp-pi-and-others.md`
+   - **On-request media retention (separate from host detection):** Only when the owner asks to generate, save, or retain AI-generated images or videos, load `references/generated-media.md` on demand (never auto-load during routine host detection).
 4. **Clarify once if ambiguous (GUI without terminal):**
    - If no shell is available and tool introspection cannot distinguish between two desktop apps (e.g., ChatGPT Desktop vs. Claude Cowork), ask the owner one brief question naming the likely apps, then read the confirmed card.
 5. **Apply host-accurate behavior & `.agents/SOUL.md` routing:**

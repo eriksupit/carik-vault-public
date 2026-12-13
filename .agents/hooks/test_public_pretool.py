@@ -818,6 +818,81 @@ class TestPublicPretool(unittest.TestCase):
         self.assertEqual(res_arch.stdout, b"")
         self.assertIn("[incident-gate] error [INC-0011] (duplicate-archive-create).", res_arch.stderr.decode("utf-8"))
 
+    def test_runtime_managed_artifact_and_case_alias_security(self) -> None:
+        home = Path.home()
+        upper_home = str(home.parent).upper() + "/" + home.name
+
+        # H1 / N1 / N2 through PPT Antigravity envelope -> rc=2 + deny JSON
+        for bad_path in (
+            str(home / ".ZSHRC"),
+            str(home / ".SSH" / "id_rsa"),
+            str(home / ".Gemini" / "settings.json"),
+            f"{upper_home}/.zshrc",
+            ".agents/ALLOW-EXTERNAL",
+        ):
+            res = self._run({"toolCall": {"name": "write_to_file", "args": {"TargetFile": bad_path, "CodeContent": "x"}}})
+            self.assertEqual(res.returncode, 2, f"expected rc=2 for {bad_path}, stderr={res.stderr}")
+            out = json.loads(res.stdout.decode("utf-8"))
+            self.assertEqual(out.get("decision"), "deny")
+
+        # Valid generate_image through Antigravity and Claude envelopes
+        for valid_payload in (
+            {"toolCall": {"name": "generate_image", "args": {"Prompt": "clean diagram", "ImageName": "diag_01", "AspectRatio": "16:9"}}},
+            {"tool_name": "generate_image", "tool_input": {"Prompt": "clean diagram", "ImagePaths": ["work/ref.png"]}},
+        ):
+            res_ok = self._run(valid_payload)
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr.decode("utf-8", "replace"))
+            if "toolCall" in valid_payload:
+                self.assertEqual(json.loads(res_ok.stdout.decode("utf-8")).get("decision"), "allow")
+
+        # G3: non-dict args in Antigravity and Claude envelopes -> rc=2 + deny JSON, never AttributeError
+        for bad_args in (["list-arg"], "string-arg", None, 42):
+            res_agy = self._run({"toolCall": {"name": "generate_image", "args": bad_args}})
+            self.assertEqual(res_agy.returncode, 2, f"G3 agy failed for {bad_args}")
+            out_agy = json.loads(res_agy.stdout.decode("utf-8"))
+            self.assertEqual(out_agy.get("decision"), "deny")
+            self.assertIn("runtime-managed artifact", out_agy.get("reason", "").lower())
+
+            res_cc = self._run({"tool_name": "generate_image", "tool_input": bad_args})
+            self.assertEqual(res_cc.returncode, 2, f"G3 claude failed for {bad_args}")
+            self.assertIn("runtime-managed artifact", res_cc.stderr.decode("utf-8").lower())
+
+        # H2 / H3 / M2 / M3 malformed fixtures -> rc=2 + deny JSON (never fall-through allow)
+        for bad_dict in (
+            {"Prompt": "hi", "ImageName": "../escape"},
+            {"Prompt": "hi", "ImageName": ".env"},
+            {"Prompt": "hi", "ImageName": ["../x"]},
+            {"Prompt": "hi", "OutputPath": "/tmp/x.png"},
+            {"Prompt": "hi", "ImagePaths": [str(home / ".SSH" / "a.png")]},
+            {"Prompt": "hi", "ImagePaths": ["work/ok.png", str(home / "Desktop" / "x.png")]},
+            {"Prompt": "hi", "ImagePaths": ["work/bad.txt"]},
+        ):
+            res_bad = self._run({"toolCall": {"name": "generate_image", "args": bad_dict}})
+            self.assertEqual(res_bad.returncode, 2, f"expected rc=2 for {bad_dict}")
+            out_bad = json.loads(res_bad.stdout.decode("utf-8"))
+            self.assertEqual(out_bad.get("decision"), "deny")
+
+        # M3 symlink inside temp vault pointing to ~/.ssh/id_rsa -> rc=2 + deny JSON
+        sym_dir = self.tmp / "work"
+        sym_dir.mkdir(parents=True, exist_ok=True)
+        sym = sym_dir / "escape.png"
+        sym.symlink_to(home / ".ssh" / "id_rsa")
+        res_sym = self._run({"toolCall": {"name": "generate_image", "args": {"Prompt": "hi", "ImagePaths": [str(sym)]}}})
+        self.assertEqual(res_sym.returncode, 2)
+        self.assertEqual(json.loads(res_sym.stdout.decode("utf-8")).get("decision"), "deny")
+
+        # M4: synthetic credential in Prompt -> rc=2 + deny JSON
+        synth_cred = "Draw " + "Authorization: " + "Bearer " + ("B" * 32)
+        res_cred = self._run({"toolCall": {"name": "generate_image", "args": {"Prompt": synth_cred}}})
+        self.assertEqual(res_cred.returncode, 2)
+        self.assertEqual(json.loads(res_cred.stdout.decode("utf-8")).get("decision"), "deny")
+
+        # M5: speculative tool names denied fail-closed
+        for spec_tool in ("image_gen", "generate_video", "astra_video"):
+            res_sp = self._run({"toolCall": {"name": spec_tool, "args": {"Prompt": "hi"}}})
+            self.assertEqual(res_sp.returncode, 2)
+            self.assertEqual(json.loads(res_sp.stdout.decode("utf-8")).get("decision"), "deny")
+
 
 if __name__ == "__main__":
     unittest.main()

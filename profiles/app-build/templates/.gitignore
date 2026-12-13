@@ -44,3 +44,9 @@ target/
 # Owner persona and private backups (never shared)
 PERSONA-PEMILIK.md
 backup-*.zip
+
+# Runtime generated-media cache and retained media binaries (keep .md provenance notes tracked)
+generated_images/
+**/generated-media/**
+!**/generated-media/**/
+!**/generated-media/**/*.md

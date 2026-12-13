@@ -34,7 +34,7 @@ Safely update your Carik Vault from the official public release `eriksupit/carik
      python3 .agents/skills/update-carik/scripts/update_carik.py --target "$PWD" --from-github --apply
      ```
      (or `--source "work/inbox/carik-vault-release.zip"`). The script backs up replaced files to `work/archive/update-backup-YYYY-MM-DD-HHMMSS[-N]/` and rolls back (`rolled_back`) on any mid-write failure. Exit `0` indicates `dry-run` or `applied`; exit `1` indicates rejection or failure and must be reported honestly.
-5. **Verify vault integrity** after applying and report the summary to the owner.
+5. **Verify vault integrity** after applying and report the summary to the owner. In Git-tracked vaults, also remind the owner/agent to verify that user-owned `.gitignore` contains the `generated_images/` + `**/generated-media/**` ignore block per `.agents/skills/harness-aware/references/generated-media.md` (and note that on `app-build` derived vaults, `.agents/Debt.md` is protected and seeded only if absent).
 
 ## Rules & Boundaries
 
