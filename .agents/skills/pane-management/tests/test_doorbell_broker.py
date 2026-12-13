@@ -28,6 +28,7 @@ class DoorbellBrokerTest(unittest.TestCase):
             (self.run / brain / "posts").mkdir(parents=True)
         (self.run / "monitor").mkdir()
         self.out = []
+        self.rejects = []
         self.broker = self.api.DoorbellBroker(self.repo, "run-1", post_budget=10)
 
     def post(self, brain, name, **fields):
@@ -36,7 +37,9 @@ class DoorbellBrokerTest(unittest.TestCase):
         return path
 
     def scan(self):
-        self.broker.scan_and_dispatch(self.out.append)
+        def emit(line):
+            (self.rejects if line.startswith("REJECT ") else self.out).append(line)
+        self.broker.scan_and_dispatch(emit)
 
     def ledger(self):
         return [json.loads(line) for line in
@@ -84,7 +87,7 @@ class DoorbellBrokerTest(unittest.TestCase):
         return [item.split(".json ")[0].rsplit("/", 1)[1] for item in self.out]
 
     def test_refuses_controls_bidi_surrogates_unsafe_names_and_oversize_posts(self):
-        for index, char in enumerate(("\x00", "\n", "\x85", "\u202e", "\ud800")):
+        for index, char in enumerate(("\x00", "\x1b", "\r", "\x85", "\u2028", "\u202e", "\ud800")):
             self.post("amy", f"bad{index}", body={"nested": [char]}, position_change=True)
         self.post("amy", "bad name", position_change=True)
         self.post("amy", "oversize", body="x" * (256 * 1024), position_change=True)
@@ -94,6 +97,16 @@ class DoorbellBrokerTest(unittest.TestCase):
         self.scan()
         self.assertEqual(len(self.out), 1)
         self.assertIn("/limit.json ", self.out[0])
+        # Every refused post is announced to the monitor; the unsafe name is skipped unread.
+        self.assertEqual(len(self.rejects), 8)
+        self.assertTrue(all("author=amy" in r and "reason=unreadable" in r for r in self.rejects))
+
+    def test_multiline_body_with_tabs_rings(self):
+        self.post("amy", "report", status="DONE", body="Map:\n\tindex.astro:84\n- item")
+        self.scan()
+        self.assertEqual(self.rejects, [])
+        self.assertEqual(len(self.out), 1)
+        self.assertIn("/report.json ", self.out[0])
 
     def test_one_wakeup_per_direction_regardless_of_topic_across_restart(self):
         self.post("amy", "01", target="ben", topic="a", position_change=True)
@@ -227,3 +240,18 @@ class DoorbellBrokerTest(unittest.TestCase):
         command = self.api.build_fswatch_command(self.run)
         self.assertEqual(command, ["fswatch", "-o", "--",
                                   *(str(self.run / b / "posts") for b in ("amy", "ben", "cam"))])
+
+    def test_exchange_cap_and_stagnation_emit_reject_lines(self):
+        self.post("amy", "01", target="ben", position_change=True)
+        self.post("amy", "02", target="ben", position_change=True)
+        self.post("cam", "03", target="amy", body="no change and no evidence")
+        self.scan()
+        self.assertEqual(self.rung_names(), ["01"])
+        self.assertTrue(
+            any("author=amy" in r and "/02.json" in r and "reason=exchange_cap" in r for r in self.rejects),
+            f"expected exchange_cap REJECT line, got: {self.rejects}",
+        )
+        self.assertTrue(
+            any("author=cam" in r and "/03.json" in r and "reason=stagnation" in r for r in self.rejects),
+            f"expected stagnation REJECT line, got: {self.rejects}",
+        )

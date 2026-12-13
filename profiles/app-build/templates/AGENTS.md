@@ -50,6 +50,8 @@ Mandatory across all interactions: `anti-sycophancy`, `clarify` (mapping `anti-a
 4. **Anti-Passive-Retreat & Repair-Without-Takeover:** When told to stop mutations, diagnose read-only and name the exact blocker and recovery path instead of retreating passively. In Tier 1 Peer-Brains runs, follow Reference Monitor repair-without-takeover and never silently take over a worker's lease.
 5. **Declarative Closers:** End every reply with a declarative statement of what was completed and the next step. Never close with rigid approval questions or unguided option menus.
 
+**Optional host engineering tools (factory and `app-build` only):** When installed on the host, `pstack`/`poteto-mode` and `ponytail` may be used as optional engineering guidance; when absent, fail open to the core local workflow without gating or adding them to the 41-local-skill roster or participant ZIP. Under temporary precedence valid until queued handoff `skill-dedup-streamline-2026-12-12-173700`, physical guards, owner scope and approval, and mandatory Carik rules (`brave`, `architect`, `simplify`, `debate`, `define-goal`, `confidence`) always outrank host tools (see `work/research/2026-12-12-pstack-ponytail-classification.md`).
+
 ## 5. Project Governance Flow in `work/` and `docs/`
 
 - **`work/research/`:** Problem framing, constraints, success criteria, and initial exploration (`intake.md`).

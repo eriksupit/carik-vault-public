@@ -79,9 +79,15 @@ def unique_object(pairs):
     return obj
 
 
+# Line feed and tab are ordinary in multi-line post bodies; every other control,
+# format (bidi), surrogate, and Unicode line/paragraph separator stays refused.
+DISPLAY_SAFE_CONTROLS = frozenset("\n\t")
+
+
 def validate_display(value):
     if isinstance(value, str):
-        if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") for ch in value):
+        if any(ch not in DISPLAY_SAFE_CONTROLS
+               and unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") for ch in value):
             raise ValueError("unsafe display text")
     elif isinstance(value, dict):
         for key, item in value.items():
@@ -196,8 +202,11 @@ class DoorbellBroker:
                                 continue
                             try:
                                 post, digest = read_post(posts_fd, name)
-                            except (OSError, ValueError, RecursionError):
+                            except (OSError, ValueError, RecursionError) as exc:
                                 self.record(ledger, "reject", reason="unreadable", path=path)
+                                # A silent reject leaves the monitor waiting on a post it never sees.
+                                emit(f"REJECT run={self.run_id} author={brain} path={path} "
+                                     f"reason=unreadable detail={type(exc).__name__}:{exc}")
                                 continue
                             self.dispatch(ledger, emit, brains, brain, path, post, digest)
                             if self.stopped:
@@ -218,16 +227,20 @@ class DoorbellBroker:
         if target is not None:
             if target not in brains or target == brain:
                 self.record(ledger, "reject", reason="invalid_target", path=path)
+                emit(f"REJECT run={self.run_id} author={brain} path={path} reason=invalid_target")
                 return
             pair = tuple(sorted((brain, target)))
             if pair in self.stagnant_pairs:
                 self.record(ledger, "reject", reason="pair_stopped", path=path)
+                emit(f"REJECT run={self.run_id} author={brain} path={path} reason=pair_stopped")
                 return
             if brain in self.legacy_challengers or (brain, target) in self.exchanges:
                 self.record(ledger, "stop", reason="exchange_cap", path=path)
+                emit(f"REJECT run={self.run_id} author={brain} path={path} reason=exchange_cap")
                 return
             if post.get("position_change") is not True and not self.evidence_exists(post.get("new_evidence")):
                 self.record(ledger, "stop", reason="stagnation", path=path, pair=pair)
+                emit(f"REJECT run={self.run_id} author={brain} path={path} reason=stagnation")
                 return
             exchange = 1
             fields["target"] = target

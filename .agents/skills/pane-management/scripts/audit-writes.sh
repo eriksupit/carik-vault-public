@@ -29,8 +29,12 @@ top=$("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null rev-parse --show
 
 norm() { local p=${1#./}; echo "${p%/}"; }
 owners=() areas=()
+# Each brain's sandbox also owns its own run dir (posts/requests/scratch, written by
+# spawn-team.sh's profile) and the monitor owns the run's monitor/ ledger dir.
 while IFS=$'\t' read -r o p; do owners+=("$o"); areas+=("$(norm "$p")"); done < <(jq -r '
-  (.monitor.write[] | "monitor\t\(.)"), ("monitor\t\(.state_dir)"),
+  .prefix as $px | ".agents/sessions/runs/\($px)" as $runs |
+  (.monitor.write[] | "monitor\t\(.)"), ("monitor\t\(.state_dir)"), ("monitor\t\($runs)/monitor"),
+  (.brains[] | .id as $o | "\($o)\t\($runs)/\($px)-\($o)"),
   (.brains[] | .id as $o | .write[] | select(. != ".git/" and . != ".git") | "\($o)\t\(.)")' "$roster")
 
 owner_of() { # owner_of <relative path> -> brain id / monitor, or empty
