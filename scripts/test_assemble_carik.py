@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSEMBLER = ROOT / "scripts" / "assemble_carik.py"
 TARGET = ROOT / "work" / "build" / "carik"
 ZIP_OUT = ROOT / "work" / "build" / "carik-vault-release.zip"
+INITIAL_COMMITTED_ZIP_BYTES = ZIP_OUT.read_bytes() if ZIP_OUT.is_file() else None
 
 FORBIDDEN_TOKENS = (
     "profiles/",
@@ -40,6 +42,52 @@ def is_private_owner_file(name: str) -> bool:
 
 
 class TestAssembleCarik(unittest.TestCase):
+    def test_committed_zip_freshness_and_sterility_before_assemble(self) -> None:
+        self.assertIsNotNone(INITIAL_COMMITTED_ZIP_BYTES, f"Missing committed release ZIP: {ZIP_OUT}")
+        assert INITIAL_COMMITTED_ZIP_BYTES is not None
+        with zipfile.ZipFile(io.BytesIO(INITIAL_COMMITTED_ZIP_BYTES), "r") as zf:
+            self.assertIsNone(zf.testzip(), "Committed release ZIP CRC check failed")
+            names = zf.namelist()
+            for arc, src_rel in (
+                ("carik-vault/.agents/hooks/git-scope-guard.py", ".agents/hooks/git-scope-guard.py"),
+                ("carik-vault/.agents/hooks/incident-gate.py", ".agents/hooks/incident-gate.py"),
+                ("carik-vault/.agents/hooks/public-pretool.py", ".agents/hooks/public-pretool.py"),
+                (
+                    "carik-vault/.agents/skills/update-carik/scripts/update_carik.py",
+                    ".agents/skills/update-carik/scripts/update_carik.py",
+                ),
+                (
+                    "carik-vault/.agents/skills/update-carik/SKILL.md",
+                    "work/build/carik-source/.agents/skills/update-carik/SKILL.md",
+                ),
+            ):
+                with self.subTest(member=arc):
+                    self.assertIn(arc, names, f"Missing expected member in committed ZIP: {arc}")
+                    self.assertEqual(
+                        zf.read(arc),
+                        (ROOT / src_rel).read_bytes(),
+                        f"Committed ZIP member {arc} is stale vs tracked source {src_rel}",
+                    )
+            self.assertEqual(
+                zf.read("carik-vault/.agents/Incidents.md"),
+                b"# Incidents\n\n## Active incidents\n\nNo active incidents.\n",
+            )
+            self.assertIn("carik-vault/.agents/incidents/", names)
+            self.assertEqual(
+                [],
+                [n for n in names if n.startswith("carik-vault/.agents/incidents/") and n != "carik-vault/.agents/incidents/"],
+                "Committed ZIP .agents/incidents/ must be strictly empty",
+            )
+            extra_forbidden = (*FORBIDDEN_TOKENS, "pstack", "ponytail", "poteto-mode")
+            for n in names:
+                folded = n.casefold()
+                for bad in extra_forbidden:
+                    self.assertNotIn(bad.casefold(), folded, f"Forbidden artifact in committed ZIP: {n}")
+                self.assertFalse(
+                    is_private_owner_file(n.rstrip("/").rsplit("/", 1)[-1]),
+                    f"Private owner file in committed ZIP: {n}",
+                )
+
     def _run_assemble(self) -> str:
         res = subprocess.run(
             [sys.executable, "-B", str(ASSEMBLER)],
