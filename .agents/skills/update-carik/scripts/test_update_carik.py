@@ -1016,6 +1016,459 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual(noop["status"], "dry-run", noop)
         self.assertEqual((noop["counts"]["added"], noop["counts"]["updated"]), (0, 0), noop)
 
+    def make_release_with_manifest(
+        self,
+        name: str,
+        agents: str,
+        harness_owned: dict[str, dict],
+        retired: list[str],
+        profile: str = "public",
+    ) -> Path:
+        rel = self.root / name
+        skills = sorted(harness_owned.keys())
+        meta = {
+            "schema_version": 1,
+            "profile": profile,
+            "upstream_skills": skills,
+            "upstream_owned_paths": [
+                "AGENTS.md",
+                ".agents/carik-release.json",
+                ".agents/skills/manifest.json",
+            ],
+        }
+        write(rel / ".agents/carik-release.json", json.dumps(meta))
+        write(rel / "AGENTS.md", agents)
+        write(
+            rel / ".agents/skills/manifest.json",
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "harness_owned": harness_owned,
+                    "retired": retired,
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        for skill in skills:
+            write(rel / ".agents/skills" / skill / "SKILL.md", f"{skill} content\n")
+        return rel
+
+    def test_retired_manifest_merge_zero_collision_and_tombstone_preservation(self) -> None:
+        tgt = self.root / "retire-merge-tgt"
+        write(tgt / "AGENTS.md", "AGENTS v1\n")
+        write(tgt / ".agents/skills/alpha/SKILL.md", "alpha v1\n")
+        write(tgt / ".agents/skills/custom-local/SKILL.md", "custom local\n")
+        write(
+            tgt / ".agents/skills/manifest.json",
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "harness_owned": {
+                        "alpha": {"generated": "universal", "publish_user": False},
+                        "old-skill": {"generated": "universal", "publish_user": False},
+                        "custom-local": {"generated": "custom", "publish_user": False},
+                    },
+                    "retired": ["ancient-tombstone"],
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        # Owner already removed .agents/skills/old-skill/ before applying retirement release
+        rel = self.make_release_with_manifest(
+            "retire-merge-rel",
+            "AGENTS v2\n",
+            harness_owned={"alpha": {"generated": "universal", "publish_user": False}},
+            retired=["old-skill", "legacy-one"],
+        )
+
+        res = update_carik.run_update(tgt, rel, False, None, True)
+        self.assertEqual(res["status"], "applied", res)
+        merged = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("alpha", merged["harness_owned"])
+        self.assertIn("custom-local", merged["harness_owned"])
+        self.assertNotIn("old-skill", merged["harness_owned"])
+        self.assertEqual(merged["retired"], ["old-skill", "legacy-one", "ancient-tombstone"])
+        self.assertTrue(set(merged["harness_owned"]).isdisjoint(set(merged["retired"])))
+
+        # Idempotent on second run
+        noop = update_carik.run_update(tgt, rel, False, None, False)
+        self.assertEqual(noop["status"], "dry-run", noop)
+        self.assertEqual((noop["counts"]["added"], noop["counts"]["updated"]), (0, 0), noop)
+
+    def test_retired_skill_active_dir_without_baseline_fails_closed(self) -> None:
+        tgt = self.root / "retire-nobaseline-tgt"
+        rel_v1 = self.make_release_with_manifest(
+            "retire-nobaseline-v1",
+            "AGENTS v1\n",
+            harness_owned={
+                "alpha": {"generated": "universal", "publish_user": False},
+                "old-skill": {"generated": "universal", "publish_user": False},
+            },
+            retired=[],
+        )
+        write(tgt / "AGENTS.md", "AGENTS v0\n")
+        self.assertEqual(update_carik.run_update(tgt, rel_v1, False, None, True)["status"], "applied")
+
+        rel_v2 = self.make_release_with_manifest(
+            "retire-nobaseline-v2",
+            "AGENTS v2\n",
+            harness_owned={"alpha": {"generated": "universal", "publish_user": False}},
+            retired=["old-skill"],
+        )
+        before = snapshot(tgt)
+        for apply in (False, True):
+            code, out = self.run_main(
+                "--target",
+                str(tgt),
+                "--source",
+                str(rel_v2),
+                *(("--apply",) if apply else ()),
+            )
+            self.assertEqual((code, out["status"]), (1, "rejected"), out)
+            self.assertIn("retirement-conflict", out["reason"])
+            self.assertIn(".agents/skills/old-skill/", out["retirement_conflicts"])
+        self.assertEqual(before, snapshot(tgt))
+        self.assertTrue((tgt / ".agents/skills/old-skill/SKILL.md").is_file())
+
+    def test_retired_skill_skipped_release_fails_closed_then_succeeds_after_owner_removal(self) -> None:
+        tgt = self.root / "retire-skip-tgt"
+        rel_v1 = self.make_release_with_manifest(
+            "retire-skip-v1",
+            "AGENTS v1\n",
+            harness_owned={
+                "alpha": {"generated": "universal", "publish_user": False},
+                "beta": {"generated": "universal", "publish_user": False},
+            },
+            retired=[],
+        )
+        write(tgt / "AGENTS.md", "AGENTS v0\n")
+        self.assertEqual(update_carik.run_update(tgt, rel_v1, False, None, True)["status"], "applied")
+
+        # Skip v2 (which retired beta) and jump directly to v3 (beta retired, gamma added)
+        rel_v3 = self.make_release_with_manifest(
+            "retire-skip-v3",
+            "AGENTS v3\n",
+            harness_owned={
+                "alpha": {"generated": "universal", "publish_user": False},
+                "gamma": {"generated": "universal", "publish_user": False},
+            },
+            retired=["beta"],
+        )
+        before = snapshot(tgt)
+        rej = update_carik.run_update(tgt, rel_v3, False, None, True)
+        self.assertEqual(rej["status"], "rejected", rej)
+        self.assertIn("retirement-conflict", rej["reason"])
+        self.assertEqual(before, snapshot(tgt))
+
+        # Owner manually removes retired beta directory, then v3 applies cleanly and is idempotent
+        (tgt / ".agents/skills/beta/SKILL.md").unlink()
+        (tgt / ".agents/skills/beta").rmdir()
+        applied = update_carik.run_update(tgt, rel_v3, False, None, True)
+        self.assertEqual(applied["status"], "applied", applied)
+        self.assertTrue((tgt / ".agents/skills/gamma/SKILL.md").is_file())
+        merged = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
+        self.assertNotIn("beta", merged["harness_owned"])
+        self.assertIn("beta", merged["retired"])
+        self.assertIn("gamma", merged["harness_owned"])
+
+        noop = update_carik.run_update(tgt, rel_v3, False, None, False)
+        self.assertEqual((noop["counts"]["added"], noop["counts"]["updated"]), (0, 0), noop)
+
+    def test_retired_skill_modified_extra_file_and_custom_collision_fail_closed(self) -> None:
+        for mode in ("modified", "extra_file", "custom_same_name"):
+            with self.subTest(mode=mode):
+                tgt = self.root / f"retire-collision-{mode}"
+                write(tgt / "AGENTS.md", "AGENTS v1\n")
+                if mode == "custom_same_name":
+                    # Never in target upstream_skills; user authored a custom skill with the same name
+                    write(tgt / ".agents/skills/old-skill/SKILL.md", "MY CUSTOM SAME-NAME SKILL\n")
+                    write(
+                        tgt / ".agents/carik-release.json",
+                        json.dumps(
+                            {
+                                "schema_version": 1,
+                                "profile": "public",
+                                "upstream_skills": ["alpha"],
+                                "upstream_owned_paths": [
+                                    "AGENTS.md",
+                                    ".agents/carik-release.json",
+                                    ".agents/skills/manifest.json",
+                                ],
+                            }
+                        ),
+                    )
+                else:
+                    rel_v1 = self.make_release_with_manifest(
+                        f"retire-col-v1-{mode}",
+                        "AGENTS v1\n",
+                        harness_owned={
+                            "alpha": {"generated": "universal", "publish_user": False},
+                            "old-skill": {"generated": "universal", "publish_user": False},
+                        },
+                        retired=[],
+                    )
+                    self.assertEqual(update_carik.run_update(tgt, rel_v1, False, None, True)["status"], "applied")
+                    if mode == "modified":
+                        write(tgt / ".agents/skills/old-skill/SKILL.md", "LOCALLY EDITED SKILL\n")
+                    else:
+                        write(tgt / ".agents/skills/old-skill/extra-notes.md", "USER EXTRA FILE\n")
+
+                rel_v2 = self.make_release_with_manifest(
+                    f"retire-col-v2-{mode}",
+                    "AGENTS v2\n",
+                    harness_owned={"alpha": {"generated": "universal", "publish_user": False}},
+                    retired=["old-skill"],
+                )
+                before = snapshot(tgt)
+                for apply in (False, True):
+                    res = update_carik.run_update(tgt, rel_v2, False, None, apply)
+                    self.assertEqual(res["status"], "rejected", res)
+                    self.assertIn("retirement-conflict", res["reason"])
+                    self.assertIn(".agents/skills/old-skill/", res["retirement_conflicts"])
+                self.assertEqual(before, snapshot(tgt))
+
+    def test_retired_skill_symlink_and_nested_symlink_rejected(self) -> None:
+        for mode in ("dir_symlink", "nested_file_symlink"):
+            with self.subTest(mode=mode):
+                tgt = self.root / f"retire-sym-{mode}"
+                outside_dir = self.root / f"outside-dir-{mode}"
+                outside_dir.mkdir()
+                outside_file = outside_dir / "keep.md"
+                write(outside_file, "DO NOT DELETE\n")
+
+                write(tgt / "AGENTS.md", "AGENTS v1\n")
+                (tgt / ".agents/skills").mkdir(parents=True, exist_ok=True)
+                if mode == "dir_symlink":
+                    (tgt / ".agents/skills/old-skill").symlink_to(outside_dir, target_is_directory=True)
+                else:
+                    write(tgt / ".agents/skills/old-skill/SKILL.md", "old\n")
+                    (tgt / ".agents/skills/old-skill/link.md").symlink_to(outside_file)
+
+                rel = self.make_release_with_manifest(
+                    f"retire-sym-rel-{mode}",
+                    "AGENTS v2\n",
+                    harness_owned={"alpha": {"generated": "universal", "publish_user": False}},
+                    retired=["old-skill"],
+                )
+                before = snapshot(tgt)
+                for apply in (False, True):
+                    res = update_carik.run_update(tgt, rel, False, None, apply)
+                    self.assertEqual(res["status"], "rejected", res)
+                    self.assertIn("symlink", res["reason"].lower())
+                self.assertEqual(before, snapshot(tgt))
+                self.assertEqual(outside_file.read_text(encoding="utf-8"), "DO NOT DELETE\n")
+
+    def test_retired_manifest_update_rolls_back_on_mid_write_failure(self) -> None:
+        tgt = self.root / "retire-rollback-tgt"
+        rel_v1 = self.make_release_with_manifest(
+            "retire-rb-v1",
+            "AGENTS v1\n",
+            harness_owned={
+                "alpha": {"generated": "universal", "publish_user": False},
+                "old-skill": {"generated": "universal", "publish_user": False},
+            },
+            retired=[],
+        )
+        write(tgt / "AGENTS.md", "AGENTS v0\n")
+        self.assertEqual(update_carik.run_update(tgt, rel_v1, False, None, True)["status"], "applied")
+        # Owner removes old-skill so retirement merge is allowed to proceed
+        (tgt / ".agents/skills/old-skill/SKILL.md").unlink()
+        (tgt / ".agents/skills/old-skill").rmdir()
+
+        rel_v2 = self.make_release_with_manifest(
+            "retire-rb-v2",
+            "AGENTS v2\n",
+            harness_owned={
+                "alpha": {"generated": "universal", "publish_user": False},
+                "beta": {"generated": "universal", "publish_user": False},
+            },
+            retired=["old-skill"],
+        )
+        before = snapshot(tgt)
+        with self.fail_third_target_write():
+            res = update_carik.run_update(tgt, rel_v2, False, None, True)
+        self.assertEqual(res["status"], "rolled_back", res)
+        self.assertEqual(before, snapshot(tgt))
+
+    def test_public_profile_manifest_keeps_empty_retired_and_repo_source_isolated(self) -> None:
+        tgt = self.root / "pub-retire-iso"
+        write(tgt / "AGENTS.md", "AGENTS v1\n")
+        write(
+            tgt / ".agents/skills/manifest.json",
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "harness_owned": {"alpha": {"generated": "universal", "publish_user": False}},
+                    "retired": [],
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        rel = self.make_release_with_manifest(
+            "pub-retire-iso-rel",
+            "AGENTS v2\n",
+            harness_owned={"alpha": {"generated": "universal", "publish_user": False}},
+            retired=[],
+            profile="public",
+        )
+        res = update_carik.run_update(tgt, rel, False, None, True)
+        self.assertEqual(res["status"], "applied", res)
+        merged = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(merged["retired"], [])
+
+        # Verify live repository public manifest remains isolated with retired: []
+        repo_root = Path(__file__).resolve().parents[4]
+        public_manifest = repo_root / "work/build/carik-source/.agents/skills/manifest.json"
+        if public_manifest.is_file():
+            pub_data = json.loads(public_manifest.read_text(encoding="utf-8"))
+            self.assertEqual(pub_data.get("retired"), [])
+
+    def test_contradictory_source_manifest_rejected_with_absent_and_existing_dst(self) -> None:
+        for has_dst_manifest in (False, True):
+            for kind in ("harness_owned", "vault_owned", "upstream_skills"):
+                with self.subTest(has_dst_manifest=has_dst_manifest, kind=kind):
+                    tgt = self.root / f"contra-tgt-{has_dst_manifest}-{kind}"
+                    write(tgt / "AGENTS.md", "AGENTS v1\n")
+                    if has_dst_manifest:
+                        write(
+                            tgt / ".agents/skills/manifest.json",
+                            json.dumps(
+                                {
+                                    "schema_version": 1,
+                                    "harness_owned": {
+                                        "alpha": {"generated": "universal", "publish_user": False}
+                                    },
+                                    "retired": [],
+                                },
+                                indent=2,
+                            )
+                            + "\n",
+                        )
+
+                    rel = self.root / f"contra-rel-{has_dst_manifest}-{kind}"
+                    manifest_obj: dict = {
+                        "schema_version": 1,
+                        "harness_owned": {"alpha": {"generated": "universal", "publish_user": False}},
+                        "retired": ["old-skill"],
+                    }
+                    rel_upstream = ["alpha"]
+                    if kind == "harness_owned":
+                        manifest_obj["harness_owned"]["old-skill"] = {
+                            "generated": "universal",
+                            "publish_user": False,
+                        }
+                        rel_upstream.append("old-skill")
+                        write(rel / ".agents/skills/old-skill/SKILL.md", "contradictory\n")
+                    elif kind == "vault_owned":
+                        manifest_obj["vault_owned"] = {
+                            "old-skill": {"generated": "custom", "publish_user": False}
+                        }
+                    else:
+                        rel_upstream.append("old-skill")
+                        write(rel / ".agents/skills/old-skill/SKILL.md", "contradictory\n")
+
+                    write(
+                        rel / ".agents/carik-release.json",
+                        json.dumps(
+                            {
+                                "schema_version": 1,
+                                "profile": "public",
+                                "upstream_skills": rel_upstream,
+                                "upstream_owned_paths": [
+                                    "AGENTS.md",
+                                    ".agents/carik-release.json",
+                                    ".agents/skills/manifest.json",
+                                ],
+                            }
+                        ),
+                    )
+                    write(rel / "AGENTS.md", "AGENTS v2\n")
+                    write(rel / ".agents/skills/alpha/SKILL.md", "alpha\n")
+                    write(rel / ".agents/skills/manifest.json", json.dumps(manifest_obj, indent=2) + "\n")
+
+                    before = snapshot(tgt)
+                    for apply in (False, True):
+                        res = update_carik.run_update(tgt, rel, False, None, apply)
+                        self.assertEqual(res["status"], "rejected", res)
+                        self.assertIn("retirement-conflict", res["reason"])
+                        self.assertIn(".agents/skills/old-skill/", res["retirement_conflicts"])
+                    self.assertEqual(before, snapshot(tgt))
+
+    def test_planned_skill_write_under_destination_retired_tombstone_rejected(self) -> None:
+        tgt = self.root / "dst-tombstone-write-tgt"
+        write(tgt / "AGENTS.md", "AGENTS v1\n")
+        write(
+            tgt / ".agents/skills/manifest.json",
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "harness_owned": {"alpha": {"generated": "universal", "publish_user": False}},
+                    "retired": ["legacy-tomb"],
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        rel = self.make_release_with_manifest(
+            "dst-tombstone-write-rel",
+            "AGENTS v2\n",
+            harness_owned={
+                "alpha": {"generated": "universal", "publish_user": False},
+                "legacy-tomb": {"generated": "universal", "publish_user": False},
+            },
+            retired=[],
+        )
+        before = snapshot(tgt)
+        for apply in (False, True):
+            res = update_carik.run_update(tgt, rel, False, None, apply)
+            self.assertEqual(res["status"], "rejected", res)
+            self.assertIn("retirement-conflict", res["reason"])
+            self.assertIn(".agents/skills/legacy-tomb/", res["retirement_conflicts"])
+        self.assertEqual(before, snapshot(tgt))
+
+    def test_protected_manifest_still_enforces_retirement_conflict_both_modes(self) -> None:
+        tgt = self.root / "prot-manifest-retire-tgt"
+        write(tgt / "AGENTS.md", "AGENTS v0\n")
+        rel_v1 = self.make_release_with_manifest(
+            "prot-manifest-retire-v1",
+            "AGENTS v1\n",
+            harness_owned={
+                "alpha": {"generated": "universal", "publish_user": False},
+                "old-skill": {"generated": "universal", "publish_user": False},
+            },
+            retired=[],
+        )
+        self.assertEqual(update_carik.run_update(tgt, rel_v1, False, None, True)["status"], "applied")
+
+        # Locally protect .agents/skills/manifest.json
+        write(tgt / ".agents/update-protect.txt", ".agents/skills/manifest.json\n")
+        manifest_before_bytes = (tgt / ".agents/skills/manifest.json").read_bytes()
+
+        rel_v2 = self.make_release_with_manifest(
+            "prot-manifest-retire-v2",
+            "AGENTS v2\n",
+            harness_owned={"alpha": {"generated": "universal", "publish_user": False}},
+            retired=["old-skill"],
+        )
+        before = snapshot(tgt)
+        for apply in (False, True):
+            res = update_carik.run_update(tgt, rel_v2, False, None, apply)
+            self.assertEqual(res["status"], "rejected", res)
+            self.assertIn("retirement-conflict", res["reason"])
+            self.assertIn(".agents/skills/old-skill/", res["retirement_conflicts"])
+        self.assertEqual(before, snapshot(tgt))
+
+        # After owner removes the retired directory, update succeeds while keeping manifest.json locally protected
+        (tgt / ".agents/skills/old-skill/SKILL.md").unlink()
+        (tgt / ".agents/skills/old-skill").rmdir()
+        applied = update_carik.run_update(tgt, rel_v2, False, None, True)
+        self.assertEqual(applied["status"], "applied", applied)
+        self.assertEqual((tgt / "AGENTS.md").read_text(encoding="utf-8"), "AGENTS v2\n")
+        self.assertEqual((tgt / ".agents/skills/manifest.json").read_bytes(), manifest_before_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()
