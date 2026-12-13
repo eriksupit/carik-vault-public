@@ -229,7 +229,7 @@ def _populate_staging(
         dst_d = staging_dir / _assert_safe_rel(entry["dst"])
         _copy_tree_filtered(src_d, dst_d, exclude_patterns)
 
-    # 3. 32 public skills from factory .agents/skills/
+    # 3. 33 public skills from factory .agents/skills/
     for skill_name in manifest.get("skills", []):
         _assert_safe_rel(skill_name)
         src_skill = ROOT / ".agents" / "skills" / skill_name

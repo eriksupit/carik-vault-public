@@ -1,7 +1,7 @@
 ---
 title: Carik engineering workflow
 date: 2026-11-17
-updated: 2026-12-11
+updated: 2026-12-14
 type: workflow
 status: active
 tags: [workflow, app-build]
@@ -11,11 +11,11 @@ tags: [workflow, app-build]
 
 ## Mandatory development sequence
 
-1. Frame the problem, users, constraints, success criteria, and non-goals in `work/research/intake.md` (`research-pending`). Register supporting sources and present one recommendation before requesting Gate 1 approval. For each evidence-bearing artifact, determine what you need, browse within approved scope using `browsing` even if material was supplied, deduplicate and register new sources, extract atomic wikilink notes, then write with source IDs. Pure synthesis can yield no new source; record that outcome. Do not confuse research authorization with approval to promote.
+1. Frame the problem, users, constraints, success criteria, and non-goals in `work/research/intake.md` (`research-pending`). **Research-First:** directly inspect live primary files, runtime paths, and premises before designing or dispatching work—distinct from external per-artifact research. Register supporting sources and present one recommendation before requesting Gate 1 approval. For each evidence-bearing artifact, determine what you need, browse within approved scope using `browsing` even if material was supplied, deduplicate and register new sources, extract atomic wikilink notes, then write with source IDs. Pure synthesis can yield no new source; record that outcome. Do not confuse research authorization with approval to promote.
 2. Write the `docs/design/` draft per its README: context, goals/non-goals, one design recommendation and alternatives, trade-offs, risks, impact, and open questions. Resolve all open questions and obtain explicit owner approval (Gate 2) before planning. Use `grill-with-docs` and `architect` where relevant.
-3. Write an isolated, revertible implementation plan in `work/implementation-plan/` and `docs/plans/`. Specify one goal and deterministic check per task, and one ultimate goal. Favor deep modules, clear interfaces, and local code. Obtain Gate 3 approval before execution.
-4. Execute task by task in `work/build/` using the approved plan. Use build and test tools there; keep governance and continuity as open text. Approved code execution needs no per-file prose token. Keep commits isolated.
-5. Run the planned checks and put current execution evidence in `work/verification/`. Reproduce failures, trace root causes, fix, and rerun.
+3. Write an isolated, revertible implementation plan in `work/implementation-plan/` and `docs/plans/`. Specify one goal, deterministic check, baseline test/behavioral case with expected failing or pre-edit baseline result, and `work/verification/` evidence path per task, plus one ultimate goal. A task may waive Baseline Test-First only under the narrow auditable waiver—(a) purely cosmetic, copy-only, or documentation-only edits with zero behavioral/runtime effect, or (b) exploratory spikes lacking a cheap local test target—with the waiver reason and scope recorded in the Gate 3 plan or `work/verification/`. Favor deep modules, clear interfaces, and local code. Obtain Gate 3 approval before execution.
+4. Execute task by task in `work/build/` using the approved plan. **Baseline Test-First:** capture the failing or pre-edit baseline test/behavioral check on unchanged code before modifying production code or skill instructions (unless the narrow auditable waiver applies). Use build and test tools there; keep governance and continuity as open text. Approved code execution needs no per-file prose token. Keep commits isolated.
+5. Run the exact matched planned checks after implementation and record before/after baseline comparison evidence in `work/verification/`. Reproduce failures, trace root causes, fix, and rerun.
 6. Self-review in `work/review/` against the design, task goals, simplicity, and vault contracts. Resolve gaps and collect evidence that the implementation matches the design and all checks pass before reporting (Gate 4).
 7. Report in `work/review/`: what changed, direct evidence, remaining risks, and one next step. Obtain owner approval to advance.
 8. Record an independent human or agent test/review in `work/review/`. Do not ship unless owner approval after the report and independent review both pass (Gate 5).

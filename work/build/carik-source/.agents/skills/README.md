@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Local Skill Store
 date: 2026-11-23
-updated: 2026-12-02
+updated: 2026-12-14
 type: documentation
 status: active
 tags:
@@ -12,7 +12,7 @@ tags:
 
 # Carik Vault Local Skill Store
 
-`.agents/skills/` stores **32 portable local skills** that travel with the vault folder to any computer or AI application with zero dependency on global installs.
+`.agents/skills/` stores **33 portable local skills** that travel with the vault folder to any computer or AI application with zero dependency on global installs.
 
 ## Format Standard (`CARIK-SKILLS-FORMAT.md`)
 
@@ -20,9 +20,9 @@ Every skill in this directory follows **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FO
 
 To create a new custom skill for your workflow, use the `create-carik-skill` skill.
 
-## Roster of 32 Public Skills & 5 Quick Commands
+## Roster of 33 Public Skills & 5 Quick Commands
 
-- **Daily Lay-User Workflows (10):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`.
+- **Daily Lay-User Workflows (11):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
 - **Integrity & Execution (5):** `anti-sycophancy`, `define-goal`, `goal`, `debate`, `incident`.
 - **Python-Free Session Continuity (6):** `bootstrap`, `closing`, `handoff`, `session-log`, `orient`, `scratchpad`.

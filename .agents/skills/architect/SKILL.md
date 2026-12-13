@@ -14,15 +14,17 @@ Guide the main agent or peer brain to design code architecture contracts — cal
 
 1. **Phase A — Ground (Understand the real system and precedents).**
    - For existing code: read the affected subsystems, data flows, and historical rationale directly; naming files without tracing real runtime behavior is not grounding.
-   - For new builds (*greenfield*) or non-trivial architecture: research real architectural precedents (proven open-source repositories, official docs, RFCs/post-mortems) via `browsing` to study patterns, anti-patterns, trade-offs, and licenses, and register sources in `raw-kb/SOURCES.md`.
+   - For new builds (*greenfield*) or non-trivial architecture: research real architectural precedents (proven open-source repositories, official docs, RFCs/post-mortems) via `browsing` to study patterns, anti-patterns, trade-offs, and licenses, and register sources in `raw-kb/SOURCES.md`. Record traceable live primary facts and premises (**Research-First**) before sketching.
 2. **Phase B — Sketch (Write contracts before bodies).**
    - Start from caller usage (*caller usage first*), then derive core data types, function signatures, module boundary maps, and `not implemented` stubs or pseudocode.
+   - Specify the baseline test or behavioral check alongside the contract sketch (expected failing or pre-edit baseline result and `work/verification/` evidence path, or record the narrow auditable waiver for purely cosmetic/copy/doc edits with zero behavioral/runtime effect or spikes lacking a cheap local test target).
    - For high-trade-off decisions, stress-test competing shapes adversarially via `debate` and close on one recommended sketch via `recommend` (`>98%`).
 3. **Phase C — Agree (Mandatory owner approval gate).**
    - Present the contract sketch, rationale, and trade-offs in a concise Summary-First brief to the owner.
    - Hold implementation until the owner explicitly approves. Treat owner shape corrections as fresh Phase A evidence and revise the sketch before writing code.
 4. **Phase D — Implement (Fill bodies per contract).**
-   - Replace stubs and pseudocode with real implementation conforming to the approved sketch, then verify deterministically (typecheck, automated tests, build).
+   - **Baseline Test-First:** capture the failing or pre-edit baseline check on unchanged code **before** replacing stubs or modifying production code (for known defects, capture the expected failing behavior before fixing it; skip only under a recorded narrow auditable waiver).
+   - Replace stubs and pseudocode with real implementation conforming to the approved sketch, then rerun the exact matched deterministic checks (typecheck, automated tests, build) and record before/after comparison evidence.
    - Never hide contract deviations; surface any unexpected parameter or boundary requirement explicitly to decide whether the sketch needs revision.
 5. **Phase E — Scrap (Discard and redesign on patterned friction).**
    - Scrap the sketch and return to Phases A–B when a **pattern** of friction emerges: repeated similar workarounds across sites, type escape hatches (`any`, repeated casts) needed just to compile, callers forced to know abstraction internals, or $\ge 2$ Phase D deviations of the same shape.
@@ -37,6 +39,6 @@ Guide the main agent or peer brain to design code architecture contracts — cal
 
 ## Output & Verification
 
-1. Contract sketch (caller usage, data types, signatures, module map) and selection rationale are recorded and owner-approved before implementation starts.
+1. Traceable primary facts, contract sketch (caller usage, data types, signatures, module map), baseline test/check (or recorded narrow auditable waiver), and selection rationale are recorded and owner-approved before implementation starts.
 2. Every external precedent source consulted is registered in `raw-kb/SOURCES.md`.
-3. After Phase D, all deterministic checks (typecheck, tests, build) pass and any contract deviations are either resolved cleanly or re-entered via Phase E.
+3. After Phase D, matched before/after baseline comparison evidence and all deterministic checks (typecheck, tests, build) pass, and any contract deviations are either resolved cleanly or re-entered via Phase E.
