@@ -166,7 +166,15 @@ esac
             (home / "Library/Caches/carik-runs").mkdir(parents=True)
             (root / ".agents/skills").mkdir(parents=True)
             (root / ".agents/skills/manifest.json").write_text(
-                json.dumps({"schema_version": 1, "harness_owned": {"confidence": {"publish_user": False}}}),
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "harness_owned": {
+                            "brave": {"publish_user": False},
+                            "confidence": {"publish_user": False},
+                        },
+                    }
+                ),
                 encoding="utf-8",
             )
             bin_dir = root / "bin"
@@ -179,12 +187,13 @@ esac
             (bin_dir / "omp").write_text("#!/bin/bash\nprintf 'anthropic (1)\\n│ claude-sonnet-5-5\\n'\n", encoding="utf-8")
             (bin_dir / "omp").chmod(0o700)
             (bin_dir / "agy").write_text(
-                "#!/bin/bash\nif [ \"$1\" = \"models\" ]; then printf 'gemini-3.8-flash-medium\\tFlash\\n'; fi\n",
+                "#!/bin/bash\nif [ \"$1\" = \"models\" ]; then printf 'gemini-4-hydrogen-medium\\tHydrogen\\n'; fi\n",
                 encoding="utf-8",
             )
             (bin_dir / "agy").chmod(0o700)
             state_file = root / ".pane_agent"
             state_file.write_text("omp\n", encoding="utf-8")
+            exit_text_flag = root / ".agy_exit_text"
             (bin_dir / "herdr").write_text(
                 f"""#!/bin/bash
 printf '%s\\n' "$*" >> "{herdr_log}"
@@ -199,8 +208,19 @@ case "$1 $2" in
   'pane list')
     echo '{{"result":{{"panes":[{{"pane_id":"p-b1","label":"wb-scout"}}],"count":1}}}}'
     ;;
+  'pane send-text')
+    if [ "$4" = "/exit" ]; then touch "{exit_text_flag}"; fi
+    ;;
   'pane send-keys')
-    if [ "$4" = "C-d" ]; then echo "" > "{state_file}"; fi
+    ag=$(cat "{state_file}" 2>/dev/null || echo "")
+    if [ "$ag" = "agy" ]; then
+      if [ "$4" = "Enter" ] && [ -f "{exit_text_flag}" ]; then
+        rm -f "{exit_text_flag}"
+        echo "" > "{state_file}"
+      fi
+    else
+      if [ "$4" = "C-d" ]; then echo "" > "{state_file}"; fi
+    fi
     ;;
   'pane run')
     if grep -q " agy " <<<"$4"; then echo "agy" > "{state_file}"; else echo "omp" > "{state_file}"; fi
@@ -232,7 +252,7 @@ esac
                 "# wb pane map\n\nGenerated\n\n"
                 "| Brain | Pane | Engine | Model | Scoped Skills | Write boundary | Launch check | Handshake |\n"
                 "|---|---|---|---|---|---|---|---|\n"
-                "| wb-scout | p-b1 | omp | anthropic/claude-sonnet-5-5 | confidence | READ-ONLY | verified | sent |\n",
+                "| wb-scout | p-b1 | omp | anthropic/claude-sonnet-5-5 | brave, confidence | READ-ONLY | verified | sent |\n",
                 encoding="utf-8",
             )
             roster = root / "roster.json"
@@ -247,7 +267,7 @@ esac
                                 "id": "scout",
                                 "engine": "omp",
                                 "model": "anthropic/claude-sonnet-5-5",
-                                "skills": ["confidence"],
+                                "skills": ["brave", "confidence"],
                                 "objective": "Inspect code",
                                 "write": [],
                             }
@@ -288,7 +308,7 @@ esac
             )
             self.assertEqual(ok_live.returncode, 0, ok_live.stdout + ok_live.stderr)
 
-            # INC-0007: amend to agy with PM_SBPL_FLOOR=1 fails closed
+            # Floor mode: amend to agy fails closed when existing profile lacks agy Keychain/state rules
             env_floor = dict(env, PM_SBPL_FLOOR="1")
             bad_floor = subprocess.run(
                 ["/bin/bash", str(SCRIPTS_DIR / "amend-brain.sh"), str(roster), "scout", "--engine", "agy"],
@@ -299,7 +319,7 @@ esac
                 check=False,
             )
             self.assertNotEqual(bad_floor.returncode, 0)
-            self.assertIn("INC-0007", bad_floor.stderr)
+            self.assertIn("lacks agy Keychain/state rules", bad_floor.stderr)
 
             # Amend scout from omp to agy (PM_SBPL_FLOOR=0) in same pane p-b1 with same SBPL profile
             amended = subprocess.run(
@@ -311,7 +331,7 @@ esac
                     "--engine",
                     "agy",
                     "--model",
-                    "gemini-3.8-flash-medium",
+                    "gemini-4-hydrogen-medium",
                 ],
                 cwd=root,
                 env=env,
@@ -320,16 +340,46 @@ esac
                 check=False,
             )
             self.assertEqual(amended.returncode, 0, amended.stdout + amended.stderr)
-            self.assertIn("AMENDED wb-scout p-b1 engine=agy model=gemini-3.8-flash-medium handshake=sent", amended.stdout)
+            self.assertIn("AMENDED wb-scout p-b1 engine=agy model=gemini-4-hydrogen-medium handshake=sent", amended.stdout)
             updated_roster = json.loads(roster.read_text(encoding="utf-8"))
             self.assertEqual(updated_roster["brains"][0]["engine"], "agy")
-            self.assertEqual(updated_roster["brains"][0]["model"], "gemini-3.8-flash-medium")
+            self.assertEqual(updated_roster["brains"][0]["model"], "gemini-4-hydrogen-medium")
             map_text = (state_dir / "pane-map.md").read_text(encoding="utf-8")
-            self.assertIn("| wb-scout | p-b1 | agy | gemini-3.8-flash-medium |", map_text)
+            self.assertIn("| wb-scout | p-b1 | agy | gemini-4-hydrogen-medium |", map_text)
             log_text = herdr_log.read_text(encoding="utf-8")
             self.assertIn("pane send-keys p-b1 C-c", log_text)
+            self.assertNotIn("pane send-text p-b1 /exit", log_text)
             self.assertIn("pane run p-b1", log_text)
             self.assertIn("wb-scout.sb", log_text)
+
+            # Reverse amend (outgoing agy -> omp): must send /exit + Enter gracefully, zero C-c/C-d
+            herdr_log.write_text("", encoding="utf-8")
+            rev = subprocess.run(
+                [
+                    "/bin/bash",
+                    str(SCRIPTS_DIR / "amend-brain.sh"),
+                    str(roster),
+                    "wb-scout",
+                    "--engine",
+                    "omp",
+                    "--model",
+                    "anthropic/claude-sonnet-5-5",
+                ],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(rev.returncode, 0, rev.stdout + rev.stderr)
+            rev_lines = herdr_log.read_text(encoding="utf-8").splitlines()
+            idx_exit = rev_lines.index("pane send-text p-b1 /exit")
+            idx_enter = rev_lines.index("pane send-keys p-b1 Enter")
+            idx_run = next(i for i, ln in enumerate(rev_lines) if ln.startswith("pane run p-b1 "))
+            self.assertLess(idx_exit, idx_enter)
+            self.assertLess(idx_enter, idx_run)
+            self.assertNotIn("pane send-keys p-b1 C-c", rev_lines)
+            self.assertNotIn("pane send-keys p-b1 C-d", rev_lines)
 
     # ---------- P7: Read-only cache_write[] support ----------
     def test_p7_cache_write_validation_sbpl_and_audit_writes(self) -> None:
@@ -352,7 +402,7 @@ esac
                     {
                         "id": "reviewer",
                         "engine": "omp",
-                        "skills": ["poteto-mode"],
+                        "skills": ["brave", "poteto-mode"],
                         "objective": "Run read-only build checks",
                         "write": [],
                         "cache_write": [".pytest_cache/", "work/cache/"],
@@ -536,7 +586,7 @@ esac
                         {
                             "id": "rev",
                             "engine": "omp",
-                            "skills": ["poteto-mode"],
+                            "skills": ["brave", "poteto-mode"],
                             "objective": "Review",
                             "write": [],
                             "cache_write": [bad_link],
@@ -580,8 +630,8 @@ esac
                 "monitor": {"write": [".agents/memory/wbm1/"]},
                 "allowed_global_skills": ["poteto-mode"],
                 "brains": [
-                    {"id": "w", "engine": "omp", "skills": ["poteto-mode"], "objective": "Write", "write": ["work/a/"]},
-                    {"id": "r", "engine": "omp", "skills": ["poteto-mode"], "objective": "Read", "write": [], "cache_write": ["work/a/"]},
+                    {"id": "w", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "Write", "write": ["work/a/"]},
+                    {"id": "r", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "Read", "write": [], "cache_write": ["work/a/"]},
                 ],
             }
             self.assertTrue(BS.validate_roster_extensions(overlap_roster, repo_root=root))
@@ -593,7 +643,7 @@ esac
                 "monitor": {"write": [".agents/memory/wbm1/"]},
                 "allowed_global_skills": ["poteto-mode"],
                 "brains": [
-                    {"id": "r", "engine": "omp", "skills": ["poteto-mode"], "objective": "Read", "write": [], "cache_write": ["docs/"]},
+                    {"id": "r", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "Read", "write": [], "cache_write": ["docs/"]},
                 ],
             }
             errs = BS.validate_roster_extensions(tracked_roster, repo_root=root)
@@ -632,7 +682,15 @@ esac
             (home / "Library/Caches/carik-runs").mkdir(parents=True)
             (root / ".agents/skills").mkdir(parents=True)
             (root / ".agents/skills/manifest.json").write_text(
-                json.dumps({"schema_version": 1, "harness_owned": {"confidence": {"publish_user": False}}}),
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "harness_owned": {
+                            "brave": {"publish_user": False},
+                            "confidence": {"publish_user": False},
+                        },
+                    }
+                ),
                 encoding="utf-8",
             )
             state_dir = root / "records"
@@ -642,7 +700,7 @@ esac
                 "# wbm pane map\n\nGenerated\n\n"
                 "| Brain | Pane | Engine | Model | Scoped Skills | Write boundary | Launch check | Handshake |\n"
                 "|---|---|---|---|---|---|---|---|\n"
-                "| wbm-scout | p-b1 | omp | anthropic/claude-sonnet-5-5 | confidence | READ-ONLY | verified | sent |\n",
+                "| wbm-scout | p-b1 | omp | anthropic/claude-sonnet-5-5 | brave, confidence | READ-ONLY | verified | sent |\n",
                 encoding="utf-8",
             )
             roster = root / "roster.json"
@@ -655,7 +713,7 @@ esac
                         "id": "scout",
                         "engine": "omp",
                         "model": "anthropic/claude-sonnet-5-5",
-                        "skills": ["confidence"],
+                        "skills": ["brave", "confidence"],
                         "objective": "Inspect",
                         "write": [],
                     }
@@ -671,7 +729,7 @@ esac
             (bin_dir / "sandbox-exec").chmod(0o700)
             (bin_dir / "omp").write_text("#!/bin/bash\nprintf 'anthropic (1)\\n│ claude-sonnet-5-5\\n'\n", encoding="utf-8")
             (bin_dir / "omp").chmod(0o700)
-            (bin_dir / "agy").write_text("#!/bin/bash\nprintf 'gemini-3.8-flash-medium\\tFlash\\n'\n", encoding="utf-8")
+            (bin_dir / "agy").write_text("#!/bin/bash\nprintf 'gemini-4-hydrogen-medium\\tHydrogen\\n'\n", encoding="utf-8")
             (bin_dir / "agy").chmod(0o700)
             # Stub herdr where pane agent NEVER switches (stays omp)
             (bin_dir / "herdr").write_text(
@@ -697,7 +755,7 @@ esac
                 PM_AMEND_WAIT_LOOPS="2",
             )
 
-            # RT-WB-M2a: run.env declares PM_SBPL_FLOOR=1 while caller env has 0 -> rejects agy
+            # RT-WB-M2a: run.env declares PM_SBPL_FLOOR=1 while caller env has 0 -> rejects agy when profile lacks agy rules
             (state_dir / "sandbox/wbm-scout.sb").write_text("(version 1)\n(allow default)\n", encoding="utf-8")
             (state_dir / "run.env").write_text("PM_SBPL_FLOOR=1\n", encoding="utf-8")
             r_floor_env = subprocess.run(
@@ -709,9 +767,9 @@ esac
                 check=False,
             )
             self.assertNotEqual(r_floor_env.returncode, 0)
-            self.assertIn("INC-0007", r_floor_env.stderr)
+            self.assertIn("lacks agy Keychain/state rules", r_floor_env.stderr)
 
-            # RT-WB-M2b: profile contains floor root deny while run.env has 0 -> rejects agy
+            # RT-WB-M2b: profile contains floor root deny while run.env has 0 -> rejects agy when profile lacks agy rules
             (state_dir / "run.env").write_text("PM_SBPL_FLOOR=0\n", encoding="utf-8")
             (state_dir / "sandbox/wbm-scout.sb").write_text('(version 1)\n(allow default)\n(deny file-write* (subpath "/"))\n', encoding="utf-8")
             r_floor_prof = subprocess.run(
@@ -723,12 +781,12 @@ esac
                 check=False,
             )
             self.assertNotEqual(r_floor_prof.returncode, 0)
-            self.assertIn("INC-0007", r_floor_prof.stderr)
+            self.assertIn("lacks agy Keychain/state rules", r_floor_prof.stderr)
 
             # RT-WB-M3: non-floor profile, but old engine never exits -> fails non-zero & restores original roster
             (state_dir / "sandbox/wbm-scout.sb").write_text("(version 1)\n(allow default)\n", encoding="utf-8")
             r_stuck = subprocess.run(
-                ["/bin/bash", str(SCRIPTS_DIR / "amend-brain.sh"), str(roster), "scout", "--engine", "agy", "--model", "gemini-3.8-flash-medium"],
+                ["/bin/bash", str(SCRIPTS_DIR / "amend-brain.sh"), str(roster), "scout", "--engine", "agy", "--model", "gemini-4-hydrogen-medium"],
                 cwd=root,
                 env=env,
                 capture_output=True,
@@ -738,6 +796,222 @@ esac
             self.assertNotEqual(r_stuck.returncode, 0, r_stuck.stdout + r_stuck.stderr)
             self.assertIn("did not exit", r_stuck.stderr)
             self.assertEqual(json.loads(roster.read_text(encoding="utf-8"))["brains"][0]["engine"], "omp")
+
+    def test_amend_brain_agy_exit_fallback_and_pane_get_error_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            home = root / "home"
+            (home / "Library/Caches/carik-runs").mkdir(parents=True)
+            (root / ".agents/skills").mkdir(parents=True)
+            (root / ".agents/skills/manifest.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "harness_owned": {
+                            "brave": {"publish_user": False},
+                            "confidence": {"publish_user": False},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            state_dir = root / "records"
+            (state_dir / "sandbox").mkdir(parents=True)
+            (state_dir / "briefs").mkdir(parents=True)
+            (state_dir / "sandbox/agf-scout.sb").write_text("(version 1)\n(allow default)\n", encoding="utf-8")
+            (state_dir / "pane-map.md").write_text(
+                "# agf pane map\n\nGenerated\n\n"
+                "| Brain | Pane | Engine | Model | Scoped Skills | Write boundary | Launch check | Handshake |\n"
+                "|---|---|---|---|---|---|---|---|\n"
+                "| agf-scout | p-b1 | agy | gemini-4-hydrogen-medium | brave, confidence | READ-ONLY | verified | sent |\n",
+                encoding="utf-8",
+            )
+            roster = root / "roster.json"
+            roster.write_text(
+                json.dumps(
+                    {
+                        "prefix": "agf",
+                        "state_dir": "records",
+                        "monitor": {"write": ["records/"]},
+                        "brains": [
+                            {
+                                "id": "scout",
+                                "engine": "agy",
+                                "model": "gemini-4-hydrogen-medium",
+                                "skills": ["brave", "confidence"],
+                                "objective": "Inspect",
+                                "write": [],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            herdr_log = root / "herdr.log"
+            state_file = root / ".pane_agent"
+            state_file.write_text("agy\n", encoding="utf-8")
+            fail_get_flag = root / ".fail_pane_get"
+            (bin_dir / "git").write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")
+            (bin_dir / "git").chmod(0o700)
+            (bin_dir / "sandbox-exec").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+            (bin_dir / "sandbox-exec").chmod(0o700)
+            (bin_dir / "omp").write_text("#!/bin/bash\nprintf 'anthropic (1)\\n│ claude-sonnet-5-5\\n'\n", encoding="utf-8")
+            (bin_dir / "omp").chmod(0o700)
+            (bin_dir / "agy").write_text("#!/bin/bash\nprintf 'gemini-4-hydrogen-medium\\tHydrogen\\n'\n", encoding="utf-8")
+            (bin_dir / "agy").chmod(0o700)
+            # Stub herdr: ignores /exit+Enter so grace wait times out, clears only on fallback C-d;
+            # when fail_get_flag exists, `pane get` exits 1 to verify err|err never counts as exited.
+            (bin_dir / "herdr").write_text(
+                f"""#!/bin/bash
+printf '%s\\n' "$*" >> "{herdr_log}"
+case "$1 $2" in
+  'integration status') echo "omp: current"; echo "antigravity-cli: current" ;;
+  'agent list') echo '{{"result":{{"agents":[]}}}}' ;;
+  'pane list') echo '{{"result":{{"panes":[{{"pane_id":"p-b1","label":"agf-scout"}}],"count":1}}}}' ;;
+  'pane send-keys')
+    if [ "$4" = "C-d" ]; then echo "" > "{state_file}"; fi
+    ;;
+  'pane run')
+    echo "omp" > "{state_file}"
+    ;;
+  'pane get')
+    if [ -f "{fail_get_flag}" ]; then exit 1; fi
+    ag=$(cat "{state_file}" 2>/dev/null || echo "")
+    jq -n --arg ag "$ag" '{{result:{{pane:{{agent:$ag,agent_status:(if $ag == "" then "exited" else "idle" end)}}}}}}'
+    ;;
+  'agent get') echo '{{"result":{{"agent":{{"agent_status":"idle"}}}}}}' ;;
+  *) exit 0 ;;
+esac
+""",
+                encoding="utf-8",
+            )
+            (bin_dir / "herdr").chmod(0o700)
+            env = dict(
+                os.environ,
+                HOME=str(home),
+                PATH=f"{bin_dir}:{os.environ['PATH']}",
+                HERDR_ENV="1",
+                HERDR_PANE_ID="p-anchor",
+                PM_SBPL_FLOOR="0",
+                PM_AMEND_WAIT_LOOPS="2",
+                PM_AMEND_AGY_GRACE_LOOPS="1",
+            )
+
+            # 1. pane get failure must return err|err and NEVER count as exited
+            fail_get_flag.write_text("1", encoding="utf-8")
+            r_err = subprocess.run(
+                ["/bin/bash", str(SCRIPTS_DIR / "amend-brain.sh"), str(roster), "scout", "--engine", "omp", "--model", "anthropic/claude-sonnet-5-5"],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r_err.returncode, 0, r_err.stdout + r_err.stderr)
+            self.assertIn("did not exit", r_err.stderr)
+            self.assertEqual(json.loads(roster.read_text(encoding="utf-8"))["brains"][0]["engine"], "agy")
+            fail_get_flag.unlink()
+
+            # 2. Grace timeout falls back to C-c + C-d AFTER /exit + Enter and succeeds
+            herdr_log.write_text("", encoding="utf-8")
+            state_file.write_text("agy\n", encoding="utf-8")
+            r_fb = subprocess.run(
+                ["/bin/bash", str(SCRIPTS_DIR / "amend-brain.sh"), str(roster), "scout", "--engine", "omp", "--model", "anthropic/claude-sonnet-5-5"],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_fb.returncode, 0, r_fb.stdout + r_fb.stderr)
+            lines = herdr_log.read_text(encoding="utf-8").splitlines()
+            idx_exit = lines.index("pane send-text p-b1 /exit")
+            idx_enter = lines.index("pane send-keys p-b1 Enter")
+            idx_cc = lines.index("pane send-keys p-b1 C-c")
+            idx_cd = lines.index("pane send-keys p-b1 C-d")
+            self.assertLess(idx_exit, idx_enter)
+            self.assertLess(idx_enter, idx_cc)
+            self.assertLess(idx_cc, idx_cd)
+
+            # 3. MED 2: JSON error envelope (exit 0, no .result.pane) and empty agent + working status
+            # must NEVER count as exited
+            for mode_name, pane_get_payload in (
+                ("json-error-envelope", '{"error":"pane_not_found"}'),
+                ("empty-agent-working", '{"result":{"pane":{"agent":"","agent_status":"working"}}}'),
+            ):
+                with self.subTest(mode=mode_name):
+                    (bin_dir / "herdr").write_text(
+                        f"""#!/bin/bash
+case "$1 $2" in
+  'integration status') echo "omp: current"; echo "antigravity-cli: current" ;;
+  'agent list') echo '{{"result":{{"agents":[]}}}}' ;;
+  'pane list') echo '{{"result":{{"panes":[{{"pane_id":"p-b1","label":"agf-scout"}}],"count":1}}}}' ;;
+  'pane get') echo '{pane_get_payload}' ;;
+  *) exit 0 ;;
+esac
+""",
+                        encoding="utf-8",
+                    )
+                    (bin_dir / "herdr").chmod(0o700)
+                    r_bad_env = subprocess.run(
+                        ["/bin/bash", str(SCRIPTS_DIR / "amend-brain.sh"), str(roster), "scout", "--engine", "agy", "--model", "gemini-4-hydrogen-medium"],
+                        cwd=root,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(r_bad_env.returncode, 0, f"{mode_name} unexpectedly succeeded")
+                    self.assertIn("did not exit", r_bad_env.stderr)
+
+            # 4. HIGH 2: floor mode rejects agy -> omp (both non-git and git-write) before mutating roster
+            floor_agy_profile = (
+                '(version 1)\n(allow default)\n(deny file-write* (subpath "/"))\n'
+                f'(allow file-read* (subpath "{home}/Library/Keychains"))\n'
+                '(allow mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.security.agent") (global-name "com.apple.secd"))\n'
+                f'(allow file-write* (subpath "{home}/.gemini/antigravity-cli"))\n'
+            )
+            (state_dir / "sandbox/agf-scout.sb").write_text(floor_agy_profile, encoding="utf-8")
+            (state_dir / "run.env").write_text("PM_SBPL_FLOOR=1\n", encoding="utf-8")
+            for mode_label, write_list, effects_list in (
+                ("non-git", [], []),
+                ("git-write", [".git/"], ["git"]),
+            ):
+                with self.subTest(floor_outgoing_agy=mode_label):
+                    roster.write_text(
+                        json.dumps(
+                            {
+                                "prefix": "agf",
+                                "state_dir": "records",
+                                "monitor": {"write": ["records/"]},
+                                "brains": [
+                                    {
+                                        "id": "scout",
+                                        "engine": "agy",
+                                        "model": "gemini-4-hydrogen-medium",
+                                        "skills": ["brave", "confidence"],
+                                        "objective": "Inspect",
+                                        "write": write_list,
+                                        "effects": effects_list,
+                                    }
+                                ],
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    r_out = subprocess.run(
+                        ["/bin/bash", str(SCRIPTS_DIR / "amend-brain.sh"), str(roster), "scout", "--engine", "omp", "--model", "anthropic/claude-sonnet-5-5"],
+                        cwd=root,
+                        env=dict(env, PM_SBPL_FLOOR="1"),
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(r_out.returncode, 0, f"floor agy->omp ({mode_label}) unexpectedly succeeded")
+                    self.assertIn("cannot amend floor-mode brain from agy to omp", r_out.stderr)
+                    self.assertEqual(json.loads(roster.read_text(encoding="utf-8"))["brains"][0]["engine"], "agy")
 
     # ---------- P10: Standalone outside-vault test_brief_schema.py ----------
     def test_p10_brief_schema_test_runs_standalone_outside_vault(self) -> None:

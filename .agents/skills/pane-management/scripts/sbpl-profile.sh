@@ -44,6 +44,41 @@ sbpl_escape() {
   printf '%s' "$s"
 }
 
+pm_resolve_home_rel() {
+  # Strictly validate a home-relative path for opt-in SBPL exceptions:
+  # reject empty/absolute/.. paths, reject any symlink component under canonical home_dir,
+  # and require resolved path to equal exact canonical home_dir/rel.
+  local rel=$1 real_home cur part resolved expected old_ifs
+  [ -n "$rel" ] || die "empty home-relative path"
+  case "$rel" in
+    /* | *..* ) die "unsafe home-relative path: $rel" ;;
+  esac
+  real_home=$(pm_realpath "$home_dir")
+  [ -n "$real_home" ] && [ "${real_home#/}" != "$real_home" ] || die "cannot canonicalize home_dir: $home_dir"
+  real_home="${real_home%/}"
+  cur="$real_home"
+  old_ifs=$IFS
+  IFS='/'
+  set -f
+  for part in $rel; do
+    [ -n "$part" ] || continue
+    cur="$cur/$part"
+    if [ -L "$cur" ]; then
+      set +f
+      IFS=$old_ifs
+      die "symlink component refused in scoped home exception: $cur (from $rel)"
+    fi
+  done
+  set +f
+  IFS=$old_ifs
+  resolved=$(pm_realpath "$real_home/$rel")
+  expected="$real_home/$rel"
+  if [ -z "$resolved" ] || [ "$resolved" != "$expected" ]; then
+    die "scoped home exception path mismatch: $rel -> ${resolved:-<empty>} (expected $expected)"
+  fi
+  printf '%s' "$resolved"
+}
+
 emit_herdr_socket_denies() {
   local real_herdr sock_name sock_link sock_real
   real_herdr=$(pm_realpath "$home_dir/.config/herdr")
@@ -84,6 +119,8 @@ emit_control_denies() {
 
 cwd=""
 git_write=0
+allow_keychain_read=0
+agy_state_write=0
 run_dir=""
 host_cache=""
 pty_path=""
@@ -106,6 +143,8 @@ while [ $# -gt 0 ]; do
     --project-hardened) project_hardened=1; shift ;;
     --cwd) cwd=$2; shift 2 ;;
     --git-write) git_write=$2; shift 2 ;;
+    --allow-keychain-read) allow_keychain_read=$2; shift 2 ;;
+    --agy-state-write) agy_state_write=$2; shift 2 ;;
     --run-dir) run_dir=$2; shift 2 ;;
     --host-cache) host_cache=$2; shift 2 ;;
     --write) writes+=("$2"); shift 2 ;;
@@ -124,6 +163,8 @@ done
 if [ "$test_fixture" -eq 1 ]; then
   cwd=$(pwd -P)
   git_write=0
+  allow_keychain_read=0
+  agy_state_write=0
   run_dir="$cwd/.agents/sessions/runs/m0-fixture/brain-a"
   host_cache="$home_dir/Library/Caches/carik-runs/m0-fixture/brain-a"
   monitor_dir="$cwd/.agents/sessions/runs/m0-fixture/monitor"
@@ -132,6 +173,8 @@ if [ "$test_fixture" -eq 1 ]; then
 fi
 
 case "$git_write" in 0|1) ;; *) die "--git-write must be 0 or 1" ;; esac
+case "$allow_keychain_read" in 0|1) ;; *) die "--allow-keychain-read must be 0 or 1" ;; esac
+case "$agy_state_write" in 0|1) ;; *) die "--agy-state-write must be 0 or 1" ;; esac
 case "$deny_herdr_sock" in 0|1) ;; *) die "PM_DENY_HERDR_SOCK must be 0 or 1" ;; esac
 
 if [ "$legacy_denies" = "1" ]; then
@@ -152,7 +195,7 @@ if [ "$project_hardened" = "1" ]; then
   echo '(deny file-read* (regex #"/\.env([^/]*)$"))'
   if [ "$git_write" = "1" ]; then
     for ghf in ".config/gh/hosts.yml" ".config/gh/config.yml"; do
-      rgf=$(pm_realpath "$home_dir/$ghf")
+      rgf=$(pm_resolve_home_rel "$ghf") || exit 1
       echo "(allow file-read* (literal \"$(sbpl_escape "$rgf")\"))"
     done
   fi
@@ -189,6 +232,18 @@ for cred in ".ssh" ".config/gh" ".git-credentials" ".netrc" ".aws" ".gnupg" ".ku
 done
 echo '(deny file-read* (regex #"/\.env([^/]*)$"))'
 echo '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.security.agent") (global-name "com.apple.secd"))'
+if [ "$allow_keychain_read" = "1" ]; then
+  echo "; --- Scoped Keychain read & mach-lookup allowlist (M0 Gate 4) ---"
+  rkc=$(pm_resolve_home_rel "Library/Keychains") || exit 1
+  echo "(allow file-read* (subpath \"$(sbpl_escape "$rkc")\"))"
+  echo '(allow mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.security.agent") (global-name "com.apple.secd"))'
+fi
+if [ "$git_write" = "1" ]; then
+  for ghf in ".config/gh/hosts.yml" ".config/gh/config.yml"; do
+    rgf=$(pm_resolve_home_rel "$ghf") || exit 1
+    echo "(allow file-read* (literal \"$(sbpl_escape "$rgf")\"))"
+  done
+fi
 echo "; --- Unix-socket isolation ---"
 emit_herdr_socket_denies
 
@@ -203,6 +258,10 @@ if [ -n "$pty_path" ]; then
 fi
 echo "(allow file-write* (subpath \"$(sbpl_escape "$real_run")\"))"
 echo "(allow file-write* (subpath \"$(sbpl_escape "$real_cache")\"))"
+if [ "$agy_state_write" = "1" ]; then
+  ragy=$(pm_resolve_home_rel ".gemini/antigravity-cli") || exit 1
+  echo "(allow file-write* (subpath \"$(sbpl_escape "$ragy")\"))"
+fi
 if [ "$deny_herdr_sock" != "1" ]; then
   echo "(allow file-write* (subpath \"$(sbpl_escape "$(pm_realpath "$inbox_dir")")\"))"
 fi

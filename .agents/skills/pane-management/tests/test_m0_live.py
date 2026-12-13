@@ -1,5 +1,6 @@
 import os
 import pathlib
+import re
 import signal
 import socket
 import subprocess
@@ -34,6 +35,79 @@ def _generate_profile(dest: pathlib.Path, *args: str) -> pathlib.Path:
     )
     dest.write_text(res.stdout, encoding="utf-8")
     return dest
+
+
+def _has_active_github_keyring_account(output: str, host: str = "github.com") -> bool:
+    """Return True iff the active account block for `host` reports keyring provenance."""
+    target_host = host.strip().lower()
+    current_host: str | None = None
+    in_matching_account = False
+    account_uses_keyring = False
+    account_is_active = False
+
+    for raw_line in output.splitlines():
+        if not raw_line.strip():
+            continue
+        if not raw_line[0].isspace():
+            if in_matching_account and account_uses_keyring and account_is_active:
+                return True
+            current_host = raw_line.strip().lower()
+            in_matching_account = False
+            account_uses_keyring = False
+            account_is_active = False
+            continue
+        if current_host != target_host:
+            continue
+        low = raw_line.strip().lower()
+        if "logged in to " in low:
+            if in_matching_account and account_uses_keyring and account_is_active:
+                return True
+            in_matching_account = f"logged in to {target_host} " in low
+            account_uses_keyring = in_matching_account and "(keyring)" in low
+            account_is_active = False
+        elif in_matching_account:
+            if re.search(r"\bactive account:\s*true\b", low):
+                account_is_active = True
+            if account_uses_keyring and account_is_active:
+                return True
+    return bool(in_matching_account and account_uses_keyring and account_is_active)
+
+
+class TestGhAuthProvenanceHelper(unittest.TestCase):
+    def test_active_github_keyring_account_requires_same_block_provenance(self) -> None:
+        valid = (
+            "github.com\n"
+            "  ✓ Logged in to github.com account eriksupit (keyring)\n"
+            "  - Active account: true\n"
+            "  - Git operations protocol: https\n"
+        )
+        self.assertTrue(_has_active_github_keyring_account(valid))
+
+        mixed_host = (
+            "github.com\n"
+            "  ✓ Logged in to github.com account eriksupit (/Users/x/.config/gh/hosts.yml)\n"
+            "  - Active account: true\n"
+            "enterprise.example.com\n"
+            "  ✓ Logged in to enterprise.example.com account corp (keyring)\n"
+            "  - Active account: true\n"
+        )
+        self.assertFalse(_has_active_github_keyring_account(mixed_host))
+
+        mixed_inactive = (
+            "github.com\n"
+            "  ✓ Logged in to github.com account old_user (keyring)\n"
+            "  - Active account: false\n"
+            "  ✓ Logged in to github.com account active_user (/Users/x/.config/gh/hosts.yml)\n"
+            "  - Active account: true\n"
+        )
+        self.assertFalse(_has_active_github_keyring_account(mixed_inactive))
+
+        wrong_host_only = (
+            "enterprise.example.com\n"
+            "  ✓ Logged in to enterprise.example.com account corp (keyring)\n"
+            "  - Active account: true\n"
+        )
+        self.assertFalse(_has_active_github_keyring_account(wrong_host_only))
 
 
 @unittest.skipIf(
@@ -385,6 +459,195 @@ class TestM0LiveHostHardening(unittest.TestCase):
                 if ext.poll() is None:
                     os.kill(ext.pid, signal.SIGTERM)
                     ext.wait(timeout=5)
+
+    def test_7_floor_agy_scoped_auth_live_turn_and_negative_home_writes(self) -> None:
+        agy_which = subprocess.run(["which", "agy"], capture_output=True, text=True, check=False)
+        if agy_which.returncode != 0:
+            self.skipTest("agy CLI not found on PATH")
+        agy_bin = agy_which.stdout.strip()
+        real_home = pathlib.Path.home().resolve()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            run_a = root / "run-agy"
+            cache_a = root / "cache-agy"
+            eng_state = cache_a / "engine-state"
+            run_a.mkdir()
+            eng_state.mkdir(parents=True)
+            fake_env = root / ".env.secret"
+            fake_env.write_text("SECRET_TOKEN=topsecret\n", encoding="utf-8")
+
+            prof = _generate_profile(
+                root / "p7-agy.sb",
+                "--cwd",
+                str(root),
+                "--git-write",
+                "0",
+                "--allow-keychain-read",
+                "1",
+                "--agy-state-write",
+                "1",
+                "--run-dir",
+                str(run_a),
+                "--host-cache",
+                str(cache_a),
+                "--home",
+                str(real_home),
+                "--deny-herdr-sock",
+                "1",
+            )
+
+            # Negative: arbitrary home write and .env read remain denied under scoped-auth floor
+            denied_home_file = real_home / f".pm-m0-test7-denied-{os.getpid()}"
+            try:
+                hw = subprocess.run(
+                    ["sandbox-exec", "-f", str(prof), "/bin/sh", "-c", f'echo bad > "{denied_home_file}"'],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(hw.returncode, 0, "arbitrary home write unexpectedly succeeded")
+                self.assertFalse(denied_home_file.exists())
+            finally:
+                if denied_home_file.exists():
+                    denied_home_file.unlink()
+
+            env_rd = subprocess.run(
+                ["sandbox-exec", "-f", str(prof), "/bin/cat", str(fake_env)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(env_rd.returncode, 0, ".env.secret unexpectedly readable under agy floor")
+
+            # Positive: live authenticated agy turn under floor + scoped Keychain + agy state write
+            env = {
+                **os.environ,
+                "TMPDIR": str(cache_a),
+                "PI_CODING_AGENT_DIR": str(eng_state / "agy"),
+                "XDG_STATE_HOME": str(eng_state / "state"),
+                "XDG_CACHE_HOME": str(eng_state / "cache"),
+            }
+            env.pop("SSH_AUTH_SOCK", None)
+            turn = subprocess.run(
+                [
+                    "sandbox-exec",
+                    "-f",
+                    str(prof),
+                    agy_bin,
+                    "--mode",
+                    "auto",
+                    "--settings",
+                    '{"enableTerminalSandbox":false}',
+                    "--model",
+                    "gemini-4-hydrogen-low",
+                    "--disable-slash-commands",
+                    "--print-timeout",
+                    "90s",
+                    "--print",
+                    "Reply with the single word OK and do not run any tools.",
+                ],
+                cwd=str(root),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            combined = (turn.stdout + "\n" + turn.stderr).lower()
+            self.assertEqual(turn.returncode, 0, f"live agy floor turn failed: {turn.stderr or turn.stdout}")
+            self.assertNotIn("not signed in", combined)
+            self.assertEqual(
+                turn.stdout.strip(),
+                "OK",
+                f"expected exact OK reply from live agy turn, got: {turn.stdout!r}",
+            )
+
+    def test_8_floor_git_write_gh_auth_and_safe_git_boundaries(self) -> None:
+        gh_which = subprocess.run(["which", "gh"], capture_output=True, text=True, check=False)
+        if gh_which.returncode != 0:
+            self.skipTest("gh CLI not found on PATH")
+        gh_bin = gh_which.stdout.strip()
+        real_home = pathlib.Path.home().resolve()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            git_dir = root / ".git"
+            (git_dir / "objects").mkdir(parents=True)
+            (git_dir / "hooks").mkdir(parents=True)
+            (git_dir / "config").write_text("[core]\n", encoding="utf-8")
+            fake_env = root / ".env.secret"
+            fake_env.write_text("SECRET_TOKEN=topsecret\n", encoding="utf-8")
+            run_a = root / "run-git"
+            cache_a = root / "cache-git"
+            run_a.mkdir()
+            cache_a.mkdir()
+
+            prof = _generate_profile(
+                root / "p8-git.sb",
+                "--cwd",
+                str(root),
+                "--git-write",
+                "1",
+                "--allow-keychain-read",
+                "1",
+                "--run-dir",
+                str(run_a),
+                "--host-cache",
+                str(cache_a),
+                "--git-dir",
+                str(git_dir),
+                "--home",
+                str(real_home),
+                "--deny-herdr-sock",
+                "1",
+            )
+
+            # Positive: safe git index.lock write succeeds
+            ok_lock = subprocess.run(
+                ["sandbox-exec", "-f", str(prof), "/bin/sh", "-c", f'echo ok > "{git_dir}/index.lock"'],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(ok_lock.returncode, 0, ok_lock.stderr)
+
+            # Negative: .git/config, .git/hooks, and .env remain denied
+            for forbidden in (git_dir / "config", git_dir / "hooks" / "pre-commit"):
+                res = subprocess.run(
+                    ["sandbox-exec", "-f", str(prof), "/bin/sh", "-c", f'echo bad >> "{forbidden}"'],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(res.returncode, 0, f"forbidden git write succeeded: {forbidden}")
+
+            env_rd = subprocess.run(
+                ["sandbox-exec", "-f", str(prof), "/bin/cat", str(fake_env)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(env_rd.returncode, 0, ".env.secret unexpectedly readable under git-write floor")
+
+            # Positive: gh auth status succeeds using scoped Keychain + literal gh hosts.yml/config.yml
+            clean_env = {
+                k: v
+                for k, v in os.environ.items()
+                if k not in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK")
+            }
+            gh_res = subprocess.run(
+                ["sandbox-exec", "-f", str(prof), gh_bin, "auth", "status", "--hostname", "github.com"],
+                env=clean_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(gh_res.returncode, 0, "gh auth status failed under floor+--git-write 1+--allow-keychain-read 1")
+            status_out = gh_res.stdout + "\n" + gh_res.stderr
+            self.assertTrue(
+                _has_active_github_keyring_account(status_out, host="github.com"),
+                "gh auth status did not confirm an active github.com keyring-backed account",
+            )
 
 
 if __name__ == "__main__":

@@ -411,6 +411,110 @@ class TestWatchdog(unittest.TestCase):
             self.assertIn("respawn_failed:", r["reason"])
             self.assertEqual(wd.respawn_counts["brain-a"], 1)
 
+    def test_watchdog_respawns_floor_agy_and_git_write_with_git_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, run_id, bdir, brain_cfg = self._setup_run(tmp)
+            git_dir = root / ".git"
+            (git_dir / "objects").mkdir(parents=True)
+            brain_cfg.update(
+                {
+                    "engine": "agy",
+                    "sbpl_floor": "1",
+                    "git_write": True,
+                    "git_dirs": [str(git_dir)],
+                }
+            )
+            RC.write_checkpoint(bdir, repo_root=root, progress="s1", leased_files=["work/a.txt"], next_step="s2")
+            wd = WD.ReferenceMonitorWatchdog(
+                repo_root=root,
+                run_id=run_id,
+                brains=[brain_cfg],
+                clock_fn=FakeClock(),
+                pane_get_fn=lambda _: {"agent_status": "blocked", "alive": True},
+                pane_screen_fn=lambda _: "",
+                stop_fn=lambda _: None,
+                is_alive_fn=lambda _: False,
+                spawn_fn=lambda b, p, c: {"pane_id": "p9", "returncode": 0},
+            )
+            rep = wd.poll_once()["brains"][0]
+            self.assertEqual(rep["event"], "respawned", rep)
+            prof_text = pathlib.Path(brain_cfg["profile_path"]).read_text(encoding="utf-8")
+            home = pathlib.Path(brain_cfg["home_dir"])
+            self.assertIn(f'(allow file-read* (subpath "{home}/Library/Keychains"))', prof_text)
+            self.assertIn(f'(allow file-write* (subpath "{home}/.gemini/antigravity-cli"))', prof_text)
+            self.assertIn(f'(allow file-read* (literal "{home}/.config/gh/hosts.yml"))', prof_text)
+            self.assertIn(f'(allow file-write* (subpath "{git_dir}/objects"))', prof_text)
+
+    def test_watchdog_normalizes_false_git_write_string_and_rejects_invalid_bool_before_stop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, run_id, bdir, brain_cfg = self._setup_run(tmp)
+            brain_cfg.update({"engine": "omp", "sbpl_floor": "1", "git_write": "false"})
+            RC.write_checkpoint(bdir, repo_root=root, progress="s1", leased_files=["work/a.txt"], next_step="s2")
+            wd = WD.ReferenceMonitorWatchdog(
+                repo_root=root,
+                run_id=run_id,
+                brains=[brain_cfg],
+                clock_fn=FakeClock(),
+                pane_get_fn=lambda _: {"agent_status": "blocked", "alive": True},
+                pane_screen_fn=lambda _: "",
+                stop_fn=lambda _: None,
+                is_alive_fn=lambda _: False,
+                spawn_fn=lambda b, p, c: {"pane_id": "p9", "returncode": 0},
+            )
+            rep = wd.poll_once()["brains"][0]
+            self.assertEqual(rep["event"], "respawned", rep)
+            prof_text = pathlib.Path(brain_cfg["profile_path"]).read_text(encoding="utf-8")
+            home = pathlib.Path(brain_cfg["home_dir"])
+            self.assertNotIn(f'(allow file-read* (subpath "{home}/Library/Keychains"))', prof_text)
+            self.assertNotIn(".config/gh/hosts.yml", prof_text)
+
+        # Invalid git_write string must escalate BEFORE calling stop_fn
+        with tempfile.TemporaryDirectory() as tmp:
+            root, run_id, bdir, brain_cfg = self._setup_run(tmp)
+            brain_cfg.update({"engine": "omp", "sbpl_floor": "1", "git_write": "maybe"})
+            RC.write_checkpoint(bdir, repo_root=root, progress="s1", leased_files=["work/a.txt"], next_step="s2")
+            stops = []
+            wd_bad = WD.ReferenceMonitorWatchdog(
+                repo_root=root,
+                run_id=run_id,
+                brains=[brain_cfg],
+                clock_fn=FakeClock(),
+                pane_get_fn=lambda _: {"agent_status": "blocked", "alive": True},
+                pane_screen_fn=lambda _: "",
+                stop_fn=lambda b: stops.append(b),
+                is_alive_fn=lambda _: False,
+                spawn_fn=lambda b, p, c: {"pane_id": "p9", "returncode": 0},
+            )
+            rep_bad = wd_bad.poll_once()["brains"][0]
+            self.assertEqual(rep_bad["event"], "escalate_owner")
+            self.assertIn("invalid boolean for git_write", rep_bad["reason"])
+            self.assertEqual(stops, [], "stop_fn must NOT be called when git_write is invalid")
+
+    def test_build_respawn_command_sbpl_floor_bool_and_string_parity(self) -> None:
+        base_cfg = {
+            "engine": "omp",
+            "host_cache": "/tmp/cache/brain-a",
+            "brief_path": "/tmp/briefs/brain-a.md",
+            "model": "openai-codex/gpt-5",
+        }
+        prof = pathlib.Path("/tmp/sb/brain-a.sb")
+        cmd_str_1 = WD._build_respawn_command({**base_cfg, "sbpl_floor": "1"}, prof)
+        cmd_bool_true = WD._build_respawn_command({**base_cfg, "sbpl_floor": True}, prof)
+        cmd_int_1 = WD._build_respawn_command({**base_cfg, "sbpl_floor": 1}, prof)
+        self.assertEqual(cmd_bool_true, cmd_str_1)
+        self.assertEqual(cmd_int_1, cmd_str_1)
+        self.assertIn("PI_CODING_AGENT_DIR=/tmp/cache/brain-a/engine-state/omp", cmd_bool_true)
+        self.assertIn("XDG_STATE_HOME=/tmp/cache/brain-a/engine-state/state", cmd_bool_true)
+        self.assertIn("XDG_CACHE_HOME=/tmp/cache/brain-a/engine-state/cache", cmd_bool_true)
+
+        cmd_str_0 = WD._build_respawn_command({**base_cfg, "sbpl_floor": "0"}, prof)
+        cmd_bool_false = WD._build_respawn_command({**base_cfg, "sbpl_floor": False}, prof)
+        self.assertEqual(cmd_bool_false, cmd_str_0)
+        self.assertNotIn("PI_CODING_AGENT_DIR=", cmd_bool_false)
+
+        with self.assertRaises(WD.RC.RespawnError):
+            WD._build_respawn_command({**base_cfg, "sbpl_floor": "invalid"}, prof)
+
 
 if __name__ == "__main__":
     unittest.main()

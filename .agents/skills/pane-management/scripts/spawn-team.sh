@@ -23,7 +23,7 @@ PM_SBPL_FLOOR="${PM_SBPL_FLOOR:-0}"
 # AGY_FLAGS comes from a live spike: agy's own terminal sandbox nests sandbox-exec, which
 # macOS refuses (`sandbox_apply: Operation not permitted`, every command exits 71), so it is
 # disabled for the session; the outer sandbox-exec profile still enforces the write boundary.
-AGY_DEFAULT_MODEL=gemini-3.8-flash-medium
+AGY_DEFAULT_MODEL=gemini-4-hydrogen-medium
 AGY_FLAGS=(--mode auto --settings '{"enableTerminalSandbox":false}')
 
 die() { echo "spawn-team: $*" >&2; exit 1; }
@@ -213,9 +213,6 @@ done < <(jq -r --arg d "$AGY_DEFAULT_MODEL" '[.brains[]? | select(.engine | type
   | select(.m | type == "string" and . != "")] | sort_by(.e)[] | "\(.e)\t\(.m)"' "$roster" 2>/dev/null)
 
 # ---------- 1c. Environment checks ----------
-if [ "$PM_SBPL_FLOOR" = "1" ] && jq -e '[.brains[]?.engine] | index("agy") != null' "$roster" >/dev/null 2>&1; then
-  errors+=$'\n'"PM_SBPL_FLOOR=1 is incompatible with engine \"agy\" (INC-0007: strict floor sandbox denies Keychain/SecurityServer and breaks Antigravity CLI auth); leave PM_SBPL_FLOOR=0 or use omp/pi"
-fi
 command -v sandbox-exec >/dev/null ||
   errors+=$'\n'"sandbox-exec not found: write boundaries are enforced with macOS sandbox-exec; this host is unsupported"
 integrations=$(herdr integration status 2>/dev/null)
@@ -564,7 +561,16 @@ for ((i = 0; i < n; i++)); do
   fi
   control_args=(--deny-herdr-sock "$PM_DENY_HERDR_SOCK" --monitor-tty "${PM_MONITOR_TTY:-}")
   if [ "$PM_SBPL_FLOOR" = "1" ]; then
-    sbpl_args=(--cwd "$cwd" --git-write "$git_write" --run-dir "$run_dir" --host-cache "$host_cache" --monitor-dir "$monitor_dir" "${control_args[@]}")
+    allow_keychain_read=0
+    agy_state_write=0
+    if [ "$engine" = "agy" ]; then
+      allow_keychain_read=1
+      agy_state_write=1
+    fi
+    if [ "$git_write" = "1" ]; then
+      allow_keychain_read=1
+    fi
+    sbpl_args=(--cwd "$cwd" --git-write "$git_write" --allow-keychain-read "$allow_keychain_read" --agy-state-write "$agy_state_write" --run-dir "$run_dir" --host-cache "$host_cache" --monitor-dir "$monitor_dir" "${control_args[@]}")
     while IFS= read -r p; do
       [ -n "$p" ] || continue
       case $(printf '%s' "${p%/}" | tr '[:upper:]' '[:lower:]') in .git | ./.git) continue ;; esac

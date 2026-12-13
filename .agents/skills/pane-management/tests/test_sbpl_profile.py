@@ -179,7 +179,124 @@ class TestSbplProfile(unittest.TestCase):
         self.assertIn("XDG_STATE_HOME=", text)
         self.assertIn("PM_DENY_HERDR_SOCK", text)
         self.assertIn("PM_SBPL_FLOOR", text)
+        self.assertIn("--allow-keychain-read", text)
+        self.assertIn("--agy-state-write", text)
         self.assertNotIn("\nresolve() {", text)
+
+    def test_scoped_auth_flags_default_zero_keychain_and_emit_after_denies(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            home = root / "home"
+            home.mkdir()
+            base = run_sbpl(
+                "--cwd",
+                str(root),
+                "--run-dir",
+                str(root / "run"),
+                "--host-cache",
+                str(root / "cache"),
+                "--home",
+                str(home),
+            )
+            self.assertNotIn(f'(allow file-read* (subpath "{home}/Library/Keychains"))', base)
+            self.assertNotIn('(allow mach-lookup (global-name "com.apple.SecurityServer")', base)
+            self.assertNotIn(f'(allow file-write* (subpath "{home}/.gemini/antigravity-cli"))', base)
+            self.assertNotIn(f'(allow file-read* (literal "{home}/.config/gh/hosts.yml"))', base)
+
+            agy_floor = run_sbpl(
+                "--cwd",
+                str(root),
+                "--git-write",
+                "0",
+                "--allow-keychain-read",
+                "1",
+                "--agy-state-write",
+                "1",
+                "--run-dir",
+                str(root / "run"),
+                "--host-cache",
+                str(root / "cache"),
+                "--home",
+                str(home),
+            )
+            lines = agy_floor.splitlines()
+            deny_root = lines.index('(deny file-write* (subpath "/"))')
+            deny_kc = lines.index(f'(deny file-read* (subpath "{home}/Library/Keychains"))')
+            deny_mach = lines.index(
+                '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.security.agent") (global-name "com.apple.secd"))'
+            )
+            allow_kc = lines.index(f'(allow file-read* (subpath "{home}/Library/Keychains"))')
+            allow_mach = lines.index(
+                '(allow mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.security.agent") (global-name "com.apple.secd"))'
+            )
+            allow_agy = lines.index(f'(allow file-write* (subpath "{home}/.gemini/antigravity-cli"))')
+            self.assertGreater(allow_kc, deny_kc)
+            self.assertGreater(allow_mach, deny_mach)
+            self.assertGreater(allow_agy, deny_root)
+            self.assertNotIn(f'(allow file-read* (literal "{home}/.config/gh/hosts.yml"))', agy_floor)
+
+            git_floor = run_sbpl(
+                "--cwd",
+                str(root),
+                "--git-write",
+                "1",
+                "--allow-keychain-read",
+                "1",
+                "--run-dir",
+                str(root / "run"),
+                "--host-cache",
+                str(root / "cache"),
+                "--home",
+                str(home),
+            )
+            glines = git_floor.splitlines()
+            deny_gh = glines.index(f'(deny file-read* (subpath "{home}/.config/gh"))')
+            allow_hosts = glines.index(f'(allow file-read* (literal "{home}/.config/gh/hosts.yml"))')
+            allow_cfg = glines.index(f'(allow file-read* (literal "{home}/.config/gh/config.yml"))')
+            self.assertGreater(allow_hosts, deny_gh)
+            self.assertGreater(allow_cfg, deny_gh)
+            self.assertNotIn(f'(allow file-write* (subpath "{home}/.gemini/antigravity-cli"))', git_floor)
+
+    def test_scoped_home_exceptions_reject_parent_and_leaf_symlinks_fail_closed(self) -> None:
+        cases = (
+            ("keychain-parent", ["--allow-keychain-read", "1"], "Library", True),
+            ("keychain-leaf", ["--allow-keychain-read", "1"], "Library/Keychains", False),
+            ("agy-parent", ["--agy-state-write", "1"], ".gemini", True),
+            ("agy-leaf", ["--agy-state-write", "1"], ".gemini/antigravity-cli", False),
+            ("gh-parent", ["--git-write", "1"], ".config/gh", True),
+            ("gh-hosts-leaf", ["--git-write", "1"], ".config/gh/hosts.yml", False),
+            ("gh-config-leaf", ["--git-write", "1"], ".config/gh/config.yml", False),
+        )
+        for label, extra_flags, link_rel, _is_parent in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp).resolve()
+                home = root / "home"
+                home.mkdir()
+                escape_target = root / "escape-target"
+                escape_target.mkdir()
+                link_path = home / link_rel
+                link_path.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(escape_target, link_path)
+                res = subprocess.run(
+                    [
+                        "/bin/bash",
+                        str(SBPL_SCRIPT),
+                        "--cwd",
+                        str(root),
+                        "--run-dir",
+                        str(root / "run"),
+                        "--host-cache",
+                        str(root / "cache"),
+                        "--home",
+                        str(home),
+                        *extra_flags,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(res.returncode, 0, f"{label}: symlink was NOT rejected!\n{res.stdout}")
+                self.assertIn("symlink", res.stderr.lower())
 
 
 if __name__ == "__main__":

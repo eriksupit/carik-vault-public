@@ -61,6 +61,36 @@ class RespawnError(Exception):
     """Fail-closed error raised during single-pane respawn."""
 
 
+def _parse_strict_bool(value: Any, *, field_name: str, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        norm = value.strip().casefold()
+        if norm in ("true", "1", "yes"):
+            return True
+        if norm in ("false", "0", "no"):
+            return False
+    raise RespawnError(f"invalid boolean for {field_name}: {value!r}")
+
+
+def _parse_strict_floor(value: Any, *, default: str = "0") -> str:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, int) and value in (0, 1):
+        return str(value)
+    if isinstance(value, str):
+        norm = value.strip()
+        if norm in ("0", "1"):
+            return norm
+    raise RespawnError(f"invalid sbpl_floor={value!r}; must be '0' or '1'")
+
+
 def sha256_file(path: pathlib.Path) -> str:
     if not path.is_file():
         return "MISSING"
@@ -191,6 +221,28 @@ def verify_leased_file_hashes(
     return expected
 
 
+def _discover_git_dirs(repo_root: pathlib.Path) -> list[pathlib.Path]:
+    dirs: list[pathlib.Path] = []
+    seen: set[str] = set()
+    for args in (["git", "rev-parse", "--absolute-git-dir"], ["git", "rev-parse", "--git-common-dir"]):
+        try:
+            res = subprocess.run(
+                args, cwd=str(repo_root), capture_output=True, text=True, timeout=5, check=False
+            )
+        except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
+            continue
+        if res.returncode == 0 and res.stdout.strip():
+            p = pathlib.Path(res.stdout.strip())
+            p = p.resolve() if p.is_absolute() else (repo_root / p).resolve()
+            key = str(p)
+            if key not in seen:
+                seen.add(key)
+                dirs.append(p)
+    if not dirs and (repo_root / ".git").exists():
+        dirs.append((repo_root / ".git").resolve())
+    return dirs
+
+
 def regenerate_sbpl_profile(
     *,
     profile_path: pathlib.Path,
@@ -206,14 +258,32 @@ def regenerate_sbpl_profile(
     monitor_dir: pathlib.Path | None = None,
     deny_herdr_sock: str = "1",
     home_dir: pathlib.Path | None = None,
+    engine: str = "",
+    allow_keychain_read: bool | None = None,
+    agy_state_write: bool | None = None,
 ) -> pathlib.Path:
+    git_write_bool = _parse_strict_bool(git_write, field_name="git_write", default=False)
+    eff_keychain = (
+        _parse_strict_bool(allow_keychain_read, field_name="allow_keychain_read")
+        if allow_keychain_read is not None
+        else (engine == "agy" or git_write_bool)
+    )
+    eff_agy_state = (
+        _parse_strict_bool(agy_state_write, field_name="agy_state_write")
+        if agy_state_write is not None
+        else (engine == "agy")
+    )
     cmd = [
         "/bin/bash",
         str(SBPL_PROFILE_SH),
         "--cwd",
         str(cwd),
         "--git-write",
-        "1" if git_write else "0",
+        "1" if git_write_bool else "0",
+        "--allow-keychain-read",
+        "1" if eff_keychain else "0",
+        "--agy-state-write",
+        "1" if eff_agy_state else "0",
         "--run-dir",
         str(run_dir),
         "--host-cache",
@@ -234,7 +304,8 @@ def regenerate_sbpl_profile(
         )
         cmd.extend(["--write", str(resolved)])
 
-    for g in git_dirs or []:
+    eff_git_dirs = list(git_dirs) if git_dirs is not None else (_discover_git_dirs(cwd) if git_write_bool else [])
+    for g in eff_git_dirs:
         cmd.extend(["--git-dir", str(g)])
 
     res = subprocess.run(cmd, capture_output=True, text=True, check=True)
@@ -277,12 +348,8 @@ def execute_single_pane_respawn(
     sbpl_floor: str = "1",
 ) -> dict[str, Any]:
     """Execute the full single-pane respawn sequence with post-stop credential preservation check."""
-    if sbpl_floor not in ("0", "1"):
-        raise RespawnError(f"invalid sbpl_floor={sbpl_floor!r}; must be '0' or '1'")
-    if sbpl_floor == "1" and engine == "agy":
-        raise RespawnError(
-            "PM_SBPL_FLOOR=1 is incompatible with engine 'agy' (INC-0007); refusing respawn before stopping pane"
-        )
+    _parse_strict_floor(sbpl_floor, default="1")
+    git_write_bool = _parse_strict_bool(git_write, field_name="git_write", default=False)
     ready_file = run_dir / "READY"
     cp_path = run_dir / "checkpoint.md"
     deadline = time.monotonic() + grace_timeout_seconds
@@ -312,7 +379,7 @@ def execute_single_pane_respawn(
     regenerate_sbpl_profile(
         profile_path=profile_path,
         cwd=repo_root,
-        git_write=git_write,
+        git_write=git_write_bool,
         run_dir=run_dir,
         host_cache=host_cache,
         write_set=new_write_set,
@@ -323,6 +390,7 @@ def execute_single_pane_respawn(
         monitor_dir=monitor_dir,
         deny_herdr_sock=deny_herdr_sock,
         home_dir=home_dir,
+        engine=engine,
     )
 
     cred_before_spawn = _snapshot_tree(eng_state)
