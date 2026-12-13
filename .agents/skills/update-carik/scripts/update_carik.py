@@ -224,6 +224,40 @@ def _check_dirty_git_tree(target_root: Path) -> list[str]:
         return []
 
 
+def _dedup_rules(*groups: list[str] | tuple[str, ...]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for group in groups:
+        for item in group:
+            if not isinstance(item, str) or not item:
+                continue
+            key = item.casefold()
+            if key not in seen:
+                seen.add(key)
+                out.append(item)
+    return out
+
+
+def _matches_skill_rule(skill_name: str, rules: list[str] | tuple[str, ...]) -> bool:
+    return _matches_prefix(f".agents/skills/{skill_name}", rules, casefold=True) or _matches_prefix(
+        f".agents/skills/{skill_name}/", rules, casefold=True
+    )
+
+
+def _verified_app_build_skills(target_root: Path, stored_skills: set[str]) -> set[str]:
+    skills = set(stored_skills)
+    manifest_path = target_root / ".agents" / "skills" / "manifest.json"
+    if manifest_path.is_file() and not manifest_path.is_symlink():
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for name, entry in data.get("harness_owned", {}).items():
+                if isinstance(entry, dict) and entry.get("generated") in ("universal", "profile"):
+                    skills.add(str(name))
+        except (OSError, ValueError):
+            pass
+    return skills
+
+
 def _detect_target_profile(target_root: Path, profile_override: str | None) -> tuple[str, str | None, str | None]:
     """Return (resolved_profile, stored_profile, mismatch_reason)."""
     stored_profile: str | None = None
@@ -237,12 +271,30 @@ def _detect_target_profile(target_root: Path, profile_override: str | None) -> t
         except (OSError, ValueError):
             pass
 
+    markers = _find_app_build_markers(target_root)
     if profile_override is not None:
         if profile_override not in ("public", "app-build"):
             raise ValueError(f"Unsupported profile: {profile_override!r}")
-        return profile_override, stored_profile, None
+        if stored_profile == "public" and markers:
+            if profile_override == "app-build":
+                return "app-build", stored_profile, None
+            return (
+                "public",
+                stored_profile,
+                "profile-mismatch-markers: .agents/carik-release.json declares profile 'public', "
+                f"but this vault contains app-build markers ({', '.join(markers)}). "
+                "Refusing to downgrade an app-build vault with a public release; re-run with --profile app-build.",
+            )
+        detected = stored_profile or ("app-build" if markers else "public")
+        if profile_override != detected:
+            return (
+                detected,
+                stored_profile,
+                f"profile-mismatch: target vault is '{detected}' and cannot be overridden to '{profile_override}'. "
+                "Profile override is only permitted to recover stale 'public' metadata on an evidenced app-build vault.",
+            )
+        return detected, stored_profile, None
 
-    markers = _find_app_build_markers(target_root)
     if stored_profile == "public" and markers:
         return (
             "public",
@@ -382,6 +434,20 @@ def _extract_default_preview_css(release_root: Path) -> bytes | None:
     return None
 
 
+def _record_protected_change(
+    target_root: Path,
+    rel_posix: str,
+    src_bytes: bytes,
+    skipped_protected: list[str],
+    protected_with_upstream_changes: list[str],
+) -> None:
+    skipped_protected.append(rel_posix)
+    if not _has_symlink(target_root, rel_posix):
+        dst_existing = target_root / rel_posix
+        if dst_existing.is_file() and _sha256_bytes(dst_existing.read_bytes()) != _sha256_bytes(src_bytes):
+            protected_with_upstream_changes.append(rel_posix)
+
+
 def _has_symlink(target_root: Path, rel_posix: str) -> bool:
     cur = target_root
     for part in rel_posix.split("/"):
@@ -391,7 +457,13 @@ def _has_symlink(target_root: Path, rel_posix: str) -> bool:
     return False
 
 
-def _ownership_drift(target_root: Path, rels: list[str], release_meta: dict[str, Any]) -> list[str]:
+def _ownership_drift(
+    target_root: Path,
+    rels: list[str],
+    release_meta: dict[str, Any],
+    protected_user_paths: list[str] | tuple[str, ...] = (),
+    profile_correction: bool = False,
+) -> list[str]:
     """Existing target paths that the target's own metadata does not mark upstream-owned:
     planned writes, plus new ownership claims in the release metadata (even without files)."""
     meta_path = target_root / ".agents" / "carik-release.json"
@@ -401,30 +473,96 @@ def _ownership_drift(target_root: Path, rels: list[str], release_meta: dict[str,
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"Target metadata {meta_path} is unreadable: {exc}") from exc
-    owned = list(meta.get("upstream_owned_paths", []))
-    skills = set(meta.get("upstream_skills", []))
+    if profile_correction:
+        owned = list(APP_BUILD_UPSTREAM_OWNED_PATHS)
+        skills = _verified_app_build_skills(target_root, set(meta.get("upstream_skills", [])))
+    else:
+        owned = list(meta.get("upstream_owned_paths", []))
+        skills = set(meta.get("upstream_skills", []))
     writes = [
         rel
         for rel in rels
         if rel not in SEED_IF_MISSING
         and rel not in APP_BUILD_SEED_IF_MISSING
         and rel != ".agents/carik-release.json"
+        and not _matches_prefix(rel, protected_user_paths, casefold=True)
         and os.path.lexists(target_root / rel)
         and not _is_upstream_allowed(rel, owned, skills, [])
     ]
     claimed_paths = [
         rule
         for rule in release_meta.get("upstream_owned_paths", [])
-        if not _is_upstream_allowed(rule.rstrip("/"), owned, skills, [])
-        and rule != ".agents/carik-release.json"
+        if rule != ".agents/carik-release.json"
+        and not _matches_prefix(rule.rstrip("/"), protected_user_paths, casefold=True)
+        and not _is_upstream_allowed(rule.rstrip("/"), owned, skills, [])
         and os.path.lexists(target_root / rule.rstrip("/"))
     ]
     claimed_skills = [
         f".agents/skills/{name}/"
         for name in release_meta.get("upstream_skills", [])
-        if name not in skills and os.path.lexists(target_root / ".agents" / "skills" / name)
+        if name not in skills
+        and not _matches_skill_rule(name, protected_user_paths)
+        and os.path.lexists(target_root / ".agents" / "skills" / name)
     ]
     return writes + [p for p in claimed_paths + claimed_skills if p not in writes]
+
+
+def _effective_release_meta(
+    target_root: Path,
+    release_meta: dict[str, Any],
+    base_protected: list[str],
+    effective_protected: list[str],
+    default_protected: tuple[str, ...],
+    profile_correction: bool,
+) -> dict[str, Any]:
+    """Build release metadata to persist on target without silently adopting protected claims
+    or subtracting profile/target protections."""
+    prev_owned: list[str] = []
+    prev_skills: set[str] = set()
+    has_prev_meta = False
+    meta_path = target_root / ".agents" / "carik-release.json"
+    if meta_path.is_file() and not meta_path.is_symlink():
+        try:
+            prev = json.loads(meta_path.read_text(encoding="utf-8"))
+            has_prev_meta = True
+            if profile_correction:
+                prev_owned = list(APP_BUILD_UPSTREAM_OWNED_PATHS)
+                prev_skills = _verified_app_build_skills(target_root, set(prev.get("upstream_skills", [])))
+            else:
+                prev_owned = list(prev.get("upstream_owned_paths", []))
+                prev_skills = set(prev.get("upstream_skills", []))
+        except (OSError, ValueError):
+            pass
+
+    effective_owned: list[str] = []
+    for rule in release_meta.get("upstream_owned_paths", []):
+        norm = rule.rstrip("/")
+        if _matches_prefix(norm, effective_protected, casefold=True):
+            # Preserve existing upstream ownership for locally opted-out paths,
+            # but never adopt newly claimed or hard-protected paths.
+            if (
+                has_prev_meta
+                and not _matches_prefix(norm, default_protected, casefold=True)
+                and not _matches_prefix(norm, DEFAULT_PROTECTED_USER_PATHS, casefold=True)
+                and _is_upstream_allowed(norm, prev_owned, prev_skills, [])
+            ):
+                effective_owned.append(rule)
+            continue
+        effective_owned.append(rule)
+
+    effective_skills: list[str] = []
+    for name in release_meta.get("upstream_skills", []):
+        if _matches_skill_rule(name, effective_protected):
+            if has_prev_meta and name in prev_skills:
+                effective_skills.append(name)
+            continue
+        effective_skills.append(name)
+
+    out = dict(release_meta)
+    out["upstream_owned_paths"] = effective_owned
+    out["upstream_skills"] = effective_skills
+    out["protected_user_paths"] = base_protected
+    return out
 
 
 def _apply_writes(
@@ -526,7 +664,9 @@ def run_update(
             "reason": mismatch_reason,
         }
 
-    profile_correction = bool(profile is not None and stored_profile and stored_profile != target_profile)
+    profile_correction = bool(
+        profile == "app-build" and stored_profile == "public" and _find_app_build_markers(target_root)
+    )
     default_url = DEFAULT_APP_BUILD_ZIP_URL if target_profile == "app-build" else DEFAULT_RELEASE_ZIP_URL
 
     if not github_url:
@@ -586,8 +726,31 @@ def run_update(
         default_protected = (
             APP_BUILD_PROTECTED_USER_PATHS if release_profile == "app-build" else DEFAULT_PROTECTED_USER_PATHS
         )
+        target_protected: list[str] = []
+        local_meta_path = target_root / ".agents" / "carik-release.json"
+        if local_meta_path.is_file() and not local_meta_path.is_symlink():
+            try:
+                raw_target_prot = json.loads(local_meta_path.read_text(encoding="utf-8")).get("protected_user_paths", [])
+                if isinstance(raw_target_prot, list):
+                    target_protected = [str(p) for p in raw_target_prot if isinstance(p, str)]
+            except (OSError, ValueError):
+                pass
+        incoming_protected = release_meta.get("protected_user_paths", [])
+        if not isinstance(incoming_protected, list):
+            incoming_protected = []
         local_protected = _load_local_protected_paths(target_root)
-        protected_user_paths = list(release_meta.get("protected_user_paths", default_protected)) + local_protected
+        base_protected = _dedup_rules(default_protected, DEFAULT_PROTECTED_USER_PATHS, target_protected, incoming_protected)
+        protected_user_paths = _dedup_rules(base_protected, local_protected)
+        persisted_meta = _effective_release_meta(
+            target_root,
+            release_meta,
+            base_protected,
+            protected_user_paths,
+            default_protected,
+            profile_correction,
+        )
+        persisted_meta_bytes = (json.dumps(persisted_meta, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        effective_upstream_skills = set(persisted_meta.get("upstream_skills", []))
 
         added: list[str] = []
         updated: list[str] = []
@@ -615,16 +778,14 @@ def run_update(
                 rel_posix = src_file.relative_to(release_root).as_posix()
                 if release_profile == "app-build" and _is_app_build_excluded(rel_posix):
                     continue
-                if _has_symlink(target_root, rel_posix):
-                    symlinked.append(rel_posix)
-                    continue
                 seed_set = SEED_IF_MISSING if release_profile == "public" else APP_BUILD_SEED_IF_MISSING
                 if rel_posix in seed_set:
-                    if os.path.lexists(target_root / rel_posix):
-                        skipped_protected.append(rel_posix)
-                        dst_existing = target_root / rel_posix
-                        if dst_existing.is_file() and _sha256_bytes(dst_existing.read_bytes()) != _sha256_bytes(src_file.read_bytes()):
-                            protected_with_upstream_changes.append(rel_posix)
+                    if _matches_prefix(rel_posix, local_protected, casefold=True) or os.path.lexists(target_root / rel_posix):
+                        _record_protected_change(
+                            target_root, rel_posix, src_file.read_bytes(), skipped_protected, protected_with_upstream_changes
+                        )
+                    elif _has_symlink(target_root, rel_posix):
+                        symlinked.append(rel_posix)
                     else:
                         added.append(rel_posix)
                         planned_writes.append((rel_posix, src_file.read_bytes(), False))
@@ -632,16 +793,21 @@ def run_update(
                 if not _is_upstream_allowed(
                     rel_posix, upstream_owned_paths, upstream_skills, protected_user_paths
                 ):
-                    skipped_protected.append(rel_posix)
-                    dst_existing = target_root / rel_posix
-                    if dst_existing.is_file() and _sha256_bytes(dst_existing.read_bytes()) != _sha256_bytes(src_file.read_bytes()):
-                        protected_with_upstream_changes.append(rel_posix)
+                    _record_protected_change(
+                        target_root, rel_posix, src_file.read_bytes(), skipped_protected, protected_with_upstream_changes
+                    )
+                    continue
+                if _has_symlink(target_root, rel_posix):
+                    symlinked.append(rel_posix)
                     continue
 
                 dst_file = target_root / rel_posix
-                src_bytes = src_file.read_bytes()
-                if rel_posix == ".agents/skills/manifest.json":
-                    src_bytes = _merge_skill_manifest(src_bytes, dst_file, upstream_skills)
+                if rel_posix == ".agents/carik-release.json":
+                    src_bytes = persisted_meta_bytes
+                else:
+                    src_bytes = src_file.read_bytes()
+                    if rel_posix == ".agents/skills/manifest.json":
+                        src_bytes = _merge_skill_manifest(src_bytes, dst_file, effective_upstream_skills)
                 is_exec = bool(src_file.stat().st_mode & stat.S_IXUSR)
 
                 if not dst_file.exists():
@@ -658,13 +824,12 @@ def run_update(
             if rel_css not in added and rel_css not in skipped_protected and rel_css not in symlinked:
                 css_bytes = _extract_default_preview_css(release_root)
                 if css_bytes is not None:
-                    if _has_symlink(target_root, rel_css):
+                    if _matches_prefix(rel_css, local_protected, casefold=True) or os.path.lexists(target_root / rel_css):
+                        _record_protected_change(
+                            target_root, rel_css, css_bytes, skipped_protected, protected_with_upstream_changes
+                        )
+                    elif _has_symlink(target_root, rel_css):
                         symlinked.append(rel_css)
-                    elif os.path.lexists(target_root / rel_css):
-                        skipped_protected.append(rel_css)
-                        dst_existing = target_root / rel_css
-                        if dst_existing.is_file() and _sha256_bytes(dst_existing.read_bytes()) != _sha256_bytes(css_bytes):
-                            protected_with_upstream_changes.append(rel_css)
                     else:
                         added.append(rel_css)
                         planned_writes.append((rel_css, css_bytes, False))
@@ -674,7 +839,7 @@ def run_update(
             if _has_symlink(target_root, rel_meta):
                 symlinked.append(rel_meta)
             else:
-                meta_bytes = (json.dumps(release_meta, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+                meta_bytes = persisted_meta_bytes
                 dst_meta = target_root / rel_meta
                 if not dst_meta.exists():
                     added.append(rel_meta)
@@ -688,7 +853,13 @@ def run_update(
         if symlinked:
             return {**base, "status": "rejected", "reason": "Target path traverses a symlink: " + ", ".join(symlinked)}
 
-        drift = [] if profile_correction else _ownership_drift(target_root, [p for p, _, _ in planned_writes], release_meta)
+        drift = _ownership_drift(
+            target_root,
+            [p for p, _, _ in planned_writes],
+            release_meta,
+            protected_user_paths=protected_user_paths,
+            profile_correction=profile_correction,
+        )
         if drift:
             return {
                 **base,

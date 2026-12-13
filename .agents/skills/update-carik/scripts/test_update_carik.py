@@ -711,6 +711,311 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual((tgt / ".agents/sessions/2026-12-12--notes-scratchpad.md").read_text(), "USER SCRATCHPAD\n")
         self.assertNotIn(".agents/sessions/2026-12-12--notes-scratchpad.md", res["updated"])
 
+    def test_profile_override_rejects_wrong_profile_repurposing(self) -> None:
+        app_src = self.make_app_build_source("app-src-repurpose")
+
+        # 1. Established app-build vault cannot be forced to public
+        app_tgt = self.root / "established-app"
+        write(app_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(app_tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+        self.assertEqual(update_carik.run_update(app_tgt, app_src, False, None, True)["status"], "applied")
+        before_app = snapshot(app_tgt)
+        res = update_carik.run_update(app_tgt, self.release, False, None, True, profile="public")
+        self.assertEqual(res["status"], "rejected", res)
+        self.assertIn("profile-mismatch", res["reason"])
+        self.assertEqual(before_app, snapshot(app_tgt))
+
+        # 2. Established public vault (no app-build markers) cannot be forced to app-build
+        pub_tgt = self.root / "established-pub"
+        write(pub_tgt / "AGENTS.md", "AGENTS v1\n")
+        self.assertEqual(update_carik.run_update(pub_tgt, self.release, False, None, True)["status"], "applied")
+        before_pub = snapshot(pub_tgt)
+        res = update_carik.run_update(pub_tgt, app_src, False, None, True, profile="app-build")
+        self.assertEqual(res["status"], "rejected", res)
+        self.assertIn("profile-mismatch", res["reason"])
+        self.assertEqual(before_pub, snapshot(pub_tgt))
+
+        # 3. Legacy public vault (no metadata, no app-build markers) cannot be forced to app-build
+        legacy_pub = self.root / "legacy-pub"
+        write(legacy_pub / "AGENTS.md", "AGENTS v1\n")
+        before_legacy = snapshot(legacy_pub)
+        res = update_carik.run_update(legacy_pub, app_src, False, None, True, profile="app-build")
+        self.assertEqual(res["status"], "rejected", res)
+        self.assertIn("profile-mismatch", res["reason"])
+        self.assertEqual(before_legacy, snapshot(legacy_pub))
+
+        # 4. Misconfigured app-build vault (public meta + markers) cannot be forced to public
+        mis_app = self.root / "mis-app-force-pub"
+        write(mis_app / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(mis_app / ".agents/carik-release.json", json.dumps({"profile": "public", "upstream_owned_paths": ["AGENTS.md"], "upstream_skills": []}))
+        before_mis = snapshot(mis_app)
+        res = update_carik.run_update(mis_app, self.release, False, None, True, profile="public")
+        self.assertEqual(res["status"], "rejected", res)
+        self.assertIn("profile-mismatch", res["reason"])
+        self.assertEqual(before_mis, snapshot(mis_app))
+
+    def test_profile_correction_verifies_app_build_provenance_and_rejects_custom_collision(self) -> None:
+        app_src = self.make_app_build_source("app-src-prov")
+        write(app_src / ".agents/hooks/antigravity-adapter.py", "# adapter v2\n")
+        write(app_src / ".agents/skills/custom-local/SKILL.md", "UPSTREAM CLAIMS CUSTOM\n")
+
+        tgt = self.root / "mis-app-collision"
+        write(tgt / "AGENTS.md", "CHILD AGENTS\n")
+        write(tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+        write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(tgt / ".agents/hooks/antigravity-adapter.py", "# adapter v1\n")
+        write(tgt / ".agents/skills/custom-local/SKILL.md", "MY LOCAL SKILL\n")
+        write(
+            tgt / ".agents/carik-release.json",
+            json.dumps(
+                {
+                    "profile": "public",
+                    "release_zip_url": update_carik.DEFAULT_RELEASE_ZIP_URL,
+                    "upstream_owned_paths": ["AGENTS.md", "CARIK-CHARTER.md"],
+                    "upstream_skills": [],
+                }
+            ),
+        )
+
+        # Unrelated custom skill collision MUST still be rejected even during --profile app-build correction
+        before = snapshot(tgt)
+        res_rej = update_carik.run_update(tgt, app_src, False, None, True, profile="app-build")
+        self.assertEqual(res_rej["status"], "rejected", res_rej)
+        self.assertIn(".agents/skills/custom-local/", res_rej["reason"])
+        self.assertEqual(before, snapshot(tgt))
+
+        # Protecting the colliding custom skill lets verified app-build provenance succeed without adopting it
+        write(tgt / ".agents/update-protect.txt", ".agents/skills/custom-local/\n")
+        res_ok = update_carik.run_update(tgt, app_src, False, None, True, profile="app-build")
+        self.assertEqual(res_ok["status"], "applied", res_ok)
+        self.assertEqual((tgt / ".agents/hooks/antigravity-adapter.py").read_text(), "# adapter v2\n")
+        self.assertEqual((tgt / ".agents/skills/custom-local/SKILL.md").read_text(), "MY LOCAL SKILL\n")
+        updated_meta = json.loads((tgt / ".agents/carik-release.json").read_text())
+        self.assertEqual(updated_meta["profile"], "app-build")
+        self.assertNotIn("custom-local", updated_meta["upstream_skills"])
+
+    def test_local_update_protect_resolves_drift_without_silent_adoption(self) -> None:
+        for ship_extra in (False, True):
+            with self.subTest(profile="public", ship_extra=ship_extra):
+                tgt = self.root / f"pub-protect-drift-{ship_extra}"
+                write(tgt / "AGENTS.md", "AGENTS v1\n")
+                write(tgt / "LOCAL-ONLY.md", "MY LOCAL FILE\n")
+                write(tgt / "UNPROTECTED.md", "UNPROTECTED LOCAL\n")
+                write(tgt / ".agents/skills/local-skill/SKILL.md", "MY LOCAL SKILL\n")
+                self.assertEqual(update_carik.run_update(tgt, self.release, False, None, True)["status"], "applied")
+
+                rel_both = self.make_release(
+                    f"rel-both-{ship_extra}",
+                    "AGENTS v3\n",
+                    owned_extra=["LOCAL-ONLY.md", "UNPROTECTED.md"],
+                    skills_extra=["local-skill"],
+                    ship_extra=ship_extra,
+                )
+                # Protecting only LOCAL-ONLY.md and local-skill still rejects UNPROTECTED.md
+                write(tgt / ".agents/update-protect.txt", "LOCAL-ONLY.md\n.agents/skills/local-skill/\nAGENTS.md\n")
+                rej = update_carik.run_update(tgt, rel_both, False, None, True)
+                self.assertEqual(rej["status"], "rejected", rej)
+                self.assertIn("UNPROTECTED.md", rej["reason"])
+                self.assertNotIn("LOCAL-ONLY.md", rej["reason"])
+                self.assertNotIn("local-skill", rej["reason"])
+
+                # Release claiming only locally protected paths succeeds without adopting them
+                rel_protected_only = self.make_release(
+                    f"rel-prot-{ship_extra}",
+                    "AGENTS v3\n",
+                    owned_extra=["LOCAL-ONLY.md"],
+                    skills_extra=["local-skill"],
+                    ship_extra=ship_extra,
+                )
+                applied = update_carik.run_update(tgt, rel_protected_only, False, None, True)
+                self.assertEqual(applied["status"], "applied", applied)
+                self.assertEqual((tgt / "LOCAL-ONLY.md").read_text(), "MY LOCAL FILE\n")
+                self.assertEqual((tgt / ".agents/skills/local-skill/SKILL.md").read_text(), "MY LOCAL SKILL\n")
+                self.assertEqual((tgt / "AGENTS.md").read_text(), "AGENTS v2\n")  # opted out of already-owned AGENTS.md
+
+                meta_after = json.loads((tgt / ".agents/carik-release.json").read_text())
+                self.assertNotIn("LOCAL-ONLY.md", meta_after["upstream_owned_paths"])
+                self.assertNotIn("local-skill", meta_after["upstream_skills"])
+                self.assertIn("AGENTS.md", meta_after["upstream_owned_paths"])  # existing ownership preserved
+
+                # Second run with update-protect.txt intact is a clean no-op
+                noop = update_carik.run_update(tgt, rel_protected_only, False, None, False)
+                self.assertEqual(noop["status"], "dry-run", noop)
+                self.assertEqual((noop["counts"]["added"], noop["counts"]["updated"]), (0, 0), noop)
+
+                # Removing protection proves no silent adoption: next run rejects again
+                (tgt / ".agents/update-protect.txt").unlink()
+                after_unprotect = update_carik.run_update(tgt, rel_protected_only, False, None, False)
+                self.assertEqual(after_unprotect["status"], "rejected", after_unprotect)
+                self.assertIn("LOCAL-ONLY.md", after_unprotect["reason"])
+                self.assertIn(".agents/skills/local-skill/", after_unprotect["reason"])
+
+        # App-build profile with preexisting metadata: local opt-out resolves skill drift without adoption
+        app_src_v1 = self.make_app_build_source("app-src-med1-v1")
+        app_tgt = self.root / "app-tgt-med1"
+        write(app_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(app_tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+        write(app_tgt / ".agents/skills/team-local/SKILL.md", "LOCAL TEAM SKILL\n")
+        self.assertEqual(update_carik.run_update(app_tgt, app_src_v1, False, None, True)["status"], "applied")
+
+        app_src_v2 = self.make_app_build_source("app-src-med1-v2")
+        write(app_src_v2 / ".agents/skills/team-local/SKILL.md", "UPSTREAM COLLIDER SKILL\n")
+        write(app_src_v2 / "CARIK-CHARTER.md", "CHARTER v3\n")
+
+        # Without protection: rejected
+        rej_app = update_carik.run_update(app_tgt, app_src_v2, False, None, True)
+        self.assertEqual(rej_app["status"], "rejected", rej_app)
+        self.assertIn(".agents/skills/team-local/", rej_app["reason"])
+
+        # With protection: applied, skill untouched, not adopted, second run is no-op
+        write(app_tgt / ".agents/update-protect.txt", ".agents/skills/team-local/\n")
+        ok_app = update_carik.run_update(app_tgt, app_src_v2, False, None, True)
+        self.assertEqual(ok_app["status"], "applied", ok_app)
+        self.assertEqual((app_tgt / "CARIK-CHARTER.md").read_text(), "CHARTER v3\n")
+        self.assertEqual((app_tgt / ".agents/skills/team-local/SKILL.md").read_text(), "LOCAL TEAM SKILL\n")
+        app_meta = json.loads((app_tgt / ".agents/carik-release.json").read_text())
+        self.assertNotIn("team-local", app_meta["upstream_skills"])
+        noop_app = update_carik.run_update(app_tgt, app_src_v2, False, None, False)
+        self.assertEqual((noop_app["counts"]["added"], noop_app["counts"]["updated"]), (0, 0), noop_app)
+
+        # Removing protection rejects again (no silent adoption)
+        (app_tgt / ".agents/update-protect.txt").unlink()
+        rej_again = update_carik.run_update(app_tgt, app_src_v2, False, None, False)
+        self.assertEqual(rej_again["status"], "rejected", rej_again)
+        self.assertIn(".agents/skills/team-local/", rej_again["reason"])
+
+    def test_protected_and_ignored_symlinks_do_not_reject_or_dereference(self) -> None:
+        outside = self.root / "outside-secret.md"
+        write(outside, "OUTSIDE CONTENT\n")
+
+        # 1. Public profile: symlinks in protected/ignored zones do not reject or dereference
+        pub = self.root / "pub-prot-symlink"
+        write(pub / "AGENTS.md", "AGENTS v1\n")
+        write(pub / ".agents/update-protect.txt", "CARIK-CHARTER.md\n")
+        (pub / "raw-kb").mkdir(parents=True)
+        (pub / "raw-kb/SOURCES.md").symlink_to(outside)
+        (pub / ".agents").mkdir(parents=True, exist_ok=True)
+        (pub / ".agents/SOUL.md").symlink_to(outside)
+        (pub / "CARIK-CHARTER.md").symlink_to(outside)
+
+        rel = self.make_release("rel-prot-sym", "AGENTS v2\n", owned_extra=["CARIK-CHARTER.md"])
+        write(rel / ".agents/SOUL.md", "UPSTREAM SOUL\n")
+        write(rel / "CARIK-CHARTER.md", "UPSTREAM CHARTER\n")
+
+        res = update_carik.run_update(pub, rel, False, None, True)
+        self.assertEqual(res["status"], "applied", res)
+        self.assertEqual((pub / "AGENTS.md").read_text(), "AGENTS v2\n")
+        self.assertEqual(outside.read_text(), "OUTSIDE CONTENT\n")
+        for sym_rel in ("raw-kb/SOURCES.md", ".agents/SOUL.md", "CARIK-CHARTER.md"):
+            self.assertNotIn(sym_rel, res["protected_with_upstream_changes"])
+
+        # 2. App-build profile: symlink at protected AGENTS.md does not reject or dereference
+        app_src = self.make_app_build_source("app-src-prot-sym")
+        app_tgt = self.root / "app-prot-symlink"
+        write(app_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(app_tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+        (app_tgt / "AGENTS.md").symlink_to(outside)
+
+        res_app = update_carik.run_update(app_tgt, app_src, False, None, True)
+        self.assertEqual(res_app["status"], "applied", res_app)
+        self.assertEqual((app_tgt / "CARIK-CHARTER.md").read_text(), "CHARTER v2\n")
+        self.assertNotIn("AGENTS.md", res_app["protected_with_upstream_changes"])
+        self.assertEqual(outside.read_text(), "OUTSIDE CONTENT\n")
+
+    def test_local_opt_out_prevents_missing_seed_and_fallback_css(self) -> None:
+        # 1. Public missing seed opted out
+        pub = self.root / "pub-optout-seed"
+        write(pub / "AGENTS.md", "AGENTS v1\n")
+        write(pub / ".agents/update-protect.txt", "SCOPE.md\n.agents/SOUL.md\n")
+        rel = self.make_release("rel-optout-seed", "AGENTS v2\n")
+        write(rel / ".agents/SOUL.md", "UPSTREAM SOUL\n")
+
+        res_pub = update_carik.run_update(pub, rel, False, None, True)
+        self.assertEqual(res_pub["status"], "applied", res_pub)
+        self.assertFalse((pub / "SCOPE.md").exists())
+        self.assertFalse((pub / ".agents/SOUL.md").exists())
+        self.assertTrue((pub / ".agents/Memory.md").is_file())
+
+        # 2. App-build missing seed + fallback CSS opted out
+        app_src = self.make_app_build_source("app-src-optout-seed")
+        write(app_src / ".agents/SOUL.md", "FACTORY SOUL\n")
+        write(app_src / "scripts/preview_artifact.py", 'DEFAULT_CSS = ":root { --bg: #fff; }\\n"\n')
+        app_tgt = self.root / "app-optout-seed"
+        write(app_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(app_tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+        write(app_tgt / ".agents/update-protect.txt", ".agents/SOUL.md\n.agents/previews/style.css\n")
+
+        res_app = update_carik.run_update(app_tgt, app_src, False, None, True)
+        self.assertEqual(res_app["status"], "applied", res_app)
+        self.assertFalse((app_tgt / ".agents/SOUL.md").exists())
+        self.assertFalse((app_tgt / ".agents/previews/style.css").exists())
+
+    def test_incoming_empty_protected_user_paths_cannot_subtract_protections(self) -> None:
+        # Packaged app-build release with empty protected_user_paths trying to claim project docs
+        pkg = self.root / "pkg-app-empty-prot"
+        write(pkg / "AGENTS.md", "OVERWRITE AGENTS\n")
+        write(pkg / "WORKFLOW.md", "OVERWRITE WORKFLOW\n")
+        write(pkg / "CREATIVE-LAW.md", "OVERWRITE LAW\n")
+        write(pkg / "docs/guide.md", "OVERWRITE DOCS\n")
+        write(pkg / "CUSTOM-PROTECTED.md", "OVERWRITE CUSTOM\n")
+        write(pkg / "CARIK-CHARTER.md", "CHARTER v2\n")
+        write(
+            pkg / ".agents/carik-release.json",
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "profile": "app-build",
+                    "built_date": "2026-12-13",
+                    "upstream_skills": [],
+                    "upstream_owned_paths": [
+                        "CARIK-CHARTER.md",
+                        "AGENTS.md",
+                        "WORKFLOW.md",
+                        "CREATIVE-LAW.md",
+                        "docs/",
+                        "CUSTOM-PROTECTED.md",
+                        ".agents/carik-release.json",
+                    ],
+                    "protected_user_paths": [],
+                }
+            ),
+        )
+
+        tgt = self.root / "app-tgt-union-prot"
+        write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(tgt / "AGENTS.md", "MY AGENTS\n")
+        write(tgt / "WORKFLOW.md", "MY WORKFLOW\n")
+        write(tgt / "CREATIVE-LAW.md", "MY LAW\n")
+        write(tgt / "docs/guide.md", "MY DOCS\n")
+        write(tgt / "CUSTOM-PROTECTED.md", "MY CUSTOM\n")
+        write(tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+        write(
+            tgt / ".agents/carik-release.json",
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "profile": "app-build",
+                    "upstream_skills": [],
+                    "upstream_owned_paths": ["CARIK-CHARTER.md", ".agents/carik-release.json"],
+                    "protected_user_paths": ["CUSTOM-PROTECTED.md"],
+                }
+            ),
+        )
+
+        res = update_carik.run_update(tgt, pkg, False, None, True)
+        self.assertEqual(res["status"], "applied", res)
+        self.assertEqual((tgt / "CARIK-CHARTER.md").read_text(), "CHARTER v2\n")
+        self.assertEqual((tgt / "AGENTS.md").read_text(), "MY AGENTS\n")
+        self.assertEqual((tgt / "WORKFLOW.md").read_text(), "MY WORKFLOW\n")
+        self.assertEqual((tgt / "CREATIVE-LAW.md").read_text(), "MY LAW\n")
+        self.assertEqual((tgt / "docs/guide.md").read_text(), "MY DOCS\n")
+        self.assertEqual((tgt / "CUSTOM-PROTECTED.md").read_text(), "MY CUSTOM\n")
+
+        # Second apply is a clean no-op
+        noop = update_carik.run_update(tgt, pkg, False, None, False)
+        self.assertEqual(noop["status"], "dry-run", noop)
+        self.assertEqual((noop["counts"]["added"], noop["counts"]["updated"]), (0, 0), noop)
+
 
 if __name__ == "__main__":
     unittest.main()
