@@ -18,5 +18,12 @@
       "target": "research/intake.md",
       "initial_status": "research-pending"
     }
+  ],
+  "resource_files": [
+    {
+      "source": "templates/.agents/Debt.md",
+      "target": ".agents/Debt.md",
+      "seed_if_missing": true
+    }
   ]
 }

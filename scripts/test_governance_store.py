@@ -78,6 +78,7 @@ class StoreTest(unittest.TestCase):
         (self.root / ".agents/Context.md").write_text(BASE.format(title="Context", kind="context") + "# Context\n", encoding="utf-8")
         (self.root / ".agents/Lessons.md").write_text(BASE.format(title="Lessons", kind="lessons") + "# Lessons\n", encoding="utf-8")
         (self.root / ".agents/Memory.md").write_text(BASE.format(title="Memory", kind="memory") + "# Memory\n\n## Active facts\n", encoding="utf-8")
+        self.cli("refresh-memory")
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -207,7 +208,7 @@ class StoreTest(unittest.TestCase):
 
     def test_initializer_projects_sterile_store(self) -> None:
         source = self.root / "source"
-        shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(".git", ".worktrees"))
+        shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(".git", ".worktrees", "sessions"))
         target = self.root / "generated"
         result = subprocess.run(
             [
@@ -261,6 +262,7 @@ class ArchiveDocsTest(unittest.TestCase):
         (self.root / ".agents/Context.md").write_text(BASE.format(title="Context", kind="context") + "# Context\n", encoding="utf-8")
         (self.root / ".agents/Lessons.md").write_text(BASE.format(title="Lessons", kind="lessons") + "# Lessons\n", encoding="utf-8")
         (self.root / ".agents/Memory.md").write_text(BASE.format(title="Memory", kind="memory") + "# Memory\n\n## Active facts\n", encoding="utf-8")
+        self.cli("refresh-memory")
         (self.root / "docs/design").mkdir(parents=True)
         (self.root / "docs/plans").mkdir(parents=True)
 
@@ -413,6 +415,7 @@ class RetentionTest(unittest.TestCase):
         (self.root / ".agents/Context.md").write_text(BASE.format(title="Context", kind="context") + "# Context\n", encoding="utf-8")
         (self.root / ".agents/Lessons.md").write_text(BASE.format(title="Lessons", kind="lessons") + "# Lessons\n", encoding="utf-8")
         (self.root / ".agents/Memory.md").write_text(BASE.format(title="Memory", kind="memory") + "# Memory\n\n## Active facts\n", encoding="utf-8")
+        self.cli("refresh-memory")
         (self.root / "handoff/archived").mkdir(parents=True)
         (self.root / "docs/design/archived").mkdir(parents=True)
         (self.root / "docs/plans/archived").mkdir(parents=True)
@@ -497,6 +500,7 @@ class ArchiveHandoffTest(unittest.TestCase):
         (self.root / ".agents/Context.md").write_text(BASE.format(title="Context", kind="context") + "# Context\n", encoding="utf-8")
         (self.root / ".agents/Lessons.md").write_text(BASE.format(title="Lessons", kind="lessons") + "# Lessons\n", encoding="utf-8")
         (self.root / ".agents/Memory.md").write_text(BASE.format(title="Memory", kind="memory") + "# Memory\n\n## Active facts\n", encoding="utf-8")
+        self.cli("refresh-memory")
         resolver_dir = self.root / ".agents/skills/bootstrap/scripts"
         resolver_dir.mkdir(parents=True)
         shutil.copy(RESOLVER, resolver_dir / "resolve_handoff.py")
@@ -720,6 +724,124 @@ class IncidentsStoreTest(unittest.TestCase):
         (arch_dir / "INC-0001-dup.md").unlink()
         (self.root / ".agents/incidents/INC-0002-bad.md").write_text("---\nid: INC-0002\nstatus: active\ntrigger_class: rule_only\n---\n# Missing sections\n", encoding="utf-8")
         self.assertIn("INVALID_INCIDENT_BODY", self.cli("check-incidents", ok=False).stdout)
+
+
+class DebtAdvisoryCheckTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / ".agents/memory").mkdir(parents=True)
+        (self.root / ".agents/Context.md").write_text(BASE.format(title="Context", kind="context") + "# Context\n", encoding="utf-8")
+        (self.root / ".agents/Lessons.md").write_text(BASE.format(title="Lessons", kind="lessons") + "# Lessons\n", encoding="utf-8")
+        (self.root / ".agents/Memory.md").write_text(BASE.format(title="Memory", kind="memory") + "# Memory\n\n## Active facts\n", encoding="utf-8")
+        self.cli("refresh-memory")
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def cli(self, *args: str, ok: bool = True) -> subprocess.CompletedProcess[str]:
+        result = subprocess.run(["python3", str(SCRIPT), *args, "--root", str(self.root)], text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        return result
+
+    def test_absent_and_valid_debt_ledger_produce_no_warnings(self) -> None:
+        res_absent = self.cli("check")
+        self.assertNotIn("WARN DEBT", res_absent.stdout)
+
+        valid_debt = (
+            "---\n"
+            "title: Engineering Debt\n"
+            "date: 2026-12-13\n"
+            "updated: 2026-12-13\n"
+            "type: debt-ledger\n"
+            "status: active\n"
+            "tags: [governance, debt]\n"
+            "---\n\n"
+            "# Engineering Debt\n\n"
+            "## DEBT-0001\n"
+            "- status: open\n"
+            "- origin: owner-deferred\n"
+            "- summary: Defer non-critical refactor.\n"
+            "- unblock_condition: Downstream vaults adopt PR #16.\n"
+            "- source_evidence: [Context.md](Context.md)\n"
+            "- resolved_by: none\n\n"
+            "## DEBT-0002\n"
+            "- status: resolved\n"
+            "- origin: redteam-low\n"
+            "- summary: Tighten parser check.\n"
+            "- unblock_condition: Next hardening PR.\n"
+            "- source_evidence: [Context.md](Context.md)\n"
+            "- resolved_by: Fixed in [Context.md](Context.md)\n"
+        )
+        (self.root / ".agents/Debt.md").write_text(valid_debt, encoding="utf-8")
+        res_valid = self.cli("check")
+        self.assertNotIn("WARN DEBT", res_valid.stdout)
+        self.assertIn("OK check", res_valid.stdout)
+
+    def test_invalid_debt_warns_advisory_without_failing_check(self) -> None:
+        bad_debt = (
+            "---\n"
+            "title: Engineering Debt\n"
+            "date: 2026-12-13\n"
+            "updated: 2026-12-13\n"
+            "type: debt-ledger\n"
+            "status: active\n"
+            "tags: [governance, debt]\n"
+            "---\n\n"
+            "# Engineering Debt\n\n"
+            "## DEBT-0001\n"
+            "- status: bogus\n"
+            "- origin: owner-deferred\n"
+            "- summary: Bad status.\n"
+            "- unblock_condition: Some gate.\n"
+            "- source_evidence: [Context.md](Context.md)\n"
+            "- resolved_by: should-be-none\n\n"
+            "## DEBT-0001\n"
+            "- status: resolved\n"
+            "- origin: agent-finding\n"
+            "- summary: Duplicate ID and missing resolved_by.\n"
+            "- unblock_condition: Some gate.\n"
+            "- source_evidence: [Context.md](Context.md)\n"
+            "- resolved_by: none\n"
+        )
+        debt_path = self.root / ".agents/Debt.md"
+        debt_path.write_text(bad_debt, encoding="utf-8")
+        before_bytes = debt_path.read_bytes()
+
+        res = self.cli("check", ok=True)
+        self.assertIn("OK check", res.stdout)
+        self.assertIn("WARN DEBT .agents/Debt.md:", res.stdout)
+        self.assertIn("invalid status", res.stdout)
+        self.assertIn("duplicate debt id DEBT-0001", res.stdout)
+        self.assertIn("requires non-empty resolved_by evidence", res.stdout)
+        self.assertEqual(debt_path.read_bytes(), before_bytes, "advisory check must not rewrite Debt.md")
+
+        # Existing anchor errors still fail with exit 1
+        (self.root / ".agents/Lessons.md").write_text("# Broken\n", encoding="utf-8")
+        res_fail = self.cli("check", ok=False)
+        self.assertIn("INVALID_FRONTMATTER", res_fail.stdout)
+
+    def test_malformed_debt_tags_frontmatter_warns_without_crashing(self) -> None:
+        for tags_block in (
+            "tags: [governance, debt]\n  - extra\n",
+            "tags: debt\n  - extra\n",
+        ):
+            with self.subTest(tags_block=tags_block):
+                bad = (
+                    "---\n"
+                    "title: Engineering Debt\n"
+                    "date: 2026-12-13\n"
+                    "updated: 2026-12-13\n"
+                    "type: debt-ledger\n"
+                    "status: active\n"
+                    f"{tags_block}"
+                    "---\n\n"
+                    "# Engineering Debt\n"
+                )
+                (self.root / ".agents/Debt.md").write_text(bad, encoding="utf-8")
+                res = self.cli("check", ok=True)
+                self.assertIn("WARN DEBT .agents/Debt.md:1 invalid frontmatter", res.stdout)
+                self.assertIn("OK check", res.stdout)
 
 
 if __name__ == "__main__":

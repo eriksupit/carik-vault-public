@@ -34,6 +34,11 @@ INCIDENT_FILENAME_RE = re.compile(r"^(INC-\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$
 INCIDENT_CANDIDATE_RE = re.compile(r"^INC-\d{4}-[\w-]+\.md$")
 INCIDENT_STATUSES = frozenset({"active", "closed", "archived"})
 INCIDENT_TRIGGER_CLASSES = frozenset({"rule_only", "pre_tool_command", "pre_tool_path", "stop_token", "bash_command", "file_path"})
+DEBT_HEADING_RE = re.compile(r"^## (DEBT-(\d{4}))$")
+DEBT_FIELDS = ("status", "origin", "summary", "unblock_condition", "source_evidence", "resolved_by")
+DEBT_STATUSES = frozenset({"open", "unblocked", "resolved", "dropped"})
+DEBT_ORIGINS = frozenset({"owner-deferred", "agent-finding", "redteam-low"})
+DEBT_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class StoreError(ValueError):
@@ -932,6 +937,136 @@ def command_check_incidents(root: Path) -> None:
         raise StoreError("STALE_INCIDENTS_INDEX", index_path, "run refresh-incidents")
 
 
+def check_debt_advisory(root: Path) -> list[str]:
+    """Advisory-only schema validator for `.agents/Debt.md`.
+
+    Silently skips when absent. Never modifies the ledger, never fetches links,
+    and returns warning strings without failing continuity store checks.
+    """
+    debt_path = root / ".agents" / "Debt.md"
+    rel = ".agents/Debt.md"
+    if not debt_path.exists() and not debt_path.is_symlink():
+        return []
+
+    warnings: list[str] = []
+    if debt_path.is_symlink() or not debt_path.is_file():
+        return [f"WARN DEBT {rel}:1 debt ledger must be a regular non-symlink file"]
+
+    try:
+        text = debt_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return [f"WARN DEBT {rel}:1 unreadable UTF-8 debt ledger ({exc})"]
+
+    lines = text.splitlines()
+    if not lines or lines[0] != "---":
+        warnings.append(f"WARN DEBT {rel}:1 missing opening frontmatter delimiter")
+        return warnings
+    try:
+        close_idx = lines.index("---", 1)
+    except ValueError:
+        warnings.append(f"WARN DEBT {rel}:1 missing closing frontmatter delimiter")
+        return warnings
+
+    try:
+        meta, _ = parse_frontmatter(debt_path)
+    except (StoreError, AssertionError, AttributeError, ValueError) as exc:
+        detail = exc.detail if isinstance(exc, StoreError) else (str(exc) or type(exc).__name__)
+        warnings.append(f"WARN DEBT {rel}:1 invalid frontmatter ({detail})")
+        return warnings
+
+    for field in ("title", "date", "updated", "type", "status", "tags"):
+        if not meta.get(field):
+            warnings.append(f"WARN DEBT {rel}:1 missing required frontmatter field '{field}'")
+    if str(meta.get("type", "")) != "debt-ledger":
+        warnings.append(f"WARN DEBT {rel}:1 expected frontmatter type 'debt-ledger', got {meta.get('type')!r}")
+    if str(meta.get("status", "")) != "active":
+        warnings.append(f"WARN DEBT {rel}:1 expected frontmatter status 'active', got {meta.get('status')!r}")
+    for dfield in ("date", "updated"):
+        dval = str(meta.get(dfield, ""))
+        if dval and not DEBT_ISO_DATE_RE.fullmatch(dval):
+            warnings.append(f"WARN DEBT {rel}:1 frontmatter '{dfield}' is not an ISO date ({dval!r})")
+
+    body_start_line = close_idx + 2  # 1-based line number of first body line
+    body_lines = lines[close_idx + 1 :]
+    h1_lines = [
+        (body_start_line + idx, ln)
+        for idx, ln in enumerate(body_lines)
+        if ln.startswith("# ") and not ln.startswith("## ")
+    ]
+    if len(h1_lines) != 1 or h1_lines[0][1].strip() != "# Engineering Debt":
+        warnings.append(f"WARN DEBT {rel}:{body_start_line} expected single H1 '# Engineering Debt'")
+
+    h2_positions = [
+        (idx, body_start_line + idx, ln)
+        for idx, ln in enumerate(body_lines)
+        if ln.startswith("## ")
+    ]
+    seen_ids: set[str] = set()
+    for pos, (start_idx, line_no, heading) in enumerate(h2_positions):
+        end_idx = h2_positions[pos + 1][0] if pos + 1 < len(h2_positions) else len(body_lines)
+        m = DEBT_HEADING_RE.fullmatch(heading.strip())
+        if not m:
+            warnings.append(f"WARN DEBT {rel}:{line_no} invalid debt heading {heading!r} (expected '## DEBT-nnnn')")
+            continue
+        debt_id, digits = m.group(1), m.group(2)
+        if digits == "0000":
+            warnings.append(f"WARN DEBT {rel}:{line_no} invalid debt id {debt_id} (range is DEBT-0001..DEBT-9999)")
+        if debt_id in seen_ids:
+            warnings.append(f"WARN DEBT {rel}:{line_no} duplicate debt id {debt_id}")
+        seen_ids.add(debt_id)
+
+        nonblank = [
+            (body_start_line + i, body_lines[i])
+            for i in range(start_idx + 1, end_idx)
+            if body_lines[i].strip()
+        ]
+        if len(nonblank) != len(DEBT_FIELDS):
+            warnings.append(
+                f"WARN DEBT {rel}:{line_no} {debt_id} has {len(nonblank)} field line(s), expected {len(DEBT_FIELDS)}"
+            )
+            continue
+
+        parsed_fields: dict[str, tuple[int, str]] = {}
+        order_ok = True
+        for expected_key, (flno, fline) in zip(DEBT_FIELDS, nonblank):
+            prefix = f"- {expected_key}: "
+            if not fline.startswith(prefix):
+                warnings.append(
+                    f"WARN DEBT {rel}:{flno} {debt_id} expected field '{expected_key}' in exact schema order"
+                )
+                order_ok = False
+                continue
+            val = fline[len(prefix) :].strip()
+            if not val:
+                warnings.append(f"WARN DEBT {rel}:{flno} {debt_id} field '{expected_key}' must not be empty")
+            parsed_fields[expected_key] = (flno, val)
+
+        if not order_ok:
+            continue
+
+        st_lno, st_val = parsed_fields["status"]
+        if st_val not in DEBT_STATUSES:
+            warnings.append(f"WARN DEBT {rel}:{st_lno} {debt_id} invalid status {st_val!r}")
+
+        orig_lno, orig_val = parsed_fields["origin"]
+        if orig_val not in DEBT_ORIGINS:
+            warnings.append(f"WARN DEBT {rel}:{orig_lno} {debt_id} invalid origin {orig_val!r}")
+
+        ev_lno, ev_val = parsed_fields["source_evidence"]
+        if ev_val and not MARKDOWN_LINK_RE.search(ev_val):
+            warnings.append(f"WARN DEBT {rel}:{ev_lno} {debt_id} source_evidence must include Markdown link(s)")
+
+        res_lno, res_val = parsed_fields["resolved_by"]
+        if st_val in ("open", "unblocked") and res_val != "none":
+            warnings.append(f"WARN DEBT {rel}:{res_lno} {debt_id} status '{st_val}' requires resolved_by: none")
+        elif st_val in ("resolved", "dropped") and (not res_val or res_val == "none"):
+            warnings.append(
+                f"WARN DEBT {rel}:{res_lno} {debt_id} terminal status '{st_val}' requires non-empty resolved_by evidence"
+            )
+
+    return warnings
+
+
 def command_check(root: Path) -> None:
     facts = load_facts(root)
     validate_facts(facts, root)
@@ -946,6 +1081,8 @@ def command_check(root: Path) -> None:
         if len(path.read_bytes()) > LIMIT_BYTES and len(entries) <= KEEP_ENTRIES:
             raise StoreError("OVERSIZED_ACTIVE_WINDOW", path, f"{len(entries)} entries")
         check_archives(root, path)
+    for warning in check_debt_advisory(root):
+        print(warning)
 
 
 def main() -> int:

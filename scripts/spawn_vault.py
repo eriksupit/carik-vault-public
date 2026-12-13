@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -119,6 +120,64 @@ def load_profile(
         return data, profile_dir, None
 
     return None, None, f"Unknown profile '{profile_name}': missing {profile_json}"
+
+
+def _seed_resource_if_missing(
+    res_src: Path,
+    target_dir: Path,
+    res_dst_rel: str,
+    project_name: str,
+    today_str: str,
+) -> str | None:
+    """Render and exclusively create a seed-only resource, preserving any existing regular file byte-for-byte."""
+    rel_path = Path(res_dst_rel)
+    if rel_path.is_absolute() or not rel_path.parts or any(p in ("", ".", "..") for p in rel_path.parts):
+        return f"Unsafe resource_files target path: '{res_dst_rel}'"
+
+    cur = target_dir
+    for comp in rel_path.parts[:-1]:
+        cur = cur / comp
+        try:
+            st = os.lstat(cur)
+        except FileNotFoundError:
+            cur.mkdir()
+            continue
+        except OSError as exc:
+            return f"Cannot inspect seed target ancestor '{cur}': {exc}"
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            return f"Unsafe seed target ancestor '{cur}': symlink or non-directory"
+
+    dst = cur / rel_path.parts[-1]
+    try:
+        st = os.lstat(dst)
+    except FileNotFoundError:
+        st = None
+    except OSError as exc:
+        return f"Cannot inspect seed target '{dst}': {exc}"
+
+    if st is not None:
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            return f"Unsafe seed target '{dst}': symlink or non-regular file"
+        return None
+
+    rendered = render_template(res_src.read_text(encoding="utf-8"), project_name, today_str)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(dst, flags, 0o644)
+    except FileExistsError:
+        try:
+            st2 = os.lstat(dst)
+        except OSError as exc:
+            return f"Cannot inspect raced seed target '{dst}': {exc}"
+        if stat.S_ISLNK(st2.st_mode) or not stat.S_ISREG(st2.st_mode):
+            return f"Unsafe seed target '{dst}': symlink or non-regular file"
+        return None
+    except OSError as exc:
+        return f"Failed to create seed target '{dst}': {exc}"
+
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(rendered)
+    return None
 
 
 def _resolve_template_file(
@@ -317,6 +376,13 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         if not res_src_rel or not res_dst_rel or profile_dir is None:
             continue
         res_src = profile_dir / res_src_rel
+        if res.get("seed_if_missing") is True:
+            if not res_src.is_file() or res_src.is_symlink():
+                return False, f"Missing resource_files seed source '{res_src_rel}' for profile '{profile}'"
+            seed_err = _seed_resource_if_missing(res_src, target_dir, res_dst_rel, project_name, today_str)
+            if seed_err is not None:
+                return False, seed_err
+            continue
         if res_src.is_file():
             res_dst = target_dir / res_dst_rel
             res_dst.parent.mkdir(parents=True, exist_ok=True)
@@ -479,7 +545,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             ".agents/sessions/",
             ".agents/incidents/",
             ".obsidian/",
-        ],
+        ] + ([".agents/Debt.md"] if profile == "app-build" else []),
     }
     release_meta_path = agents_dir / "carik-release.json"
     release_meta_path.write_text(

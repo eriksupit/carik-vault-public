@@ -275,18 +275,20 @@ class ReferenceMonitorWatchdog:
         pane_get_fn: Callable[[str], dict[str, Any]] = _default_pane_get,
         pane_screen_fn: Callable[[str], str] = _default_pane_screen,
         resolve_pane_fn: Callable[[dict[str, Any]], str] | None = None,
-        ping_fn: Callable[[str, str], None] = _default_ping,
+        ping_fn: Callable[[str, str], None] | None = _default_ping,
         stop_fn: Callable[[str], None] | None = None,
         is_alive_fn: Callable[[str], bool] | None = None,
         spawn_fn: Callable[[str, pathlib.Path, pathlib.Path], Any] | None = None,
         notify_monitor_fn: Callable[[dict[str, Any]], None] | None = None,
+        discovery_only: bool = False,
     ) -> None:
         if max_respawns < 0 or max_respawns > 1:
             raise ValueError("max_respawns must be 0 or 1 (bounded repair invariant)")
         self.repo_root = pathlib.Path(repo_root).resolve()
         self.run_id = run_id
         self.brains = list(brains)
-        self.max_respawns = max_respawns
+        self.discovery_only = bool(discovery_only)
+        self.max_respawns = 0 if self.discovery_only else max_respawns
         self.stall_timeout_seconds = stall_timeout_seconds
         self.ping_grace_seconds = ping_grace_seconds
         self.clock_fn = clock_fn
@@ -294,10 +296,10 @@ class ReferenceMonitorWatchdog:
         self.pane_get_fn = pane_get_fn
         self.pane_screen_fn = pane_screen_fn
         self.resolve_pane_fn = resolve_pane_fn
-        self.ping_fn = ping_fn
-        self.stop_fn = stop_fn
-        self.is_alive_fn = is_alive_fn
-        self.spawn_fn = spawn_fn
+        self.ping_fn = None if self.discovery_only else ping_fn
+        self.stop_fn = None if self.discovery_only else stop_fn
+        self.is_alive_fn = None if self.discovery_only else is_alive_fn
+        self.spawn_fn = None if self.discovery_only else spawn_fn
         self.notify_monitor_fn = notify_monitor_fn
 
         self.run_root = self.repo_root / ".agents" / "sessions" / "runs" / run_id
@@ -394,6 +396,10 @@ class ReferenceMonitorWatchdog:
         bid = brain_cfg["id"]
         if self.resolve_pane_fn is not None:
             pane_id = self.resolve_pane_fn(brain_cfg) or brain_cfg.get("pane_id", bid)
+        elif self.discovery_only:
+            # Discovery mode pins the verified physical pane_id from the generated map;
+            # never silently switch pane identities or fall back to a guessed pane.
+            pane_id = str(brain_cfg.get("pane_id") or "")
         else:
             pm = pathlib.Path(brain_cfg["pane_map_path"]) if brain_cfg.get("pane_map_path") else None
             pane_id = HH.resolve_pane_id(
@@ -463,10 +469,15 @@ class ReferenceMonitorWatchdog:
             stalled_for = now - self.last_progress_at.get(bid, now)
             if stalled_for < self.stall_timeout_seconds:
                 return {"brain": bid, "action": "working", "stalled_for": round(stalled_for, 3)}
+            if self.discovery_only:
+                reason = "discovery_mode_stall_repair_required"
+                self.escalated[bid] = reason
+                return self._log("escalate_owner", brain=bid, reason=reason, stalled_for=round(stalled_for, 3))
             # First stall detection: send 1 bounded idle_ping before respawning
             if bid not in self.pinged_at:
                 self.pinged_at[bid] = now
-                self.ping_fn(bid, pane_id)
+                if self.ping_fn is not None:
+                    self.ping_fn(bid, pane_id)
                 return self._log("idle_ping", brain=bid, stalled_for=round(stalled_for, 3))
             if (now - self.pinged_at[bid]) < self.ping_grace_seconds:
                 return {"brain": bid, "action": "awaiting_ping_reply"}
@@ -474,6 +485,11 @@ class ReferenceMonitorWatchdog:
 
         if not is_fault:
             return {"brain": bid, "action": "observe", "status": status}
+
+        if self.discovery_only:
+            reason = f"discovery_mode_repair_required:{status}"
+            self.escalated[bid] = reason
+            return self._log("escalate_owner", brain=bid, reason=reason, status=status)
 
         # Bounded repair-without-takeover: enforce max_respawns=1
         if self.respawn_counts.get(bid, 0) >= self.max_respawns:
@@ -569,36 +585,165 @@ class ReferenceMonitorWatchdog:
         }
 
 
+def _verify_run_brain_dirs(repo_root: pathlib.Path, run_id: str, brains: list[dict[str, Any]]) -> None:
+    """Confirm each discovered brain has a real (non-symlink) directory under `.agents/sessions/runs/<run_id>/`."""
+    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        raise ValueError("platform lacks O_NOFOLLOW/O_DIRECTORY primitives")
+    dir_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
+    cur_fd = os.open(str(repo_root.resolve(strict=True)), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for comp in (".agents", "sessions", "runs", run_id):
+            nxt = os.open(comp, dir_flags, dir_fd=cur_fd)
+            os.close(cur_fd)
+            cur_fd = nxt
+        for b in brains:
+            bid = b["id"]
+            try:
+                bfd = os.open(bid, dir_flags, dir_fd=cur_fd)
+                os.close(bfd)
+            except OSError as exc:
+                raise ValueError(f"verified brain {bid!r} has no real run directory under runs/{run_id}: {exc}") from exc
+    except OSError as exc:
+        raise ValueError(f"run directory unavailable for {run_id!r}: {exc}") from exc
+    finally:
+        os.close(cur_fd)
+
+
+def load_discovery_brains(
+    *,
+    repo_root: pathlib.Path,
+    run_id: str,
+    pane_map_path: pathlib.Path,
+    roster_path: pathlib.Path | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Load and validate discovery-mode peers from a generated pane-map.md (and optional roster.json)."""
+    map_result = HH.parse_strict_pane_map(pane_map_path, repo_root=repo_root, run_id=run_id)
+    if roster_path is not None:
+        HH.reconcile_roster_with_pane_map(
+            roster_path,
+            repo_root=repo_root,
+            run_id=run_id,
+            map_result=map_result,
+        )
+    verified = map_result["verified"]
+    skipped = map_result["skipped"]
+    if not verified:
+        raise ValueError("pane map contains zero launch-verified peer brains")
+    _verify_run_brain_dirs(repo_root, run_id, verified)
+    return verified, skipped
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Carik Reference Monitor Watchdog (bounded repair-without-takeover).")
     parser.add_argument("run_id")
     parser.add_argument("--repo-root", type=pathlib.Path, default=pathlib.Path.cwd())
-    parser.add_argument("--brains-json", type=pathlib.Path, required=True, help="JSON list of brain config objects.")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--brains-json", type=pathlib.Path, help="JSON list of brain config objects (explicit repair mode).")
+    source.add_argument("--pane-map", type=pathlib.Path, help="Generated pane-map.md (read-only discovery monitoring mode).")
+    parser.add_argument("--roster", type=pathlib.Path, default=None, help="Optional roster.json for identity/engine consistency check (only with --pane-map).")
     parser.add_argument("--stall-timeout", type=float, default=180.0)
     parser.add_argument("--ping-grace", type=float, default=45.0)
     parser.add_argument("--interval", type=float, default=5.0)
     parser.add_argument("--once", action="store_true")
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return int(exc.code) if isinstance(exc.code, int) else 2
 
-    brains = json.loads(args.brains_json.read_text(encoding="utf-8"))
-    stop_fn, is_alive_fn, spawn_fn = _make_herdr_transport(brains, repo_root=args.repo_root)
-    wd = ReferenceMonitorWatchdog(
-        repo_root=args.repo_root,
-        run_id=args.run_id,
-        brains=brains,
-        max_respawns=1,
-        stall_timeout_seconds=args.stall_timeout,
-        ping_grace_seconds=args.ping_grace,
-        stop_fn=stop_fn,
-        is_alive_fn=is_alive_fn,
-        spawn_fn=spawn_fn,
-    )
-    while True:
-        report = wd.poll_once()
-        if args.once or report["stopped_by_broker"] is not None:
-            print(json.dumps(report, sort_keys=True), flush=True)
-            return 0
-        time.sleep(args.interval)
+    if not HH._safe_token(args.run_id):
+        print(f"watchdog: unsafe run_id: {args.run_id!r}", file=sys.stderr, flush=True)
+        return 2
+    if args.roster is not None and args.pane_map is None:
+        print("watchdog: --roster may only be used with --pane-map", file=sys.stderr, flush=True)
+        return 2
+
+    try:
+        repo_root = args.repo_root.resolve(strict=True)
+    except OSError as exc:
+        print(f"watchdog: invalid --repo-root: {exc}", file=sys.stderr, flush=True)
+        return 1
+
+    if args.pane_map is not None:
+        try:
+            brains, skipped = load_discovery_brains(
+                repo_root=repo_root,
+                run_id=args.run_id,
+                pane_map_path=args.pane_map,
+                roster_path=args.roster,
+            )
+        except ValueError as exc:
+            print(f"watchdog: config error: {exc}", file=sys.stderr, flush=True)
+            return 2
+        for item in skipped:
+            print(
+                f"watchdog: skipped non-verified brain {item['id']} (launch_check={item['launch_check']})",
+                file=sys.stderr,
+                flush=True,
+            )
+        print(
+            f"watchdog: mode=discovery run={args.run_id} verified={len(brains)} "
+            "(read-only monitoring; no automatic ping/stop/respawn)",
+            file=sys.stderr,
+            flush=True,
+        )
+        try:
+            wd = ReferenceMonitorWatchdog(
+                repo_root=repo_root,
+                run_id=args.run_id,
+                brains=brains,
+                max_respawns=0,
+                stall_timeout_seconds=args.stall_timeout,
+                ping_grace_seconds=args.ping_grace,
+                discovery_only=True,
+            )
+        except (OSError, ValueError) as exc:
+            print(f"watchdog: startup error: {exc}", file=sys.stderr, flush=True)
+            return 1
+    else:
+        try:
+            raw_brains = args.brains_json.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"watchdog: cannot read --brains-json: {exc}", file=sys.stderr, flush=True)
+            return 1
+        try:
+            brains = json.loads(raw_brains)
+            if not isinstance(brains, list) or not all(isinstance(b, dict) and isinstance(b.get("id"), str) for b in brains):
+                raise ValueError("--brains-json must be a JSON list of brain config objects with string 'id'")
+        except ValueError as exc:
+            print(f"watchdog: invalid --brains-json: {exc}", file=sys.stderr, flush=True)
+            return 2
+        print(
+            f"watchdog: mode=repair run={args.run_id} brains={len(brains)} (explicit --brains-json; max_respawns=1)",
+            file=sys.stderr,
+            flush=True,
+        )
+        try:
+            stop_fn, is_alive_fn, spawn_fn = _make_herdr_transport(brains, repo_root=repo_root)
+            wd = ReferenceMonitorWatchdog(
+                repo_root=repo_root,
+                run_id=args.run_id,
+                brains=brains,
+                max_respawns=1,
+                stall_timeout_seconds=args.stall_timeout,
+                ping_grace_seconds=args.ping_grace,
+                stop_fn=stop_fn,
+                is_alive_fn=is_alive_fn,
+                spawn_fn=spawn_fn,
+            )
+        except (OSError, ValueError) as exc:
+            print(f"watchdog: startup error: {exc}", file=sys.stderr, flush=True)
+            return 1
+
+    try:
+        while True:
+            report = wd.poll_once()
+            if args.once or report["stopped_by_broker"] is not None:
+                print(json.dumps(report, sort_keys=True), flush=True)
+                return 0
+            time.sleep(args.interval)
+    except OSError as exc:
+        print(f"watchdog: operational error: {exc}", file=sys.stderr, flush=True)
+        return 1
 
 
 if __name__ == "__main__":

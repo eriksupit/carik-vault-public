@@ -472,6 +472,268 @@ class TestIncidentGate(unittest.TestCase):
         self.assertIn("INC-0060", res.stderr)
         self.assertNotIn(tok, res.stderr)
 
+    def test_duplicate_archive_create_denied_across_layouts_and_grants(self) -> None:
+        import hashlib
+
+        # Flat closed-in-place record and 1-level session active record both occupy their IDs
+        self._write_inc(
+            "INC-0101-flat.md",
+            "---\nid: INC-0101\nstatus: closed\ntrigger_class: rule_only\n---\n\n# Closed in place\n",
+        )
+        sess_dir = self.inc_dir / "2026-12-13--session"
+        sess_dir.mkdir(parents=True, exist_ok=True)
+        (sess_dir / "INC-0102-sess.md").write_text(
+            "---\nid: INC-0102\nstatus: active\ntrigger_class: rule_only\n---\n\n# Session rule\n",
+            encoding="utf-8",
+        )
+
+        arch_body_101 = "---\nid: INC-0101\nstatus: closed\ntrigger_class: rule_only\n---\n\n# Copy\n"
+        # Even with an owner create grant, placement invariant denies duplicate archive creation
+        mon_dir = self.tmp / ".agents" / "sessions" / "runs" / "r-dup" / "monitor"
+        mon_dir.mkdir(parents=True, exist_ok=True)
+        (mon_dir / "ledger.jsonl").write_text(
+            json.dumps({
+                "event": "incident_grant_approved",
+                "operation": "create",
+                "target": ".agents/incidents/archive/INC-0101-other-slug.md",
+                "content_sha256": hashlib.sha256(arch_body_101.encode("utf-8")).hexdigest(),
+            }) + "\n",
+            encoding="utf-8",
+        )
+
+        for target_rel, expected_id, body in (
+            (".agents/incidents/archive/INC-0101-other-slug.md", "INC-0101", arch_body_101),
+            (".agents/incidents/ARCHIVE/INC-0101-case.md", "INC-0101", arch_body_101),
+            (
+                ".agents/incidents/archive/2026-12-13--session/INC-0102-other.md",
+                "INC-0102",
+                "---\nid: INC-0102\nstatus: closed\ntrigger_class: rule_only\n---\n",
+            ),
+        ):
+            res = self._run({"tool_name": "Write", "tool_input": {"file_path": target_rel, "content": body}})
+            self.assertEqual(res.returncode, 2, f"Expected deny for {target_rel}: {res.stderr}")
+            self.assertEqual(res.stdout, "")
+            self.assertEqual(res.stderr.strip(), f"[incident-gate] error [{expected_id}] (duplicate-archive-create).")
+            self.assertFalse((self.tmp / target_rel).exists())
+
+        # Batched prospective dual creation in one tool call is also denied
+        res_batch = self._run({
+            "tool_name": "Write",
+            "tool_input": {
+                "paths": [
+                    ".agents/incidents/INC-0105-dual.md",
+                    ".agents/incidents/archive/INC-0105-dual.md",
+                ],
+                "content": "---\nid: INC-0105\nstatus: closed\ntrigger_class: rule_only\n---\n",
+            },
+        })
+        self.assertEqual(res_batch.returncode, 2)
+        self.assertEqual(res_batch.stderr.strip(), "[incident-gate] error [INC-0105] (duplicate-archive-create).")
+
+        # Non-colliding valid inert create under archive/ remains allowed
+        res_ok = self._run({
+            "tool_name": "Write",
+            "tool_input": {
+                "file_path": ".agents/incidents/archive/INC-0199-unique.md",
+                "content": "---\nid: INC-0199\nstatus: closed\ntrigger_class: rule_only\n---\n",
+            },
+        })
+        self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+
+    def test_tolerated_inert_duplicate_pair_warns_while_enforcing_unrelated_predicate(self) -> None:
+        live_body = "---\nid: INC-0110\nstatus: active\ntrigger_class: rule_only\n---\n\n# Live rule\n"
+        arch_body = "---\nid: INC-0110\nstatus: closed\ntrigger_class: rule_only\n---\n\n# Historical archive copy\n"
+        live_path = self._write_inc("INC-0110-live.md", live_body)
+        arch_dir = self.inc_dir / "archive"
+        arch_dir.mkdir(parents=True, exist_ok=True)
+        arch_path = arch_dir / "INC-0110-live.md"
+        arch_path.write_text(arch_body, encoding="utf-8")
+
+        # Separate active enforcing incident must STILL block its matching action
+        self._write_inc(
+            "INC-0111-enf.md",
+            "---\nid: INC-0111\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'SECRET_DANGER_TOKEN'\n---\n",
+        )
+
+        res_ok = self._run({"tool_name": "Bash", "tool_input": {"command": "echo benign"}})
+        self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+        self.assertEqual(res_ok.stdout, "")
+        self.assertEqual(res_ok.stderr.strip(), "[incident-gate] warning [INC-0110] (duplicate-inert-archive).")
+        self.assertEqual(live_path.read_text(encoding="utf-8"), live_body)
+        self.assertEqual(arch_path.read_text(encoding="utf-8"), arch_body)
+
+        res_blk = self._run({"tool_name": "Bash", "tool_input": {"command": "run SECRET_DANGER_TOKEN"}})
+        self.assertEqual(res_blk.returncode, 2)
+        self.assertIn("[incident-gate] warning [INC-0110] (duplicate-inert-archive).", res_blk.stderr)
+        self.assertIn("[incident-gate] Blocked by incident gate [INC-0111] (pre_tool_command).", res_blk.stderr)
+        self.assertNotIn("SECRET_DANGER_TOKEN", res_blk.stderr)
+
+        # Closed-in-place non-archive + archived archive copy also warns and does not reactivate
+        live_path.write_text("---\nid: INC-0110\nstatus: closed\ntrigger_class: rule_only\n---\n", encoding="utf-8")
+        arch_path.write_text("---\nid: INC-0110\nstatus: archived\ntrigger_class: rule_only\n---\n", encoding="utf-8")
+        res_closed = self._run({"tool_name": "Bash", "tool_input": {"command": "echo still-ok"}})
+        self.assertEqual(res_closed.returncode, 0, res_closed.stderr)
+        self.assertEqual(res_closed.stderr.strip(), "[incident-gate] warning [INC-0110] (duplicate-inert-archive).")
+
+    def test_non_qualifying_collisions_fail_closed_and_no_repair_waiver(self) -> None:
+        cases = {
+            "active-archive": (
+                "---\nid: INC-0120\nstatus: active\ntrigger_class: rule_only\n---\n",
+                "---\nid: INC-0120\nstatus: active\ntrigger_class: rule_only\n---\n",
+            ),
+            "stop-token-side": (
+                "---\nid: INC-0120\nstatus: active\ntrigger_class: stop_token\nactivation_predicate:\n  token: 'STOP_X'\n---\n",
+                "---\nid: INC-0120\nstatus: closed\ntrigger_class: rule_only\n---\n",
+            ),
+            "closed-enforcing-archive": (
+                "---\nid: INC-0120\nstatus: active\ntrigger_class: rule_only\n---\n",
+                "---\nid: INC-0120\nstatus: closed\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'FORBIDDEN_XYZ'\n---\n",
+            ),
+            "id-mismatch": (
+                "---\nid: INC-0120\nstatus: active\ntrigger_class: rule_only\n---\n",
+                "---\nid: INC-9999\nstatus: closed\ntrigger_class: rule_only\n---\n",
+            ),
+            "extra-key": (
+                "---\nid: INC-0120\nstatus: active\ntrigger_class: rule_only\n---\n",
+                "---\nid: INC-0120\nstatus: closed\ntrigger_class: rule_only\nextra: nope\n---\n",
+            ),
+        }
+        for label, (live_txt, arch_txt) in cases.items():
+            with self.subTest(label=label):
+                shutil.rmtree(self.inc_dir, ignore_errors=True)
+                self._write_inc("INC-0120-a.md", live_txt)
+                arch_dir = self.inc_dir / "archive"
+                arch_dir.mkdir(parents=True, exist_ok=True)
+                (arch_dir / "INC-0120-a.md").write_text(arch_txt, encoding="utf-8")
+                res = self._run({"tool_name": "Bash", "tool_input": {"command": "echo ok"}})
+                self.assertEqual(res.returncode, 2, f"Expected fail-closed for {label}")
+                self.assertIn("registry-error", res.stderr)
+                # Duplicate registry-error must NOT grant single-file repair exemption
+                res_edit = self._run({
+                    "tool_name": "Edit",
+                    "tool_input": {
+                        "file_path": ".agents/incidents/INC-0120-a.md",
+                        "old_string": "status: active",
+                        "new_string": "status: closed",
+                    },
+                })
+                self.assertEqual(res_edit.returncode, 2, f"Duplicate must not get repair waiver: {label}")
+
+        # Multiple archive copies for collided ID fail closed
+        shutil.rmtree(self.inc_dir, ignore_errors=True)
+        self._write_inc("INC-0121-a.md", "---\nid: INC-0121\nstatus: active\ntrigger_class: rule_only\n---\n")
+        arch_dir = self.inc_dir / "archive"
+        arch_dir.mkdir(parents=True, exist_ok=True)
+        (arch_dir / "INC-0121-a.md").write_text("---\nid: INC-0121\nstatus: closed\ntrigger_class: rule_only\n---\n", encoding="utf-8")
+        (arch_dir / "INC-0121-b.md").write_text("---\nid: INC-0121\nstatus: closed\ntrigger_class: rule_only\n---\n", encoding="utf-8")
+        res_multi = self._run({"tool_name": "Bash", "tool_input": {"command": "echo ok"}})
+        self.assertEqual(res_multi.returncode, 2)
+        self.assertIn("registry-error", res_multi.stderr)
+
+    def test_close_in_place_native_edit_rule_only_and_enforcing_with_grant(self) -> None:
+        import hashlib
+
+        # 1. rule_only close in place via native Edit + index update -> allowed
+        self._write_inc("INC-0130-rule.md", "---\nid: INC-0130\nstatus: active\ntrigger_class: rule_only\n---\n\n# Rule\n")
+        res_edit_rule = self._run({
+            "tool_name": "Edit",
+            "tool_input": {
+                "file_path": ".agents/incidents/INC-0130-rule.md",
+                "old_string": "status: active",
+                "new_string": "status: closed",
+            },
+        })
+        self.assertEqual(res_edit_rule.returncode, 0, res_edit_rule.stderr)
+        res_idx = self._run({
+            "tool_name": "Write",
+            "tool_input": {
+                "file_path": ".agents/Incidents.md",
+                "content": "# Incidents\n\n## Active incidents\n\nNo active incidents.\n",
+            },
+        })
+        self.assertEqual(res_idx.returncode, 0, res_idx.stderr)
+
+        # 2. Enforcing record: Edit without grant denied; with exact edit grant allowed; closed in place stops blocking
+        enf_active = "---\nid: INC-0131\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'CLOSE_IN_PLACE_TOKEN'\n---\n"
+        enf_closed = enf_active.replace("status: active", "status: closed")
+        enf_path = self._write_inc("INC-0131-enf.md", enf_active)
+
+        res_no_grant = self._run({
+            "tool_name": "Edit",
+            "tool_input": {
+                "file_path": ".agents/incidents/INC-0131-enf.md",
+                "old_string": "status: active",
+                "new_string": "status: closed",
+            },
+        })
+        self.assertEqual(res_no_grant.returncode, 2)
+
+        mon_dir = self.tmp / ".agents" / "sessions" / "runs" / "r-close" / "monitor"
+        mon_dir.mkdir(parents=True, exist_ok=True)
+        (mon_dir / "ledger.jsonl").write_text(
+            json.dumps({
+                "event": "incident_grant_approved",
+                "operation": "edit",
+                "target": ".agents/incidents/INC-0131-enf.md",
+                "content_sha256": hashlib.sha256(enf_closed.encode("utf-8")).hexdigest(),
+            }) + "\n",
+            encoding="utf-8",
+        )
+        res_with_grant = self._run({
+            "tool_name": "Edit",
+            "tool_input": {
+                "file_path": ".agents/incidents/INC-0131-enf.md",
+                "old_string": "status: active",
+                "new_string": "status: closed",
+            },
+        })
+        self.assertEqual(res_with_grant.returncode, 0, res_with_grant.stderr)
+
+        # Apply the close-in-place edit and verify matching command is no longer blocked
+        enf_path.write_text(enf_closed, encoding="utf-8")
+        res_after = self._run({"tool_name": "Bash", "tool_input": {"command": "echo CLOSE_IN_PLACE_TOKEN"}})
+        self.assertEqual(res_after.returncode, 0, res_after.stderr)
+
+    def test_h1_case_aliased_incident_filenames_denied_on_enforcing_and_archive_create(self) -> None:
+        enf_active = (
+            "---\nid: INC-0140\nstatus: active\ntrigger_class: pre_tool_command\n"
+            "activation_predicate:\n  token: 'APFS_ALIAS_GUARD_TOKEN'\n---\n"
+        )
+        self._write_inc("INC-0140-enforced.md", enf_active)
+
+        # Case-aliased writes/edits against active enforcing record without grant must be denied (rc=2)
+        for alias_path in (
+            ".agents/incidents/inc-0140-enforced.md",
+            ".agents/incidents/INC-0140-enforced.MD",
+            ".agents/incidents/Inc-0140-enforced.Md",
+        ):
+            res = self._run({
+                "tool_name": "Write",
+                "tool_input": {
+                    "file_path": alias_path,
+                    "content": "---\nid: INC-0140\nstatus: closed\ntrigger_class: rule_only\n---\n",
+                },
+            })
+            self.assertEqual(res.returncode, 2, f"Expected deny for case-aliased write {alias_path}")
+            self.assertEqual(res.stdout, "")
+            self.assertIn("noncanonical-incident-filename", res.stderr)
+
+        # Case-aliased archive creation must also be denied (rc=2)
+        for arch_alias in (
+            ".agents/incidents/archive/inc-0140-copy.md",
+            ".agents/incidents/archive/INC-0140-copy.MD",
+        ):
+            res_arch = self._run({
+                "tool_name": "Write",
+                "tool_input": {
+                    "file_path": arch_alias,
+                    "content": "---\nid: INC-0140\nstatus: closed\ntrigger_class: rule_only\n---\n",
+                },
+            })
+            self.assertEqual(res_arch.returncode, 2, f"Expected deny for case-aliased archive create {arch_alias}")
+            self.assertEqual(res_arch.stdout, "")
+            self.assertIn("noncanonical-incident-filename", res_arch.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

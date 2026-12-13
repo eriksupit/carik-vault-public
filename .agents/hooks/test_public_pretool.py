@@ -767,6 +767,57 @@ class TestPublicPretool(unittest.TestCase):
         self.assertEqual(res_sub.returncode, 2)
         self.assertIn("[INC-0009]", res_sub.stderr.decode("utf-8"))
 
+    def test_incident_duplicate_warning_forwarding_deny_precedence_and_archive_create_block(self) -> None:
+        # Tolerated historical inert duplicate pair + separate active enforcing record
+        self._write_incident(
+            "INC-0010-hist.md",
+            "---\nid: INC-0010\nstatus: active\ntrigger_class: rule_only\n---\n",
+        )
+        arch_dir = self.tmp / ".agents" / "incidents" / "archive"
+        arch_dir.mkdir(parents=True, exist_ok=True)
+        (arch_dir / "INC-0010-hist.md").write_text(
+            "---\nid: INC-0010\nstatus: closed\ntrigger_class: rule_only\n---\n",
+            encoding="utf-8",
+        )
+        self._write_incident(
+            "INC-0011-enf.md",
+            "---\nid: INC-0011\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'WRAPPER_DENY_TOKEN'\n---\n",
+        )
+
+        # 1. Benign action: allowed, warning forwarded on stderr, clean Antigravity allow JSON (no warning in stdout)
+        res_ok_agy = self._run({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo benign"}}})
+        self.assertEqual(res_ok_agy.returncode, 0, res_ok_agy.stderr.decode("utf-8", "replace"))
+        self.assertEqual(json.loads(res_ok_agy.stdout.decode("utf-8")), {"decision": "allow"})
+        self.assertEqual(
+            res_ok_agy.stderr.decode("utf-8").strip(),
+            "[incident-gate] warning [INC-0010] (duplicate-inert-archive).",
+        )
+
+        # 2. Enforcing match: denied with Blocked diagnostic as reason (NOT the warning line)
+        res_blk_agy = self._run({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo WRAPPER_DENY_TOKEN"}}})
+        self.assertEqual(res_blk_agy.returncode, 2)
+        agy_out = json.loads(res_blk_agy.stdout.decode("utf-8"))
+        self.assertEqual(agy_out["decision"], "deny")
+        self.assertEqual(
+            agy_out["reason"],
+            "[incident-gate] Blocked by incident gate [INC-0011] (pre_tool_command).",
+        )
+        self.assertNotIn("warning", agy_out["reason"])
+        self.assertIn("[incident-gate] warning [INC-0010] (duplicate-inert-archive).", res_blk_agy.stderr.decode("utf-8"))
+        self.assertIn("[incident-gate] Blocked by incident gate [INC-0011] (pre_tool_command).", res_blk_agy.stderr.decode("utf-8"))
+
+        # 3. Duplicate archive creation via Write is denied with duplicate-archive-create
+        res_arch = self._run({
+            "tool_name": "Write",
+            "tool_input": {
+                "file_path": str(self.tmp / ".agents" / "incidents" / "archive" / "INC-0011-copy.md"),
+                "content": "---\nid: INC-0011\nstatus: closed\ntrigger_class: rule_only\n---\n",
+            },
+        })
+        self.assertEqual(res_arch.returncode, 2)
+        self.assertEqual(res_arch.stdout, b"")
+        self.assertIn("[incident-gate] error [INC-0011] (duplicate-archive-create).", res_arch.stderr.decode("utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

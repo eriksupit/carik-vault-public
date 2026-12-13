@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 RAW_ROOT = Path(os.path.abspath(Path(__file__).parent.parent.parent))
 INCIDENTS_DIR = ROOT / ".agents" / "incidents"
 INCIDENT_PATTERN = re.compile(r"^INC-\d{4}-[\w-]+\.md$")
+INCIDENT_PATTERN_CI = re.compile(r"^INC-\d{4}-[\w-]+\.md$", re.IGNORECASE)
 
 VALID_STATUSES = frozenset({"active", "closed", "archived"})
 INERT_TRIGGER_CLASSES = frozenset({"rule_only", "stop_token"})
@@ -258,40 +259,113 @@ def iter_incident_files(incidents_dir: Path) -> List[Path]:
     return found
 
 
-def _collect_archive_ids(incidents_dir: Path) -> set[str]:
+def _collect_archive_candidates(incidents_dir: Path) -> Dict[str, List[Path]]:
+    """Collect all regular non-symlink INC-NNNN-*.md candidate paths under archive/ (flat + 1-level)."""
     archive_dir = incidents_dir / "archive"
     if not archive_dir.exists() or archive_dir.is_symlink() or not archive_dir.is_dir():
-        return set()
-    ids: set[str] = set()
+        return {}
+    by_id: Dict[str, List[Path]] = {}
     try:
         for entry in sorted(archive_dir.iterdir(), key=lambda p: p.name):
             if entry.is_symlink():
                 continue
             if entry.is_file() and INCIDENT_PATTERN.match(entry.name):
-                ids.add(_derive_id(entry.name))
+                by_id.setdefault(_derive_id(entry.name), []).append(entry)
             elif entry.is_dir():
                 for sub in sorted(entry.iterdir(), key=lambda p: p.name):
                     if not sub.is_symlink() and sub.is_file() and INCIDENT_PATTERN.match(sub.name):
-                        ids.add(_derive_id(sub.name))
+                        by_id.setdefault(_derive_id(sub.name), []).append(sub)
     except OSError as exc:
         raise GateError("registry-error") from exc
-    return ids
+    return by_id
+
+
+def _read_regular_nofollow(path: Path) -> str:
+    """Read a regular non-symlink UTF-8 file inside ROOT without following symlinks."""
+    rel = path.relative_to(ROOT).as_posix()
+    parts = tuple(p for p in rel.split("/") if p)
+    if not _has_no_symlink_components(parts):
+        raise OSError("symlink component detected")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(str(path), flags)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError("not a regular file")
+        raw = stream.read()
+    return raw.decode("utf-8-sig", errors="strict")
+
+
+def _validate_inert_duplicate_member(
+    path: Path,
+    expected_id: str,
+    *,
+    require_archive_status: bool,
+) -> Dict[str, Any]:
+    """Strictly verify one side of a tolerated cross-location rule_only duplicate pair."""
+    rel_path = path.relative_to(ROOT).as_posix()
+    content = _read_regular_nofollow(path)
+    meta = parse_simple_yaml(content)
+    if set(meta.keys()) != {"id", "status", "trigger_class"}:
+        raise ValueError("unexpected frontmatter keys for inert duplicate exception")
+    if meta.get("id") != expected_id:
+        raise ValueError("frontmatter id mismatch")
+    if meta.get("trigger_class") != "rule_only":
+        raise ValueError("duplicate exception is restricted to rule_only")
+    rec = _validate_record(meta, path.name, rel_path)
+    if require_archive_status and rec["status"] not in ("closed", "archived"):
+        raise ValueError("archive copy must be closed or archived")
+    return rec
 
 
 def load_incidents() -> List[Dict[str, Any]]:
-    """Load and validate active INC-NNNN-*.md records (flat + 1-level session subfolders) with global ID uniqueness."""
+    """Load and validate non-archive INC-NNNN-*.md records with global ID uniqueness.
+
+    Tolerates ONLY a tightly defined historical cross-location duplicate pair
+    (1 non-archive + 1 archive copy, both strictly verified rule_only with matching
+    frontmatter/filename ID, no activation_predicate, and archive status closed|archived),
+    emitting one fixed redacted stderr warning per qualified ID and retaining only the
+    non-archive record.
+    """
     files = iter_incident_files(INCIDENTS_DIR)
     if not files:
         return []
 
-    seen_ids = _collect_archive_ids(INCIDENTS_DIR)
+    non_archive_by_id: Dict[str, List[Path]] = {}
+    for entry in files:
+        non_archive_by_id.setdefault(_derive_id(entry.name), []).append(entry)
+
+    # Two non-archive files sharing an ID always fail closed (even if an archive copy also exists).
+    for inc_id, entries in non_archive_by_id.items():
+        if len(entries) > 1:
+            raise GateError("registry-error", inc_id)
+
+    archive_by_id = _collect_archive_candidates(INCIDENTS_DIR)
     incidents: List[Dict[str, Any]] = []
+    warned_ids: set[str] = set()
+
     for entry in files:
         inc_id = _derive_id(entry.name)
         rel_path = entry.relative_to(ROOT).as_posix()
-        if inc_id in seen_ids:
-            raise GateError("registry-error", inc_id, rel_path)
-        seen_ids.add(inc_id)
+        arch_paths = archive_by_id.get(inc_id, [])
+
+        if arch_paths:
+            if len(arch_paths) != 1:
+                raise GateError("registry-error", inc_id)
+            try:
+                non_arch_rec = _validate_inert_duplicate_member(
+                    entry, inc_id, require_archive_status=False
+                )
+                _validate_inert_duplicate_member(
+                    arch_paths[0], inc_id, require_archive_status=True
+                )
+            except Exception as exc:
+                raise GateError("registry-error", inc_id) from exc
+            if inc_id not in warned_ids:
+                warned_ids.add(inc_id)
+                sys.stderr.write(f"[incident-gate] warning [{inc_id}] (duplicate-inert-archive).\n")
+            incidents.append(non_arch_rec)
+            continue
 
         try:
             content = entry.read_text(encoding="utf-8-sig", errors="strict")
@@ -390,6 +464,59 @@ def _is_derived_index_rel(rel: str) -> bool:
         and parts[2] != "archive"
         and parts[3] == "index.md"
     )
+
+
+def _archive_record_id_from_rel(rel: str) -> Optional[str]:
+    """If `rel` targets an INC-NNNN-*.md path under .agents/incidents/archive/ (case-insensitive), return its ID."""
+    parts = tuple(p for p in rel.split("/") if p)
+    if len(parts) >= 4 and parts[0].casefold() == ".agents" and parts[1].casefold() == "incidents" and parts[2].casefold() == "archive":
+        if INCIDENT_PATTERN.match(parts[-1]):
+            return _derive_id(parts[-1])
+    return None
+
+
+def _non_archive_record_id_from_rel(rel: str) -> Optional[str]:
+    """If `rel` targets a flat or 1-level non-archive INC-NNNN-*.md path, return its ID."""
+    parts = tuple(p for p in rel.split("/") if p)
+    if len(parts) in (3, 4) and parts[0].casefold() == ".agents" and parts[1].casefold() == "incidents":
+        if len(parts) == 4 and parts[2].casefold() == "archive":
+            return None
+        if INCIDENT_PATTERN.match(parts[-1]):
+            return _derive_id(parts[-1])
+    return None
+
+
+def _preflight_duplicate_archive_create(rels: List[str]) -> None:
+    """Deny case-aliased incident filenames and creating a new archive INC-NNNN-*.md when that ID exists in non-archive dir or same batch."""
+    proposed_new_archive: List[Tuple[str, str]] = []
+    proposed_new_non_archive_ids: set[str] = set()
+
+    for rel in rels:
+        fname = Path(rel).name
+        if INCIDENT_PATTERN_CI.match(fname) and not INCIDENT_PATTERN.match(fname):
+            raise GateError("noncanonical-incident-filename")
+        disk_path = ROOT / rel
+        if disk_path.exists() or disk_path.is_symlink():
+            continue
+        arch_id = _archive_record_id_from_rel(rel)
+        if arch_id is not None:
+            proposed_new_archive.append((arch_id, rel))
+            continue
+        live_id = _non_archive_record_id_from_rel(rel)
+        if live_id is not None:
+            proposed_new_non_archive_ids.add(live_id)
+
+    if not proposed_new_archive:
+        return
+
+    for arch_id, _rel in proposed_new_archive:
+        if arch_id in proposed_new_non_archive_ids:
+            raise GateError("duplicate-archive-create", arch_id)
+
+    existing_non_archive_ids = {_derive_id(p.name) for p in iter_incident_files(INCIDENTS_DIR)}
+    for arch_id, _rel in proposed_new_archive:
+        if arch_id in existing_non_archive_ids:
+            raise GateError("duplicate-archive-create", arch_id)
 
 
 def _has_owner_incident_grant(operation: str, target_rel: str, post_content: Optional[str]) -> bool:
@@ -621,12 +748,18 @@ def _is_repair_exempt(
             return False
         rels.append(rel)
 
+    # Placement invariant: deny creating a new archive file when the same ID exists
+    # in the non-archive directory (or is proposed in the same batch). Not grant-overridable.
+    _preflight_duplicate_archive_create(rels)
+
     for rel in rels:
         if _is_derived_index_rel(rel):
             continue
 
         disk_path = ROOT / rel
         fname = Path(rel).name
+        if INCIDENT_PATTERN_CI.match(fname) and not INCIDENT_PATTERN.match(fname):
+            return False
         is_record = bool(INCIDENT_PATTERN.match(fname))
         if not is_record:
             continue
@@ -817,7 +950,7 @@ def main() -> None:
                 if tool_name in READ_ONLY_TOOLS:
                     _emit_error(err)
                     sys.exit(0)
-                if err.path and _is_repair_exempt(tool_name, paths, tool_input, corrupted_path=err.path):
+                if err.error_class == "corrupted-record" and err.path and _is_repair_exempt(tool_name, paths, tool_input, corrupted_path=err.path):
                     sys.exit(0)
                 raise
 
