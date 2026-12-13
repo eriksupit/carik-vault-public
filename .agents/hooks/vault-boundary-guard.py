@@ -68,6 +68,7 @@ import os
 import re
 import shlex
 import sys
+import unicodedata
 from pathlib import Path
 
 VAULT = Path(__file__).resolve().parent.parent.parent
@@ -128,6 +129,28 @@ KNOWN_WRITE_TOOLS = {
     "write_to_file", "write_file",
     "replace_file_content", "multi_replace_file_content", "edit_file",
 }
+
+# Runtime-managed artifact tools (lowercased) whose output path is controlled by
+# the host runtime rather than a caller-supplied path parameter.
+RUNTIME_MANAGED_ARTIFACT_TOOLS = {"generate_image"}
+RUNTIME_ARTIFACT_ALLOWED_KEYS = frozenset({"Prompt", "ImageName", "AspectRatio", "ImagePaths"})
+IMAGE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+ALLOWED_IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
+MAX_IMAGE_PATHS = 16
+
+
+def _norm_case(s: str) -> str:
+    return unicodedata.normalize("NFC", s).casefold()
+
+
+def _relative_to_norm(p: Path, base: Path) -> str | None:
+    p_norm = _norm_case(p.as_posix()).rstrip("/")
+    base_norm = _norm_case(base.as_posix()).rstrip("/")
+    if p_norm == base_norm:
+        return ""
+    if p_norm.startswith(base_norm + "/"):
+        return p_norm[len(base_norm) + 1:]
+    return None
 
 PATCH_HEADER_RE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File:\s*(.+)$", re.MULTILINE)
 PATCH_MOVE_RE = re.compile(r"^\*\*\* Move to:\s*(.+)$", re.MULTILINE)
@@ -325,7 +348,7 @@ def memory_mirror_prefix() -> str:
 
 
 USER_ROOT = str(Path.home().parent)
-PATH_TOKEN = re.compile(re.escape(USER_ROOT) + r"/[^\s'\"`,;:()\[\]{}<>|&]+")
+PATH_TOKEN = re.compile(re.escape(USER_ROOT) + r"/[^\s'\"`,;:()\[\]{}<>|&]+", re.IGNORECASE)
 TILDE_TOKEN = re.compile(r"~[^\s'\"`,;:()\[\]{}<>|&]*")
 
 
@@ -361,27 +384,43 @@ INLINE_MUTATION_PATTERNS = re.compile(
 
 def is_allow_external_target(path_str: str) -> bool:
     try:
-        p = Path(path_str.strip().strip("'\""))
-        if not p.is_absolute():
-            p = (VAULT / p).resolve()
-        else:
-            p = p.resolve()
-        return p == (VAULT / ".agents" / "allow-external").resolve()
+        raw = path_str.strip().strip("'\"")
+        if not raw:
+            return False
+        p = Path(raw).expanduser()
+        lexical = Path(os.path.abspath(p if p.is_absolute() else VAULT / p))
+        try:
+            resolved = lexical.resolve()
+        except Exception:
+            resolved = lexical
+        target_lex = _norm_case(os.path.abspath(VAULT / ".agents" / "allow-external"))
+        target_res = _norm_case(str((VAULT / ".agents" / "allow-external").resolve()))
+        return (
+            _norm_case(str(lexical)) in (target_lex, target_res)
+            or _norm_case(str(resolved)) in (target_lex, target_res)
+        )
     except Exception:
         return False
 
 
 def is_foreign_sessions_target(path_str: str) -> bool:
     try:
-        p = Path(path_str.strip().strip("'\""))
-        if not p.is_absolute():
-            p = (VAULT / p).resolve()
-        else:
-            p = p.resolve()
-        p_str = str(p)
-        vault_sessions = str((VAULT / ".agents" / "sessions").resolve())
-        if "/.agents/sessions" in p_str and not p_str.startswith(vault_sessions):
-            return True
+        raw = path_str.strip().strip("'\"")
+        if not raw:
+            return False
+        p = Path(raw).expanduser()
+        lexical = Path(os.path.abspath(p if p.is_absolute() else VAULT / p))
+        try:
+            resolved = lexical.resolve()
+        except Exception:
+            resolved = lexical
+        vault_sessions_norm = _norm_case(str((VAULT / ".agents" / "sessions").resolve()))
+        for cand in (lexical, resolved):
+            p_norm = _norm_case(cand.as_posix())
+            if "/.agents/sessions" in p_norm and not (
+                p_norm == vault_sessions_norm or p_norm.startswith(vault_sessions_norm + "/")
+            ):
+                return True
         return False
     except Exception:
         return False
@@ -428,12 +467,16 @@ def is_external(token: str, prefixes: list[str], cwd: Path | None = None) -> boo
             candidate = str(Path(candidate).resolve())
         except Exception:
             pass
-    if not candidate.startswith(USER_ROOT + os.sep):
+    cand_norm = _norm_case(candidate)
+    user_root_norm = _norm_case(USER_ROOT + os.sep)
+    if not cand_norm.startswith(user_root_norm):
         return False
-    if any(candidate.startswith(p) for p in ALWAYS_ALLOWED):
+    if any(cand_norm.startswith(_norm_case(p)) for p in ALWAYS_ALLOWED):
         return False
     return not any(
-        candidate == p or candidate.startswith(p.rstrip(os.sep) + os.sep) for p in prefixes
+        cand_norm == _norm_case(p.rstrip(os.sep))
+        or cand_norm.startswith(_norm_case(p.rstrip(os.sep)) + os.sep)
+        for p in prefixes
     )
 
 
@@ -570,29 +613,106 @@ def _is_sensitive_external_path(path_str: str) -> bool:
 
     home_lexical = Path(os.path.abspath(Path.home()))
     home_resolved = Path.home().resolve()
+    safe_subs_norm = tuple(_norm_case(sub) for sub in SAFE_HOME_SUBDIRS)
+    sens_dirs_norm = tuple(_norm_case(d) for d in SENSITIVE_HOME_DIRS)
+    sens_files_norm = frozenset(_norm_case(f) for f in SENSITIVE_HOME_FILES)
 
     for p in (lexical, resolved):
-        name = p.name
-        if name == ".env" or name.startswith(".env."):
+        name_norm = _norm_case(p.name)
+        if name_norm == ".env" or name_norm.startswith(".env."):
             return True
-        if ".agents/allow-external" in p.as_posix():
+        if ".agents/allow-external" in _norm_case(p.as_posix()):
             return True
         for home in (home_lexical, home_resolved):
-            try:
-                rel = p.relative_to(home)
-            except ValueError:
+            rel_posix = _relative_to_norm(p, home)
+            if rel_posix is None:
                 continue
-            parts = rel.parts
-            if not parts:
+            if not rel_posix:
                 return True
-            rel_posix = rel.as_posix()
-            if any(rel_posix == sub or rel_posix.startswith(sub + "/") for sub in SAFE_HOME_SUBDIRS):
+            if any(rel_posix == sub or rel_posix.startswith(sub + "/") for sub in safe_subs_norm):
                 continue
-            if any(rel_posix == d or rel_posix.startswith(d + "/") for d in SENSITIVE_HOME_DIRS):
+            if any(rel_posix == d or rel_posix.startswith(d + "/") for d in sens_dirs_norm):
                 return True
-            if len(parts) == 1 and parts[0] in SENSITIVE_HOME_FILES:
+            if "/" not in rel_posix and rel_posix in sens_files_norm:
                 return True
     return False
+
+
+def _is_inside_allowed_media_root(p: Path) -> bool:
+    vault_lexical = Path(os.path.abspath(VAULT))
+    vault_resolved = VAULT.resolve()
+    for vroot in (vault_lexical, vault_resolved):
+        rel_v = _relative_to_norm(p, vroot)
+        if rel_v is not None and rel_v != "":
+            return True
+
+    home_lexical = Path(os.path.abspath(Path.home()))
+    home_resolved = Path.home().resolve()
+    safe_subs_norm = tuple(_norm_case(sub) for sub in SAFE_HOME_SUBDIRS)
+    for home in (home_lexical, home_resolved):
+        rel_h = _relative_to_norm(p, home)
+        if rel_h is None or not rel_h:
+            continue
+        if any(rel_h == sub or rel_h.startswith(sub + "/") for sub in safe_subs_norm):
+            return True
+    return False
+
+
+def _validate_runtime_managed_artifact(tool: str, raw_input: object) -> tuple[bool, str]:
+    if not isinstance(raw_input, dict):
+        return False, "input must be a JSON object"
+    unknown_keys = set(raw_input.keys()) - RUNTIME_ARTIFACT_ALLOWED_KEYS
+    if unknown_keys:
+        return False, "unsupported argument keys"
+
+    prompt = raw_input.get("Prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        return False, "Prompt must be a non-empty string"
+
+    if "AspectRatio" in raw_input:
+        aspect = raw_input.get("AspectRatio")
+        if not isinstance(aspect, str) or not aspect.strip():
+            return False, "AspectRatio must be a non-empty string"
+
+    if "ImageName" in raw_input:
+        img_name = raw_input.get("ImageName")
+        if not isinstance(img_name, str) or not IMAGE_NAME_RE.fullmatch(img_name):
+            return False, "ImageName failed allowlist"
+
+    if "ImagePaths" in raw_input:
+        raw_paths = raw_input.get("ImagePaths")
+        if isinstance(raw_paths, str):
+            if not raw_paths.strip():
+                return False, "ImagePaths string must be non-empty"
+            path_items: list[str] = [raw_paths]
+        elif isinstance(raw_paths, list):
+            if len(raw_paths) > MAX_IMAGE_PATHS:
+                return False, "ImagePaths exceeds maximum item count"
+            path_items = []
+            for item in raw_paths:
+                if not isinstance(item, str) or not item.strip():
+                    return False, "ImagePaths elements must be non-empty strings"
+                path_items.append(item)
+        else:
+            return False, "ImagePaths must be a string or list of strings"
+
+        for item in path_items:
+            if "\x00" in item:
+                return False, "ImagePaths contains invalid control character"
+            if _is_sensitive_external_path(item):
+                return False, "ImagePaths targets sensitive path"
+            expanded = Path(item.strip()).expanduser()
+            lexical = Path(os.path.abspath(expanded if expanded.is_absolute() else VAULT / expanded))
+            try:
+                resolved = lexical.resolve()
+            except Exception:
+                return False, "ImagePaths resolution failed"
+            if not _is_inside_allowed_media_root(lexical) or not _is_inside_allowed_media_root(resolved):
+                return False, "ImagePaths outside allowed vault or brain roots"
+            if _norm_case(lexical.suffix) not in ALLOWED_IMAGE_EXTENSIONS or _norm_case(resolved.suffix) not in ALLOWED_IMAGE_EXTENSIONS:
+                return False, "ImagePaths requires allowed image extension"
+
+    return True, "ok"
 
 
 def _parse_cli_mode() -> tuple[bool, str]:
@@ -661,6 +781,17 @@ def main() -> int:
 
     tool = str(tool_raw or "").lower()
     if tool in READ_ONLY_TOOLS:
+        return 0
+
+    if tool in RUNTIME_MANAGED_ARTIFACT_TOOLS:
+        try:
+            ok, reason = _validate_runtime_managed_artifact(tool, raw_input)
+        except Exception:
+            sys.stderr.write("Blocked: runtime-managed artifact validation error.\n")
+            return 2
+        if not ok:
+            sys.stderr.write(f"Blocked: runtime-managed artifact rejected ({reason}).\n")
+            return 2
         return 0
 
     tool_input = raw_input if isinstance(raw_input, dict) else {}

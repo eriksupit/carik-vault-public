@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 ROOT_PAKET = Path(__file__).resolve().parents[2]
@@ -62,7 +63,24 @@ HARD_DENY_STDERR_MARKERS = (
     "dynamic variable or substitution",
     "unrecognized tool",
     "called without valid target path",
+    "runtime-managed artifact",
 )
+
+RUNTIME_MANAGED_ARTIFACT_TOOLS = {"generate_image"}
+
+
+def _norm_case(s: str) -> str:
+    return unicodedata.normalize("NFC", s).casefold()
+
+
+def _relative_to_norm(p: Path, base: Path) -> str | None:
+    p_norm = _norm_case(p.as_posix()).rstrip("/")
+    base_norm = _norm_case(base.as_posix()).rstrip("/")
+    if p_norm == base_norm:
+        return ""
+    if p_norm.startswith(base_norm + "/"):
+        return p_norm[len(base_norm) + 1:]
+    return None
 
 ANTIGRAVITY_TOOL_MAP = {
     "run_command": "Bash",
@@ -350,27 +368,27 @@ def _is_sensitive_external_path(path_str: str) -> bool:
 
     home_lexical = Path(os.path.abspath(Path.home()))
     home_resolved = Path.home().resolve()
+    safe_subs_norm = tuple(_norm_case(sub) for sub in SAFE_HOME_SUBDIRS)
+    sens_dirs_norm = tuple(_norm_case(d) for d in SENSITIVE_HOME_DIRS)
+    sens_files_norm = frozenset(_norm_case(f) for f in SENSITIVE_HOME_FILES)
 
     for p in (lexical, resolved):
-        name = p.name
-        if name == ".env" or name.startswith(".env."):
+        name_norm = _norm_case(p.name)
+        if name_norm == ".env" or name_norm.startswith(".env."):
             return True
-        if ".agents/allow-external" in p.as_posix():
+        if ".agents/allow-external" in _norm_case(p.as_posix()):
             return True
         for home in (home_lexical, home_resolved):
-            try:
-                rel = p.relative_to(home)
-            except ValueError:
+            rel_posix = _relative_to_norm(p, home)
+            if rel_posix is None:
                 continue
-            parts = rel.parts
-            if not parts:
+            if not rel_posix:
                 return True
-            rel_posix = rel.as_posix()
-            if any(rel_posix == sub or rel_posix.startswith(sub + "/") for sub in SAFE_HOME_SUBDIRS):
+            if any(rel_posix == sub or rel_posix.startswith(sub + "/") for sub in safe_subs_norm):
                 continue
-            if any(rel_posix == d or rel_posix.startswith(d + "/") for d in SENSITIVE_HOME_DIRS):
+            if any(rel_posix == d or rel_posix.startswith(d + "/") for d in sens_dirs_norm):
                 return True
-            if len(parts) == 1 and parts[0] in SENSITIVE_HOME_FILES:
+            if "/" not in rel_posix and rel_posix in sens_files_norm:
                 return True
     return False
 
@@ -406,6 +424,10 @@ def _normalize_payload(raw: dict) -> tuple[bool, str, dict, dict]:
         tc = raw["toolCall"]
         raw_name = str(tc.get("name") or "")
         raw_args = tc.get("args")
+        if raw_name.lower() in RUNTIME_MANAGED_ARTIFACT_TOOLS:
+            if isinstance(raw_args, dict):
+                return True, raw_name, dict(raw_args), {}
+            return True, raw_name, {}, {"_invalid_runtime_artifact_args": True}
         args = raw_args if isinstance(raw_args, dict) else ({"patch": raw_args} if isinstance(raw_args, str) else {})
         canon_tool = ANTIGRAVITY_TOOL_MAP.get(raw_name, raw_name)
         canon_input: dict[str, str] = {}
@@ -467,6 +489,11 @@ def _normalize_payload(raw: dict) -> tuple[bool, str, dict, dict]:
 
     # Claude Code / Codex envelope
     raw_name = str(raw.get("tool_name") or raw.get("tool") or "")
+    if raw_name.lower() in RUNTIME_MANAGED_ARTIFACT_TOOLS:
+        raw_tinput = raw.get("tool_input") if "tool_input" in raw else raw.get("input")
+        if isinstance(raw_tinput, dict):
+            return False, raw_name, dict(raw_tinput), {}
+        return False, raw_name, {}, {"_invalid_runtime_artifact_args": True}
     tinput = raw.get("tool_input")
     if isinstance(tinput, str):
         tinput = {"patch": tinput}
@@ -695,6 +722,11 @@ def main() -> int:
         return 0
 
     is_agy, canon_tool, canon_input, persist = _normalize_payload(raw_payload)
+    if canon_tool.lower() in RUNTIME_MANAGED_ARTIFACT_TOOLS and persist.get("_invalid_runtime_artifact_args"):
+        reason = "Blocked: runtime-managed artifact input must be a JSON object."
+        sys.stderr.write(f"{reason}\n")
+        _emit_antigravity(is_agy, "deny", reason)
+        return 2
     canonical_payload = {"tool_name": canon_tool, "tool_input": canon_input}
     claude_ask_targets: list[str] | None = None
 
@@ -721,13 +753,24 @@ def main() -> int:
             _emit_antigravity(is_agy, "deny", reason)
             return 2
 
-    # (c) interview_credential_redactor.py — fail-closed scan on persisted post-image
+    # (c) interview_credential_redactor.py — fail-closed scan on persisted post-image or runtime-managed Prompt
     if canon_tool in WRITE_TOOLS:
         try:
             redactor = _load_redactor()
             post_bytes = _project_post_image_bytes(canon_tool, persist)
             if post_bytes is not None:
                 redactor.assert_destination_safe(post_bytes)
+        except Exception as exc:
+            family = getattr(exc, "family", "scanner-failure")
+            sys.stderr.write(f"{family}\n")
+            _emit_antigravity(is_agy, "deny", family)
+            return 2
+    elif canon_tool.lower() in RUNTIME_MANAGED_ARTIFACT_TOOLS:
+        try:
+            redactor = _load_redactor()
+            prompt_val = canon_input.get("Prompt")
+            if isinstance(prompt_val, str):
+                redactor.assert_destination_safe(prompt_val.encode("utf-8"))
         except Exception as exc:
             family = getattr(exc, "family", "scanner-failure")
             sys.stderr.write(f"{family}\n")

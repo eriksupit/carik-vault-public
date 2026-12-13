@@ -176,16 +176,33 @@ CANONICAL_TOOL = {
     "edit_file": "Edit",
 }
 
+RUNTIME_MANAGED_ARTIFACT_TOOLS = {"generate_image"}
+
+
+def _load_redactor():
+    spec = _ilu.spec_from_file_location("interview_credential_redactor", HOOKS / "interview_credential_redactor.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("redactor-load-error")
+    mod = _ilu.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
 
 def handle_pre_tool(payload: dict) -> int:
     tool_call = payload.get("toolCall") or {}
-    tool_name = tool_call.get("name", "")
-    args = tool_call.get("args") or {}
+    tool_name = str(tool_call.get("name") or "")
+    raw_args = tool_call.get("args")
+    is_runtime_media = tool_name.lower() in RUNTIME_MANAGED_ARTIFACT_TOOLS
+    args = raw_args if isinstance(raw_args, dict) else {}
     session_id = str(payload.get("conversationId", "unknown"))
 
     # Convert to Claude-shaped payload for canonical hooks
-    translated_input: dict[str, str] = {}
-    if tool_name == "run_command":
+    translated_input: dict[str, object] = {}
+    tool_input_out: object = translated_input
+    if is_runtime_media:
+        tool_input_out = dict(raw_args) if isinstance(raw_args, dict) else raw_args
+    elif tool_name == "run_command":
         translated_input["command"] = str(args.get("CommandLine", ""))
     elif tool_name in ("write_to_file", "replace_file_content", "multi_replace_file_content"):
         translated_input["file_path"] = str(args.get("TargetFile", ""))
@@ -216,8 +233,8 @@ def handle_pre_tool(payload: dict) -> int:
     transcript_path = resolve_transcript_path(payload)
     claude_payload = {
         "session_id": session_id,
-        "tool_name": CANONICAL_TOOL.get(tool_name, tool_name),
-        "tool_input": translated_input,
+        "tool_name": tool_name if is_runtime_media else CANONICAL_TOOL.get(tool_name, tool_name),
+        "tool_input": tool_input_out,
         "transcript_path": transcript_path,
     }
 
@@ -231,9 +248,25 @@ def handle_pre_tool(payload: dict) -> int:
     for gate in gates:
         gate_args = ["--interactive-approval", "--runtime=antigravity"] if gate == "vault-boundary-guard.py" else None
         res = run_canonical_hook(gate, claude_payload, args=gate_args)
+        if res is None and is_runtime_media and gate == "vault-boundary-guard.py":
+            sys.stdout.write(json.dumps({"decision": "deny", "reason": "Blocked: runtime-managed artifact validator unavailable."}))
+            return 0
         if res is not None and res.returncode != 0:
             err_msg = res.stderr.strip() or f"Operation denied by {gate}"
             sys.stdout.write(json.dumps({"decision": "deny", "reason": err_msg}))
+            return 0
+
+    if is_runtime_media:
+        try:
+            prompt_val = raw_args.get("Prompt") if isinstance(raw_args, dict) else None
+            if isinstance(prompt_val, str):
+                redactor = _load_redactor()
+                redactor.assert_destination_safe(prompt_val.encode("utf-8"))
+        except Exception as exc:
+            family = getattr(exc, "family", "scanner-failure")
+            sys.stdout.write(
+                json.dumps({"decision": "deny", "reason": f"Blocked: runtime-managed artifact prompt rejected ({family})."})
+            )
             return 0
 
     sys.stdout.write(json.dumps({"decision": "allow"}))

@@ -77,6 +77,10 @@ Untuk mencatat kesalahan yang berulang, ketik `/incident` atau â€œcatat insidenâ
 
 Untuk pembagian kerja multi-peran melalui `.agents/SOUL.md` (sebagai preset opsional *Session Brief*): di lingkungan CLI dengan Herdr (`HERDR_ENV=1`) tim berjalan lewat `pane-management` dan *Reference Monitor*; di aplikasi desktop atau ADE yang mendukung *subagent* (Antigravity App, Claude Code, Codex, Cursor, Pi/OMP) agen mendelegasikan peran lewat *subagent*; sedangkan di aplikasi GUI awam tanpa *subagent* bawaan (ChatGPT Desktop, Claude Cowork, DeepSeek Harness), agen menjalankan peran yang dibutuhkan secara berurutan di satu utas percakapan atau lewat batas sesi chat baru tanpa Python. Pada jalur Tier 2 (*subagent*) dan Tier 3 (GUI awam), `write_envelope` serta perluasannya bersifat `advisory`, dikonfirmasi pemilik lewat chat, dan dicatat dengan `enforcement_achieved = harness-allowlist | honor` tanpa *respawn* SBPL.
 
+## 4. Penyimpanan Gambar dan Video Buatan AI Lintas Harness
+
+Saat Anda meminta agen membuat gambar atau video di aplikasi desktop maupun CLI (misalnya Antigravity atau ChatGPT Work Desktop), perlakukan folder keluaran bawaan aplikasi (seperti `generated_images/` atau folder internal aplikasi) sebagai *inbox* sementara, bukan arsip utama. Simpan berkas media ke folder aset proyek atau fallback `work/assets/generated-media/` bersama catatan metadata `.md` huruf kecil berpasangan, atau simpan biner ke Google Drive/Dropbox atas arahan Anda sambil tetap mencatat tautan dan riwayatnya di dalam vault. Prosedur lengkap 100% tanpa Python tersedia di [generated-media.md](../.agents/skills/harness-aware/references/generated-media.md).
+
 ## Bacaan Lanjutan
 
 - Untuk memahami cara kerja empat elemen sistem dan solusi delapan kendala harian, baca [01-CARA-KERJA-DAN-DIAGNOSIS.md](01-CARA-KERJA-DAN-DIAGNOSIS.md).

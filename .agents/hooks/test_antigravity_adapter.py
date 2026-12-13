@@ -355,6 +355,82 @@ class TestAntigravityTranscriptResolution(unittest.TestCase):
         steps2 = out2.get("injectSteps", [])
         self.assertFalse(any("[INC-0099]" in s.get("ephemeralMessage", "") for s in steps2))
 
+    def test_generate_image_allow_deny_credential_and_case_alias_matrix(self):
+        test_home = Path(self.env["HOME"])
+        # Valid text-only and multi-reference ImagePaths
+        for args in (
+            {"Prompt": "minimal architectural diagram", "ImageName": "arch_diag_1", "AspectRatio": "16:9"},
+            {"Prompt": "minimal icon", "ImagePaths": ["work/ref.png"]},
+            {"Prompt": "combine refs", "ImagePaths": [str(test_home / ".gemini" / "antigravity" / "brain" / "c1" / "ref.png")]},
+        ):
+            rc, out, _ = run_adapter(
+                "pre-tool",
+                {"conversationId": CONVERSATION_ID, "toolCall": {"name": "generate_image", "args": args}},
+                self.env,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(out.get("decision"), "allow", f"unexpected deny for {args}: {out}")
+
+        # Invalid args (H2, M2, M3, G3)
+        for bad_args in (
+            ["not-a-dict"],
+            "not-a-dict",
+            None,
+            {"Prompt": "hi", "ImageName": ["../../.ssh/x"]},
+            {"Prompt": "hi", "ImageName": ".env"},
+            {"Prompt": "hi", "OutputPath": "/tmp/out.png"},
+            {"Prompt": "hi", "ImagePaths": [str(test_home / ".SSH" / "id.png")]},
+            {"Prompt": "hi", "ImagePaths": ["work/ok.png", "work/secret.txt"]},
+        ):
+            rc, out, _ = run_adapter(
+                "pre-tool",
+                {"conversationId": CONVERSATION_ID, "toolCall": {"name": "generate_image", "args": bad_args}},
+                self.env,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(out.get("decision"), "deny", f"expected deny for {bad_args}: {out}")
+            self.assertIn("runtime-managed artifact", out.get("reason", "").lower())
+
+        # M4: synthetic credential in Prompt rejected fail-closed
+        synth_cred = "Render this header: " + "Authorization: " + "Bearer " + ("A" * 32)
+        rc_cred, out_cred, _ = run_adapter(
+            "pre-tool",
+            {"conversationId": CONVERSATION_ID, "toolCall": {"name": "generate_image", "args": {"Prompt": synth_cred}}},
+            self.env,
+        )
+        self.assertEqual(rc_cred, 0)
+        self.assertEqual(out_cred.get("decision"), "deny")
+        self.assertIn("runtime-managed artifact", out_cred.get("reason", "").lower())
+
+        # N1 & N2 via Antigravity adapter (use real HOME so /tmp ALWAYS_ALLOWED does not mask N1)
+        real_home = Path.home()
+        upper_home = str(real_home.parent).upper() + "/" + real_home.name
+        n_env = {**self.env, "HOME": str(real_home)}
+        for bad_target in (f"{upper_home}/.zshrc", ".agents/ALLOW-EXTERNAL"):
+            rc_n, out_n, _ = run_adapter(
+                "pre-tool",
+                {"conversationId": CONVERSATION_ID, "toolCall": {"name": "write_to_file", "args": {"TargetFile": bad_target, "CodeContent": "x"}}},
+                n_env,
+            )
+            self.assertEqual(rc_n, 0)
+            self.assertEqual(out_n.get("decision"), "deny", f"expected deny for {bad_target}: {out_n}")
+
+        # Fail-closed when VBG is unavailable (returns None) on generate_image
+        import importlib.util
+        import io
+        from contextlib import redirect_stdout
+        spec = importlib.util.spec_from_file_location("agy_adapter_fc", ADAPTER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.run_canonical_hook = lambda *a, **kw: None
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc_fc = mod.handle_pre_tool({"conversationId": CONVERSATION_ID, "toolCall": {"name": "generate_image", "args": {"Prompt": "hi"}}})
+        self.assertEqual(rc_fc, 0)
+        parsed = json.loads(buf.getvalue())
+        self.assertEqual(parsed.get("decision"), "deny")
+        self.assertIn("runtime-managed artifact", parsed.get("reason", "").lower())
+
 
 if __name__ == "__main__":
     unittest.main()

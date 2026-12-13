@@ -49,6 +49,12 @@ work/build/*.zip.old
 .agents/sessions/runs/
 .pi/
 
+# Runtime media caches & generated-media binaries (keep .md provenance tracked)
+generated_images/
+**/generated-media/**
+!**/generated-media/**/
+!**/generated-media/**/*.md
+
 # Private incident registry & derived index (never commit private incidents)
 .agents/Incidents.md
 .agents/incidents/**
