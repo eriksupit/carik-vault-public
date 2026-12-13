@@ -334,12 +334,12 @@ class TestSpawnVault(unittest.TestCase):
         policy_data = json.loads((target / ".agents" / "policy.json").read_text(encoding="utf-8"))
         self.assertEqual(policy_data.get("evidence_bearing"), [])
 
-        # 4. AGENTS.md is self-contained with 41 local skills and 5 operational invariants
+        # 4. AGENTS.md is self-contained with 42 local skills and 5 operational invariants
         agents_text = (target / "AGENTS.md").read_text(encoding="utf-8")
         for leaked in ("CORE_GOVERNANCE", "hatta", "vault-orientation", "summary-first-gate.py", "skill-gate.py"):
             self.assertNotIn(leaked.lower(), agents_text.lower(), f"AGENTS.md leaked forbidden string: {leaked}")
         child_skills = {p.name for p in (target / ".agents" / "skills").iterdir() if p.is_dir()}
-        self.assertEqual(41, len(child_skills))
+        self.assertEqual(42, len(child_skills))
         self.assertTrue((target / ".agents" / "skills" / "owner-persona" / "SKILL.md").is_file())
         self.assertTrue((target / ".agents" / "commands" / "owner-persona.md").is_file())
         self.assertIn("/owner-persona", agents_text)
@@ -382,7 +382,7 @@ class TestSpawnVault(unittest.TestCase):
 
     def test_agents_skill_parity_across_root_template_and_spawned(self):
         """Root AGENTS.md, app-build template AGENTS.md, and spawned AGENTS.md must match
-        the exact 41 local skills in .agents/skills/ (1:1) and remain free of legacy tokens."""
+        the exact 42 local skills in .agents/skills/ (1:1) and remain free of legacy tokens."""
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
@@ -390,7 +390,7 @@ class TestSpawnVault(unittest.TestCase):
             p.parent.name
             for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
         }
-        self.assertEqual(41, len(actual_skills))
+        self.assertEqual(42, len(actual_skills))
 
         target = self.temp_dir / "parity-vault"
         ok, msg = spawn_vault.spawn_vault(
@@ -429,7 +429,7 @@ class TestSpawnVault(unittest.TestCase):
 
     def test_manifest_skill_parity_source_and_spawned(self):
         """Source and spawned .agents/skills/manifest.json must match actual local
-        skills 1:1 (41 skills) with an empty global_only list."""
+        skills 1:1 (42 skills) with an empty global_only list."""
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
@@ -437,7 +437,7 @@ class TestSpawnVault(unittest.TestCase):
             p.parent.name
             for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
         }
-        self.assertEqual(41, len(actual_skills))
+        self.assertEqual(42, len(actual_skills))
 
         target = self.temp_dir / "manifest-parity-vault"
         ok, msg = spawn_vault.spawn_vault(
@@ -491,7 +491,11 @@ class TestSpawnVault(unittest.TestCase):
         shutil.copytree(
             VAULT_ROOT,
             source,
-            ignore=lambda d, names: [n for n in names if Path(d) == VAULT_ROOT and n in top_level_skip],
+            ignore=lambda d, names: [
+                n for n in names
+                if (Path(d) == VAULT_ROOT and n in top_level_skip)
+                or (Path(d) == VAULT_ROOT / ".agents" and n == "sessions")
+            ],
         )
         for litter_dir in (".agents/hooks", ".agents/skills/bootstrap/scripts", "profiles/app-build"):
             cache = source / litter_dir / "__pycache__"
@@ -510,7 +514,7 @@ class TestSpawnVault(unittest.TestCase):
 
         root_skills = {p.name for p in (VAULT_ROOT / ".agents/skills").iterdir() if p.is_dir()}
         child_skills = {p.name for p in (target / ".agents/skills").iterdir() if p.is_dir()}
-        self.assertEqual(41, len(child_skills))
+        self.assertEqual(42, len(child_skills))
         self.assertEqual(root_skills, child_skills)
 
         litter = [str(p.relative_to(target)) for p in target.rglob("*") if p.name in ("__pycache__", ".DS_Store") or p.suffix == ".pyc"]
@@ -591,10 +595,12 @@ class TestSpawnVault(unittest.TestCase):
         self.assertTrue(rel_meta_path.is_file())
         rel_meta = json.loads(rel_meta_path.read_text(encoding="utf-8"))
         self.assertEqual(rel_meta["profile"], "app-build")
-        self.assertEqual(len(rel_meta["upstream_skills"]), 41)
+        self.assertEqual(len(rel_meta["upstream_skills"]), 42)
         self.assertIn("owner-persona", rel_meta["upstream_skills"])
-        for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md", "PERSONA-PEMILIK.md", ".agents/SOUL.md", ".agents/Incidents.md", ".agents/incidents/"):
+        self.assertIn("debt", rel_meta["upstream_skills"])
+        for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md", "PERSONA-PEMILIK.md", ".agents/SOUL.md", ".agents/Incidents.md", ".agents/incidents/", ".agents/Debt.md"):
             self.assertIn(protected, rel_meta["protected_user_paths"])
+        self.assertNotIn(".agents/Debt.md", rel_meta["upstream_owned_paths"])
         lines = (target / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("PERSONA-PEMILIK.md", lines)
         self.assertIn("backup-*.zip", lines)
@@ -729,7 +735,7 @@ class TestSpawnVault(unittest.TestCase):
         shutil.copytree(
             VAULT_ROOT,
             source,
-            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".DS_Store", "carik", "previews"),
+            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".DS_Store", "carik", "previews", "sessions"),
         )
         self.assertFalse((source / ".agents" / "previews" / "style.css").exists())
 
@@ -743,6 +749,69 @@ class TestSpawnVault(unittest.TestCase):
         css_file = target / ".agents" / "previews" / "style.css"
         self.assertTrue(css_file.is_file(), "style.css must be generated even when absent in vault_source")
         self.assertIn(":root", css_file.read_text(encoding="utf-8"))
+
+    def test_debt_ledger_seed_if_missing_preservation_and_safety(self):
+        if spawn_vault is None:
+            self.skipTest("spawn_vault not yet implemented")
+
+        # 1. Fresh child gets sterile rendered .agents/Debt.md without factory DEBT-0001/DEBT-0002
+        target = self.temp_dir / "debt-fresh"
+        ok, msg = spawn_vault.spawn_vault(
+            target_dir=target,
+            project_name="Debt Fresh",
+            vault_source=VAULT_ROOT,
+            today="2026-12-13",
+        )
+        self.assertTrue(ok, msg)
+        debt_file = target / ".agents" / "Debt.md"
+        self.assertTrue(debt_file.is_file())
+        debt_text = debt_file.read_text(encoding="utf-8")
+        self.assertIn("date: 2026-12-13", debt_text)
+        self.assertIn("# Engineering Debt", debt_text)
+        self.assertNotIn("{{DATE}}", debt_text)
+        self.assertNotIn("DEBT-0001", debt_text)
+        self.assertNotIn("DEBT-0002", debt_text)
+
+        # 2. --allow-existing preserves an existing real .agents/Debt.md byte-for-byte
+        custom_bytes = b"---\ntitle: Engineering Debt\ndate: 2026-12-01\nupdated: 2026-12-01\ntype: debt-ledger\nstatus: active\ntags: [governance, debt]\n---\n\n# Engineering Debt\n\n## DEBT-0001\n- status: open\n"
+        debt_file.write_bytes(custom_bytes)
+        ok2, msg2 = spawn_vault.spawn_vault(
+            target_dir=target,
+            project_name="Debt Fresh",
+            vault_source=VAULT_ROOT,
+            today="2026-12-14",
+            allow_existing=True,
+        )
+        self.assertTrue(ok2, msg2)
+        self.assertEqual(debt_file.read_bytes(), custom_bytes)
+
+        # 3. Symlink destination for .agents/Debt.md is rejected fail-closed
+        mal_target = self.temp_dir / "debt-symlink"
+        (mal_target / ".agents").mkdir(parents=True)
+        outside = self.temp_dir / "outside-secret.md"
+        outside.write_bytes(b"OUTSIDE-UNTOUCHED")
+        os.symlink(outside, mal_target / ".agents" / "Debt.md")
+        ok3, msg3 = spawn_vault.spawn_vault(
+            target_dir=mal_target,
+            project_name="Debt Mal",
+            vault_source=VAULT_ROOT,
+            allow_existing=True,
+        )
+        self.assertFalse(ok3)
+        self.assertIn("unsafe seed target", msg3.lower())
+        self.assertEqual(outside.read_bytes(), b"OUTSIDE-UNTOUCHED")
+
+        # 4. Missing declared seed_if_missing source fails generation cleanly
+        broken_source = self._source_with_cache_litter()
+        (broken_source / "profiles" / "app-build" / "templates" / ".agents" / "Debt.md").unlink()
+        target_missing = self.temp_dir / "debt-missing-src"
+        ok4, msg4 = spawn_vault.spawn_vault(
+            target_dir=target_missing,
+            project_name="Debt Missing",
+            vault_source=broken_source,
+        )
+        self.assertFalse(ok4)
+        self.assertIn("missing resource_files seed source", msg4.lower())
 
 
 if __name__ == "__main__":

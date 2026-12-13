@@ -82,6 +82,14 @@
       "live_data": [],
       "publish_user": false
     },
+    "debt": {
+      "generated": "profile",
+      "live_data": [],
+      "profiles": [
+        "app-build"
+      ],
+      "publish_user": false
+    },
     "deepseek-runner": {
       "generated": "universal",
       "live_data": [],

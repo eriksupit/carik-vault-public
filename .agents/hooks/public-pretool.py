@@ -120,6 +120,7 @@ WRITE_TOOLS = {"Write", "Edit", "NotebookEdit", "apply_patch"}
 PATCH_HEADER_RE = re.compile(r"^\*\*\* (Add|Update|Delete) File:\s*(.+)$", re.MULTILINE)
 PATCH_MOVE_RE = re.compile(r"^\*\*\* Move to:\s*(.+)$", re.MULTILINE)
 UNIFIED_DIFF_FILE_RE = re.compile(r"^(?:\+\+\+|---)[ \t]+(.+)$", re.MULTILINE)
+INCIDENT_WARNING_LINE_RE = re.compile(r"^\[incident-gate\] warning \[INC-[0-9]{4}\] \(duplicate-inert-archive\)\.$")
 
 
 def _normalize_diff_path(raw_path: str, *, strip_ab: bool = False) -> str:
@@ -749,12 +750,19 @@ def main() -> int:
             sys.stderr.write("incident-gate-failure\n")
             _emit_antigravity(is_agy, "deny", "incident-gate-failure")
             return 2
+        stderr_lines = ig.stderr.splitlines() if ig.stderr else []
+        warning_lines = [ln for ln in stderr_lines if INCIDENT_WARNING_LINE_RE.fullmatch(ln)]
         if ig.returncode != 0:
-            first_line = ig.stderr.strip().splitlines()[0] if ig.stderr.strip() else ""
+            non_warning = [ln for ln in stderr_lines if ln.strip() and not INCIDENT_WARNING_LINE_RE.fullmatch(ln)]
+            first_line = non_warning[0] if non_warning else ""
             reason = first_line if first_line.startswith("[incident-gate] ") else "incident-gate-failure"
+            for wl in warning_lines:
+                sys.stderr.write(f"{wl}\n")
             sys.stderr.write(f"{reason}\n")
             _emit_antigravity(is_agy, "deny", reason)
             return 2
+        for wl in warning_lines:
+            sys.stderr.write(f"{wl}\n")
 
     if claude_ask_targets is not None:
         _emit_claude_ask(claude_ask_targets)
