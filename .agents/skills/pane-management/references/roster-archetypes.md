@@ -70,6 +70,7 @@ Every peer brain is defined by its neutral `id`, verified `skills[]`, `objective
 | Model catalog | `omp models` (`provider/model[:effort]`) | `pi --list-models` | `agy models` (exact ID, default `gemini-3.8-flash-medium`) |
 | Herdr integration | `omp` | `pi` | `antigravity-cli` |
 
+- **Git-owning brains (`effects: ["git"]`) -> recommend `omp` or `pi`:** `agy` has no official `--no-sandbox` CLI flag (`agy --help` offers only `--sandbox` and `--settings`) and relies on `--settings '{"enableTerminalSandbox":false}'` under the outer `sandbox-exec` profile. `spawn-team.sh --dry-run` warns when a git-owning brain uses `agy`, and live spawn verifies `.git` write access via an in-sandbox probe (`not_ready:git_write_denied` if denied).
 - **Gemini -> `agy`:** Every Gemini model (`gemini-*`) runs on `agy` (`spawn-team.sh --dry-run` rejects Gemini models on `omp`/`pi`).
 - **Claude -> `omp`:** Every Claude model (`anthropic/claude-*`) runs on `omp`.
 - **OpenAI -> `omp`/`pi`:** Distinguish `openai-codex/*` (500K context, image input) from `openai-chatgpt/*` (128K context, no image input). Always inspect `omp models` before locking a model ID.
