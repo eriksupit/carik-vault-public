@@ -1,6 +1,6 @@
 #!/bin/bash
 # Spawn an approved Peer-Brains (Session + Skills) team in Herdr from a roster JSON file.
-# Usage: spawn-team.sh [--dry-run] [--contract <contract.json>] <roster.json | ->   (run from the project root)
+# Usage: spawn-team.sh [--dry-run] [--contract <contract.json>] [--anchor-pane <id>] [--monitor-pane] <roster.json | ->   (run from the project root)
 #
 # Validates the roster and scoped skills via brief-schema.py before touching the layout,
 # optionally verifies the owner-approved Goal Contract in monitor/ledger.jsonl, renders
@@ -33,19 +33,25 @@ case "$PM_SBPL_FLOOR" in 0|1) ;; *) die "PM_SBPL_FLOOR must be 0 or 1" ;; esac
 
 dry_run=0
 contract_file=""
+anchor_pane=""
+monitor_pane=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry_run=1; shift ;;
     --contract)
       [ $# -ge 2 ] || die "--contract requires a path"
       contract_file=$2; shift 2 ;;
+    --anchor-pane)
+      [ $# -ge 2 ] || die "--anchor-pane requires a pane id"
+      anchor_pane=$2; shift 2 ;;
+    --monitor-pane) monitor_pane=1; shift ;;
     -*)
       if [ "$1" = "-" ]; then break; fi
       die "unknown option: $1" ;;
     *) break ;;
   esac
 done
-[ $# -eq 1 ] || die "usage: spawn-team.sh [--dry-run] [--contract <contract.json>] <roster.json | ->"
+[ $# -eq 1 ] || die "usage: spawn-team.sh [--dry-run] [--contract <contract.json>] [--anchor-pane <id>] [--monitor-pane] <roster.json | ->"
 roster=$1 from_stdin=0
 if [ "$roster" = - ]; then
   stdin_roster=$(mktemp "${TMPDIR:-/tmp}/pm-roster.XXXXXX") || die "cannot create a temp roster"
@@ -195,13 +201,16 @@ mon_name="$prefix-monitor"
 names=()
 while IFS= read -r line; do names+=("$line"); done < <(jq -r --arg p "$prefix" '.brains[]?.id | strings | "\($p)-\(.)"' "$roster")
 
+anchor_id="${anchor_pane:-$HERDR_PANE_ID}"
 if [ "$HERDR_ENV" = 1 ]; then
-  live=$(herdr agent list 2>/dev/null | jq -r --arg me "$HERDR_PANE_ID" \
+  live=$(herdr agent list 2>/dev/null | jq -r --arg me "$anchor_id" \
     '.result.agents[] | select(.pane_id != $me) | .name // empty')
-  for n in "$mon_name" "${names[@]}"; do
+  check_names=("${names[@]}")
+  [ "$monitor_pane" -eq 1 ] && check_names=("$mon_name" "${names[@]}")
+  for n in "${check_names[@]}"; do
     grep -qxF "$n" <<<"$live" && errors+=$'\n'"name $n is already used by another live agent"
   done
-elif [ $dry_run -eq 0 ]; then
+elif [ $dry_run -eq 0 ] && [ -z "$anchor_pane" ]; then
   errors+=$'\n'"not inside a Herdr pane (HERDR_ENV!=1)"
 fi
 
@@ -222,9 +231,102 @@ fi
 
 n=${#names[@]}
 if [ $dry_run -eq 1 ]; then
-  echo "ROSTER OK (dry-run): $mon_name + $n brain(s): ${names[*]}"
+  agy_git_brains=$(jq -r --arg p "$prefix" '.brains[]? | select(.engine == "agy" and ((.effects // [] | index("git")) != null)) | "\($p)-\(.id)"' "$roster")
+  if [ -n "$agy_git_brains" ]; then
+    while IFS= read -r ag_name; do
+      [ -n "$ag_name" ] || continue
+      echo "WARNING: brain $ag_name holds effects:[\"git\"] on engine \"agy\"; recommend \"omp\" or \"pi\" for git-owning brains (agy has no official --no-sandbox flag)." >&2
+    done <<<"$agy_git_brains"
+  fi
+  if [ "$monitor_pane" -eq 1 ]; then
+    echo "ROSTER OK (dry-run): $mon_name + $n brain(s): ${names[*]}"
+  else
+    echo "ROSTER OK (dry-run): $n brain(s): ${names[*]}"
+  fi
   exit 0
 fi
+
+# Atomic per-prefix spawn lock + full pane/tab abort cleanup (live mode only)
+state_dir=$(jq -r '.state_dir' "$roster" | sed 's:/*$::')
+mkdir -p "$cwd/$state_dir" || die "cannot create $state_dir"
+lock_dir="$cwd/$state_dir/.spawn.lock"
+lock_held=0
+created=()
+created_tabs=()
+layout_committed=0
+cleaned_up=0
+
+close_created_layout() {
+  [ "$cleaned_up" -eq 1 ] && return 0
+  cleaned_up=1
+  local p t
+  for p in "${created[@]}"; do
+    [ -n "$p" ] && herdr pane close "$p" >/dev/null 2>&1
+  done
+  for t in "${created_tabs[@]}"; do
+    [ -n "$t" ] && herdr tab close "$t" >/dev/null 2>&1
+  done
+}
+
+release_spawn_lock() {
+  if [ "$lock_held" -eq 1 ]; then
+    local cur_pid=""
+    [ -f "$lock_dir/pid" ] && cur_pid=$(tr -dc '0-9' <"$lock_dir/pid" 2>/dev/null)
+    if [ "$cur_pid" = "$$" ]; then
+      rm -rf "$lock_dir" 2>/dev/null || true
+    fi
+    lock_held=0
+  fi
+}
+
+on_exit() {
+  if [ "$layout_committed" -eq 0 ] && { [ ${#created[@]} -gt 0 ] || [ ${#created_tabs[@]} -gt 0 ]; }; then
+    close_created_layout
+  fi
+  release_spawn_lock
+  if [ -n "${stdin_roster:-}" ]; then
+    rm -f "$stdin_roster" 2>/dev/null || true
+  fi
+}
+
+on_signal() {
+  local sig=$1
+  layout_committed=0
+  close_created_layout
+  release_spawn_lock
+  if [ "$sig" = "INT" ]; then exit 130; else exit 143; fi
+}
+
+trap 'on_exit' EXIT
+trap 'on_signal INT' INT
+trap 'on_signal TERM' TERM
+
+acquire_spawn_lock() {
+  if mkdir "$lock_dir" 2>/dev/null; then
+    printf '%s\n' "$$" >"$lock_dir/pid"
+    lock_held=1
+    return 0
+  fi
+  local old_pid="" moved_dir="$lock_dir.stale.$$" moved_pid=""
+  [ -f "$lock_dir/pid" ] && old_pid=$(tr -dc '0-9' <"$lock_dir/pid" 2>/dev/null)
+  if [ -n "$old_pid" ] && ! kill -0 "$old_pid" 2>/dev/null; then
+    if mv "$lock_dir" "$moved_dir" 2>/dev/null; then
+      [ -f "$moved_dir/pid" ] && moved_pid=$(tr -dc '0-9' <"$moved_dir/pid" 2>/dev/null)
+      if [ "$moved_pid" = "$old_pid" ] && ! kill -0 "$moved_pid" 2>/dev/null; then
+        rm -rf "$moved_dir" 2>/dev/null || true
+        if mkdir "$lock_dir" 2>/dev/null; then
+          printf '%s\n' "$$" >"$lock_dir/pid"
+          lock_held=1
+          return 0
+        fi
+      else
+        mv "$moved_dir" "$lock_dir" 2>/dev/null || true
+      fi
+    fi
+  fi
+  die "concurrent spawn already in progress for prefix '$prefix' (lock $lock_dir held by PID ${old_pid:-unknown}); no panes created"
+}
+acquire_spawn_lock
 
 # One-shot contract consumption (P5-APPROVAL): prevent replay of an already-consumed contract on a second launch
 if [ -n "$contract_file" ]; then
@@ -233,8 +335,8 @@ if [ -n "$contract_file" ]; then
 fi
 
 # ---------- 2. Run record, baseline, layout ----------
-MON=$HERDR_PANE_ID
-state_dir=$(jq -r '.state_dir' "$roster" | sed 's:/*$::')
+MON="$anchor_id"
+[ -n "$MON" ] || die "no anchor pane id (set HERDR_PANE_ID or pass --anchor-pane <id>)"
 mkdir -p "$state_dir/briefs" "$state_dir/sandbox" || die "cannot create $state_dir"
 monitor_dir="$cwd/.agents/sessions/runs/$prefix/monitor"
 if [ "$PM_DENY_HERDR_SOCK" = "1" ]; then
@@ -252,7 +354,9 @@ python3 -B "$BRIEF_SCHEMA_PY" "${render_args[@]}" || die "brief-schema.py --rend
 
 # run.env + baseline.tsv feed audit-writes.sh and teardown-team.sh.
 {
+  echo "ANCHOR_PANE=$MON"
   echo "MONITOR_PANE=$MON"
+  echo "MONITOR_RENAMED=$monitor_pane"
   echo "STARTED=$(date '+%Y-%m-%dT%H:%M:%S')"
   echo "CWD=$cwd"
   echo "BASE_HEAD=$( [ -n "$git_top" ] && git rev-parse HEAD 2>/dev/null)"
@@ -274,11 +378,8 @@ if [ -n "$git_top" ]; then
   rm -f "$base_status_tmp"
 fi
 
-created=() created_tabs=()
 cleanup_layout() {
-  local p t
-  for p in "${created[@]}"; do herdr pane close "$p" >/dev/null 2>&1; done
-  for t in "${created_tabs[@]}"; do herdr tab close "$t" >/dev/null 2>&1; done
+  close_created_layout
   die "layout failed: $1 (closed the panes and tabs created by this run)"
 }
 split() { # split <parent> <right|down> <ratio>; sets SPLIT_ID in the caller's shell
@@ -289,9 +390,11 @@ split() { # split <parent> <right|down> <ratio>; sets SPLIT_ID in the caller's s
   created+=("$SPLIT_ID")
 }
 
-herdr pane rename "$MON" "$mon_name" >/dev/null || die "cannot rename monitor pane $MON"
-herdr agent rename "$MON" "$mon_name" >/dev/null 2>&1 ||
-  echo "spawn-team: warning: monitor pane agent not renamed (agent not detected in $MON)" >&2
+if [ "$monitor_pane" -eq 1 ]; then
+  herdr pane rename "$MON" "$mon_name" >/dev/null || die "cannot rename monitor pane $MON"
+  herdr agent rename "$MON" "$mon_name" >/dev/null 2>&1 ||
+    echo "spawn-team: warning: monitor pane agent not renamed (agent not detected in $MON)" >&2
+fi
 
 # --ratio is the share kept by the pane being split (measured: 0.333 -> source keeps 1/3).
 # Tab 1: monitor/launcher left, brains 1-4 in the right column (1 / 2 stacked / 3 thirds / 2x2).
@@ -312,6 +415,7 @@ if [ $n2 -gt 0 ]; then
   t=$(jq -r '.result.tab.tab_id // empty' <<<"$out") r=$(jq -r '.result.root_pane.pane_id // empty' <<<"$out")
   [ -n "$t" ] && [ -n "$r" ] || cleanup_layout "no tab/root pane id in tab create response: $out"
   created_tabs+=("$t")
+  created+=("$r")
   echo "TAB2=$t" >>"$state_dir/run.env"
   case $n2 in
     1) panes+=("$r") ;;
@@ -377,7 +481,7 @@ launch_await() { # launch_await <pane> <engine> [posts_dir]; prints ok|not_ready
 }
 
 results=()
-l_engine=() l_model=() l_skills=() l_write=() l_start=()
+l_engine=() l_model=() l_skills=() l_write=() l_start=() l_git_write=() l_profile=()
 for ((i = 0; i < n; i++)); do
   a=$(jq -c ".brains[$i]" "$roster")
   name=${names[$i]} pane=${panes[$i]}
@@ -488,7 +592,7 @@ for ((i = 0; i < n; i++)); do
   [ -n "$model" ] && args+=(--model "$model")
 
   herdr pane rename "$pane" "$name" >/dev/null
-  l_engine[$i]=$engine l_model[$i]=${model:-default} l_skills[$i]=$skills_list l_write[$i]=$write_list
+  l_engine[$i]=$engine l_model[$i]=${model:-default} l_skills[$i]=$skills_list l_write[$i]=$write_list l_git_write[$i]=$git_write l_profile[$i]=$profile
   l_start[$i]=$(launch_start "$pane" "$engine" "$profile" "$host_cache/tmp" "$host_cache/engine-state" "$tail" "${args[@]}")
 done
 
@@ -515,6 +619,15 @@ for ((i = 0; i < n; i++)); do
     g_cwd=$(cd "$g_cwd" 2>/dev/null && pwd -P || echo "$g_cwd")
     if [ "$g_agent" != "$engine" ]; then st="wrong_agent:$g_agent"
     elif [ "$g_cwd" != "$cwd" ]; then st="wrong_cwd:$g_cwd"
+    elif [ "${l_git_write[$i]}" = "1" ]; then
+      probe_git_dir=$(head -n 1 <<<"$git_dirs")
+      probe_file="$probe_git_dir/objects/.pm-git-probe-$$-$i"
+      if [ -z "$probe_git_dir" ] || ! sandbox-exec -f "${l_profile[$i]}" /bin/sh -c 'f="$1"; : > "$f" && rm -f "$f"' _ "$probe_file" >/dev/null 2>&1; then
+        rm -f "$probe_file" 2>/dev/null || true
+        st="not_ready:git_write_denied"
+      else
+        st=verified
+      fi
     else st=verified
     fi
   fi
@@ -526,7 +639,11 @@ map="$state_dir/pane-map.md"
 {
   echo "# $prefix pane map"
   echo
-  echo "Generated by spawn-team.sh on $(date '+%Y-%m-%d %H:%M:%S'). Monitor pane: \`$mon_name\` in \`$MON\`. cwd: \`$cwd\`. Roster: \`$roster\`."
+  if [ "$monitor_pane" -eq 1 ]; then
+    echo "Generated by spawn-team.sh on $(date '+%Y-%m-%d %H:%M:%S'). Monitor pane: \`$mon_name\` in \`$MON\`. cwd: \`$cwd\`. Roster: \`$roster\`."
+  else
+    echo "Generated by spawn-team.sh on $(date '+%Y-%m-%d %H:%M:%S'). Anchor pane: \`$MON\`. cwd: \`$cwd\`. Roster: \`$roster\`."
+  fi
   echo
   echo "| Brain | Pane | Engine | Model | Scoped Skills | Write boundary | Launch check | Handshake |"
   echo "|---|---|---|---|---|---|---|---|"
@@ -557,7 +674,12 @@ for a_name in "${handshaken[@]}"; do
 done
 
 # ---------- 6. Summary ----------
-echo "MONITOR $mon_name $MON"
+layout_committed=1
+if [ "$monitor_pane" -eq 1 ]; then
+  echo "MONITOR $mon_name $MON"
+else
+  echo "ANCHOR $MON"
+fi
 for r in "${results[@]}"; do
   IFS='|' read -r a_name a_pane a_engine _ _ _ a_status <<<"$r"
   hs=no; printf '%s\n' "${handshaken[@]}" | grep -qxF "$a_name" && hs=sent

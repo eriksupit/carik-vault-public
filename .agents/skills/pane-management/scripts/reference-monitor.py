@@ -333,6 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--contract", type=pathlib.Path, required=True)
     parser.add_argument("--render-only", action="store_true")
+    parser.add_argument("--approve-sha", default=None)
     parser.add_argument("--verify-approved", action="store_true")
     parser.add_argument("--consume-approved", action="store_true")
     args = parser.parse_args(argv)
@@ -367,9 +368,20 @@ def main(argv: list[str] | None = None) -> int:
                 fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
     mon = ReferenceMonitor(args.repo_root, args.run_id)
-    block, _ = mon.submit_goal_contract(contract)
+    block, expected_digest = mon.submit_goal_contract(contract)
     print(block, end="")
     if args.render_only:
+        return 0
+    if args.approve_sha is not None:
+        provided = args.approve_sha.strip()
+        if provided != expected_digest:
+            print(
+                f"ERROR: --approve-sha mismatch: got {provided!r}, expected {expected_digest!r}",
+                file=sys.stderr,
+            )
+            return 2
+        res = mon.submit_owner_command(f"approve {provided}")
+        print(json.dumps(res, sort_keys=True))
         return 0
 
     for raw_line in sys.stdin:
