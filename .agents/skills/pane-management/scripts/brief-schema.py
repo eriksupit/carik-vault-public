@@ -7,6 +7,7 @@ import fnmatch
 import json
 import pathlib
 import re
+import subprocess
 import sys
 import unicodedata
 from typing import Any
@@ -303,6 +304,7 @@ def build_session_brief(
     brain: str,
     contract: dict[str, Any],
     write_set: list[str],
+    cache_write: list[str] | None = None,
     skills: list[str] | None = None,
     effects: list[str] | None = None,
     advisory_inputs: list[str] | None = None,
@@ -328,6 +330,7 @@ def build_session_brief(
         "write_envelope": list(contract.get("write_envelope", [])),
         "max_expansions": int(contract.get("max_expansions", 0)),
         "write_set": [normalize_rel_path(w) for w in write_set],
+        "cache_write": [normalize_rel_path(c) for c in (cache_write or [])],
         "advisory_inputs": adv,
         "effects": eff,
         "budget": dict(contract["budget"]),
@@ -392,6 +395,9 @@ def render_session_brief_markdown(
         lines.append(
             f"- **Own run directory (always writable):** `.agents/sessions/runs/{run_id}/{brain}/`"
         )
+    if brief.get("cache_write"):
+        cw = ", ".join(f"`{c}`" for c in brief["cache_write"])
+        lines.append(f"- **Cache write directories (tool cache only, ignored by audit-writes):** {cw}")
     if brief.get("advisory_inputs"):
         adv = ", ".join(f"`{a}`" for a in brief["advisory_inputs"])
         lines.append(f"- **Advisory inputs (read-only):** {adv}")
@@ -415,8 +421,13 @@ def render_session_brief_markdown(
         lines.extend(
             [
                 "## Flat 2-Way File Posts (mandatory)",
-                f"Publish every status update, position, challenge, or reply as a new `.json` file by atomic rename into `.agents/sessions/runs/{run_id}/{brain}/posts/`.",
-                "Include `status` (`READY`, `DONE`, `BLOCKED`, or `NEEDS_CONTEXT`) and an English `body` summary. Set `position_change` to `true` only on a real position update, or set `new_evidence` to an existing repository-relative path.",
+                f"Publish every status update, position, challenge, or reply as a new `.json` file by **atomic rename** (write `.tmp`, then rename) under a **new filename** into `.agents/sessions/runs/{run_id}/{brain}/posts/` (a rejected filename stays rejected).",
+                "Minimal post schema:",
+                "- `status`: `READY` | `DONE` | `BLOCKED` | `NEEDS_CONTEXT`",
+                "- `body`: English summary (multiline string allowed)",
+                "- `target` (optional): `\"monitor\"` or peer brain name",
+                "- `verdict` (optional): `PASS` | `FAIL`",
+                "- `position_change` (optional boolean) and `new_evidence` (optional existing repo-relative path)",
                 "The out-of-sandbox Reference Monitor runs `doorbell-broker.py` and validates terminal closure via `closure-gate.py`.",
             ]
         )
@@ -488,6 +499,13 @@ def validate_roster_extensions(
         return errors
 
     manifest_skills = load_manifest_skills(repo_root)
+    all_brain_writes: list[tuple[str, str]] = []
+    for b_entry in brains:
+        if isinstance(b_entry, dict) and isinstance(b_entry.get("write"), list):
+            b_owner = str(b_entry.get("id", "<unknown>"))
+            for w_item in b_entry["write"]:
+                if isinstance(w_item, str) and w_item.strip():
+                    all_brain_writes.append((b_owner, _fold(w_item)))
     git_writers = 0
     seen_ids: set[str] = set()
     for brain in brains:
@@ -539,6 +557,82 @@ def validate_roster_extensions(
             elif "git" in eff_set:
                 errors.append(f"brain {bid_label}: effects contains \"git\" without write == [\".git/\"]")
 
+        if "cache_write" in brain:
+            cw_list = brain["cache_write"]
+            if not isinstance(cw_list, list) or not all(isinstance(x, str) and x.strip() for x in cw_list):
+                errors.append(f"brain {bid_label}: cache_write must be a list of relative directory paths")
+            else:
+                mon_paths = [_fold(m) for m in (monitor.get("write", []) if isinstance(monitor, dict) else []) if isinstance(m, str)]
+                sd_raw = roster.get("state_dir")
+                if isinstance(sd_raw, str) and sd_raw.strip():
+                    mon_paths.append(_fold(sd_raw))
+                real_root = repo_root.resolve() if repo_root is not None else None
+                has_git_dir = bool(real_root is not None and (real_root / ".git").exists())
+                for cw in cw_list:
+                    if not is_safe_rel_path(cw):
+                        errors.append(f"brain {bid_label}: unsafe cache_write path {cw!r}")
+                        continue
+                    norm_cw = _fold(cw)
+                    if is_protected_path(cw) or norm_cw == ".git" or norm_cw.startswith(".git/"):
+                        errors.append(f"brain {bid_label}: protected/.git cache_write path rejected: {cw!r}")
+                        continue
+                    anc_err = _glob_hits_or_ancestors_protected(cw)
+                    if anc_err:
+                        errors.append(f"brain {bid_label}: cache_write {anc_err}")
+                        continue
+                    overlap_err = False
+                    for mp in mon_paths:
+                        if norm_cw == mp or norm_cw.startswith(mp + "/") or mp.startswith(norm_cw + "/"):
+                            errors.append(f"brain {bid_label}: cache_write path {cw!r} overlaps monitor/state_dir {mp!r}")
+                            overlap_err = True
+                            break
+                    if overlap_err:
+                        continue
+                    for w_owner, wp in all_brain_writes:
+                        if norm_cw == wp or norm_cw.startswith(wp + "/") or wp.startswith(norm_cw + "/"):
+                            errors.append(f"brain {bid_label}: cache_write path {cw!r} overlaps brain {w_owner!r} write lease {wp!r}")
+                            overlap_err = True
+                            break
+                    if overlap_err:
+                        continue
+                    if real_root is not None:
+                        rel_norm = normalize_rel_path(cw)
+                        cur = real_root
+                        sym_hit = False
+                        for part in rel_norm.split("/"):
+                            cur = cur / part
+                            if cur.is_symlink():
+                                errors.append(f"brain {bid_label}: symlink component rejected in cache_write: {cw!r}")
+                                sym_hit = True
+                                break
+                        if sym_hit:
+                            continue
+                        resolved = cur.resolve()
+                        try:
+                            res_rel = resolved.relative_to(real_root).as_posix()
+                        except ValueError:
+                            errors.append(f"brain {bid_label}: cache_write path escapes repo root: {cw!r}")
+                            continue
+                        if res_rel.casefold() != rel_norm.casefold():
+                            errors.append(f"brain {bid_label}: cache_write resolved path differs from lexical path: {cw!r}")
+                            continue
+                        if is_protected_path(res_rel):
+                            errors.append(f"brain {bid_label}: cache_write resolves into protected path: {cw!r}")
+                            continue
+                        if resolved.exists() and not resolved.is_dir():
+                            errors.append(f"brain {bid_label}: cache_write must be a directory, not a file: {cw!r}")
+                            continue
+                        if has_git_dir:
+                            ls = subprocess.run(
+                                ["/usr/bin/git", "-C", str(real_root), "ls-files", "--", rel_norm],
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                            )
+                            if ls.returncode == 0 and ls.stdout.strip():
+                                errors.append(f"brain {bid_label}: cache_write path matches git-tracked files: {cw!r}")
+                                continue
+
         if "evaluator" in brain:
             ev = brain["evaluator"]
             if not isinstance(ev, dict) or ev.get("kind") not in VALID_EVALUATOR_KINDS:
@@ -585,6 +679,7 @@ def render_roster_briefs(
             brain=name,
             contract=eff_contract,
             write_set=brain.get("write", []),
+            cache_write=brain.get("cache_write", []),
             skills=brain.get("skills", []),
             effects=brain.get("effects", []),
             advisory_inputs=brain.get("advisory_inputs", []),

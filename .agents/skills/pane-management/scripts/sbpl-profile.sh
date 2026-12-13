@@ -96,6 +96,7 @@ test_fixture=0
 legacy_denies=0
 project_hardened=0
 writes=()
+cache_writes=()
 git_dirs=()
 
 while [ $# -gt 0 ]; do
@@ -108,6 +109,7 @@ while [ $# -gt 0 ]; do
     --run-dir) run_dir=$2; shift 2 ;;
     --host-cache) host_cache=$2; shift 2 ;;
     --write) writes+=("$2"); shift 2 ;;
+    --cache-write) cache_writes+=("$2"); shift 2 ;;
     --git-dir) git_dirs+=("$2"); shift 2 ;;
     --pty) pty_path=$2; shift 2 ;;
     --monitor-tty) monitor_tty=$2; shift 2 ;;
@@ -213,6 +215,12 @@ for w in "${writes[@]}"; do
   else
     echo "(allow file-write* (subpath \"$(sbpl_escape "$rw")\"))"
   fi
+done
+
+for cw in "${cache_writes[@]}"; do
+  [ -n "$cw" ] || continue
+  rcw=$(pm_realpath "$cw")
+  echo "(allow file-write* (subpath \"$(sbpl_escape "$rcw")\"))"
 done
 
 if [ "$git_write" = "1" ]; then

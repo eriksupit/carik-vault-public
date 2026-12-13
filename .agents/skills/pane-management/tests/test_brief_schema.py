@@ -5,8 +5,8 @@ import subprocess
 import tempfile
 import unittest
 
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
-SCRIPTS_DIR = REPO_ROOT / ".agents" / "skills" / "pane-management" / "scripts"
+SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = SKILL_DIR / "scripts"
 BRIEF_SCHEMA_PATH = SCRIPTS_DIR / "brief-schema.py"
 SPAWN_TEAM_PATH = SCRIPTS_DIR / "spawn-team.sh"
 
@@ -117,6 +117,22 @@ class TestBriefSchema(unittest.TestCase):
 
     def test_cli_validate_roster_and_render_briefs_enforce_skills_and_reject_legacy_roles(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
+            fixture_root = pathlib.Path(tmp) / "fixture-vault"
+            manifest_path = fixture_root / ".agents" / "skills" / "manifest.json"
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "harness_owned": {
+                            "anti-sycophancy": {"publish_user": False},
+                            "confidence": {"publish_user": False},
+                            "branch-scope": {"publish_user": False},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
             p = pathlib.Path(tmp) / "roster.json"
             valid_roster = {
                 "prefix": "cvp",
@@ -153,7 +169,7 @@ class TestBriefSchema(unittest.TestCase):
                     "-B",
                     str(BRIEF_SCHEMA_PATH),
                     "--repo-root",
-                    str(REPO_ROOT),
+                    str(fixture_root),
                     "--validate-roster",
                     str(p),
                 ],
@@ -171,13 +187,13 @@ class TestBriefSchema(unittest.TestCase):
                     "-B",
                     str(BRIEF_SCHEMA_PATH),
                     "--repo-root",
-                    str(REPO_ROOT),
+                    str(fixture_root),
                     "--render-briefs",
                     str(p),
                     "--out-dir",
                     str(out_dir),
                     "--cwd",
-                    str(REPO_ROOT),
+                    str(fixture_root),
                 ],
                 capture_output=True,
                 text=True,
@@ -206,7 +222,7 @@ class TestBriefSchema(unittest.TestCase):
                 encoding="utf-8",
             )
             bad_legacy = subprocess.run(
-                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(REPO_ROOT), "--validate-roster", str(p)],
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(fixture_root), "--validate-roster", str(p)],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -220,7 +236,7 @@ class TestBriefSchema(unittest.TestCase):
                 bad_roster["brains"][0]["skills"] = bad_skills
                 p.write_text(json.dumps(bad_roster), encoding="utf-8")
                 res = subprocess.run(
-                    ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(REPO_ROOT), "--validate-roster", str(p)],
+                    ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(fixture_root), "--validate-roster", str(p)],
                     capture_output=True,
                     text=True,
                     check=False,
@@ -232,7 +248,7 @@ class TestBriefSchema(unittest.TestCase):
             bad_git["brains"][0]["write"] = [".GIT/"]
             p.write_text(json.dumps(bad_git), encoding="utf-8")
             bad_git_res = subprocess.run(
-                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(REPO_ROOT), "--validate-roster", str(p)],
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(fixture_root), "--validate-roster", str(p)],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -244,7 +260,7 @@ class TestBriefSchema(unittest.TestCase):
             bad_env["write_envelope"] = [".agents/**"]
             p.write_text(json.dumps(bad_env), encoding="utf-8")
             bad = subprocess.run(
-                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(REPO_ROOT), "--validate-roster", str(p)],
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(fixture_root), "--validate-roster", str(p)],
                 capture_output=True,
                 text=True,
                 check=False,

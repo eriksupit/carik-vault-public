@@ -1,6 +1,6 @@
 #!/bin/bash
 # Spawn an approved Peer-Brains (Session + Skills) team in Herdr from a roster JSON file.
-# Usage: spawn-team.sh [--dry-run] [--contract <contract.json>] [--anchor-pane <id>] [--monitor-pane] <roster.json | ->   (run from the project root)
+# Usage: spawn-team.sh [--dry-run] [--allow-live] [--contract <contract.json>] [--anchor-pane <id>] [--monitor-pane] <roster.json | ->   (run from the project root)
 #
 # Validates the roster and scoped skills via brief-schema.py before touching the layout,
 # optionally verifies the owner-approved Goal Contract in monitor/ledger.jsonl, renders
@@ -32,12 +32,14 @@ case "$PM_DENY_HERDR_SOCK" in 0|1) ;; *) die "PM_DENY_HERDR_SOCK must be 0 or 1"
 case "$PM_SBPL_FLOOR" in 0|1) ;; *) die "PM_SBPL_FLOOR must be 0 or 1" ;; esac
 
 dry_run=0
+allow_live=0
 contract_file=""
 anchor_pane=""
 monitor_pane=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry_run=1; shift ;;
+    --allow-live) allow_live=1; shift ;;
     --contract)
       [ $# -ge 2 ] || die "--contract requires a path"
       contract_file=$2; shift 2 ;;
@@ -51,7 +53,7 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
-[ $# -eq 1 ] || die "usage: spawn-team.sh [--dry-run] [--contract <contract.json>] [--anchor-pane <id>] [--monitor-pane] <roster.json | ->"
+[ $# -eq 1 ] || die "usage: spawn-team.sh [--dry-run] [--allow-live] [--contract <contract.json>] [--anchor-pane <id>] [--monitor-pane] <roster.json | ->"
 roster=$1 from_stdin=0
 if [ "$roster" = - ]; then
   stdin_roster=$(mktemp "${TMPDIR:-/tmp}/pm-roster.XXXXXX") || die "cannot create a temp roster"
@@ -98,6 +100,8 @@ errors=$(jq -r '
              then "brain \($b.id): objective (or description) is required" else empty end),
           (if ($b.write | strlist) | not
              then "brain \($b.id): write must be an array of strings ([] means read-only)" else empty end),
+          (if has("cache_write") and (($b.cache_write | strlist) | not)
+             then "brain \($b.id): cache_write must be an array of relative dir paths" else empty end),
           (if has("forbidden") and (($b.forbidden | strlist) | not)
              then "brain \($b.id): forbidden must be an array of strings" else empty end),
           (if has("model") and (($b.model | type) != "string" or $b.model == "")
@@ -108,7 +112,7 @@ errors=$(jq -r '
         | select(test("^[a-z][a-z0-9_-]{0,31}$") | not)
         | "name \(.) violates herdr agent-name rule ^[a-z][a-z0-9_-]{0,31}$"),
       ([$r.brains[]?.id] | group_by(.) | map(select(length > 1)[0])[] | "duplicate brain id \(.)"),
-      (([{o: "monitor", p: ($r.monitor.write[]?)}] + [$r.brains[]? as $b | {o: $b.id, p: ($b.write | arrays | .[])}])[]
+      (([{o: "monitor", p: ($r.monitor.write[]?)}] + [$r.brains[]? as $b | {o: $b.id, p: ($b.write | arrays | .[])}] + [$r.brains[]? as $b | {o: $b.id, p: ($b.cache_write | arrays | .[])}])[]
         | select((.p | pathok) | not)
         | "\(.o): invalid write path \(.p | tojson) (relative, chars A-Za-z0-9._@+-/, no .., not the project root)")
     ]
@@ -145,6 +149,43 @@ if [ -z "$errors" ]; then
     { [ "$sd" = "${paths[$i]}" ] || [ "${sd#"${paths[$i]}"/}" != "$sd" ]; } && inside=1
   done
   [ $inside -eq 1 ] || errors+=$'\n'"state_dir must lie inside monitor.write (only the skill scripts write state_dir)"
+
+  # RT-WB-H2: validate every cache_write[] entry for symlink escape, lexical equality, containment, and disjointness
+  while IFS=$'\t' read -r o cp; do
+    [ -n "$cp" ] || continue
+    cp_clean=${cp#./}; cp_clean=${cp_clean%/}
+    lex="$cwd/$cp_clean"
+    cur_c="$cwd" sym_found=0
+    IFS='/' read -r -a cp_parts <<<"$cp_clean"
+    for part in "${cp_parts[@]}"; do
+      cur_c="$cur_c/$part"
+      if [ -L "$cur_c" ]; then
+        errors+=$'\n'"$o: cache_write path $cp contains a symlink component ($cur_c)"
+        sym_found=1
+        break
+      fi
+    done
+    [ $sym_found -eq 1 ] && continue
+    rc=$(pm_resolve "$cp")
+    case "$rc/" in
+      "$cwd"/?*) ;;
+      *) errors+=$'\n'"$o: cache_write path $cp resolves to $rc, outside the project $cwd"; continue ;;
+    esac
+    if [ "$rc" != "$lex" ]; then
+      errors+=$'\n'"$o: cache_write path $cp resolves to $rc (differs from lexical path $lex)"
+      continue
+    fi
+    if [ -e "$rc" ] && [ ! -d "$rc" ]; then
+      errors+=$'\n'"$o: cache_write path $cp must be a directory, not a regular file"
+      continue
+    fi
+    for ((i = 0; i < ${#paths[@]}; i++)); do
+      x=${paths[$i]}
+      if [ "$rc" = "$x" ] || [ "${rc#"$x"/}" != "$rc" ] || [ "${x#"$rc"/}" != "$x" ]; then
+        errors+=$'\n'"$o: cache_write path $cp overlaps ${owners[$i]} write path ${x#"$cwd"/}"
+      fi
+    done
+  done < <(jq -r '.brains[]? | .id as $o | .cache_write[]? | "\($o)\t\(.)"' "$roster")
 fi
 case "$cwd" in *'"'* | *'\'*) errors+=$'\n'"project path $cwd contains a quote or backslash; the sandbox profile cannot encode it" ;; esac
 model_catalog() { # model_catalog <engine> -> one model id per line ("provider/model" for omp/pi)
@@ -203,13 +244,15 @@ while IFS= read -r line; do names+=("$line"); done < <(jq -r --arg p "$prefix" '
 
 anchor_id="${anchor_pane:-$HERDR_PANE_ID}"
 if [ "$HERDR_ENV" = 1 ]; then
-  live=$(herdr agent list 2>/dev/null | jq -r --arg me "$anchor_id" \
-    '.result.agents[] | select(.pane_id != $me) | .name // empty')
-  check_names=("${names[@]}")
-  [ "$monitor_pane" -eq 1 ] && check_names=("$mon_name" "${names[@]}")
-  for n in "${check_names[@]}"; do
-    grep -qxF "$n" <<<"$live" && errors+=$'\n'"name $n is already used by another live agent"
-  done
+  if [ "$allow_live" -eq 0 ] || [ "$dry_run" -eq 0 ]; then
+    live=$(herdr agent list 2>/dev/null | jq -r --arg me "$anchor_id" \
+      '.result.agents[] | select(.pane_id != $me) | .name // empty')
+    check_names=("${names[@]}")
+    [ "$monitor_pane" -eq 1 ] && check_names=("$mon_name" "${names[@]}")
+    for n in "${check_names[@]}"; do
+      grep -qxF "$n" <<<"$live" && errors+=$'\n'"name $n is already used by another live agent"
+    done
+  fi
 elif [ $dry_run -eq 0 ] && [ -z "$anchor_pane" ]; then
   errors+=$'\n'"not inside a Herdr pane (HERDR_ENV!=1)"
 fi
@@ -352,11 +395,12 @@ render_args=(--repo-root "$cwd" --render-briefs "$roster" --out-dir "$cwd/$state
 [ -n "$contract_file" ] && render_args+=(--contract "$contract_file")
 python3 -B "$BRIEF_SCHEMA_PY" "${render_args[@]}" || die "brief-schema.py --render-briefs failed"
 
-# run.env + baseline.tsv feed audit-writes.sh and teardown-team.sh.
+# run.env + baseline.tsv feed audit-writes.sh, amend-brain.sh, and teardown-team.sh.
 {
   echo "ANCHOR_PANE=$MON"
   echo "MONITOR_PANE=$MON"
   echo "MONITOR_RENAMED=$monitor_pane"
+  echo "PM_SBPL_FLOOR=$PM_SBPL_FLOOR"
   echo "STARTED=$(date '+%Y-%m-%dT%H:%M:%S')"
   echo "CWD=$cwd"
   echo "BASE_HEAD=$( [ -n "$git_top" ] && git rev-parse HEAD 2>/dev/null)"
@@ -532,6 +576,12 @@ for ((i = 0; i < n; i++)); do
       fi
       sbpl_args+=(--write "$r")
     done < <(jq -r '.write[]' <<<"$a")
+    while IFS= read -r cw; do
+      [ -n "$cw" ] || continue
+      rcw=$(pm_resolve "$cw")
+      [ -e "$rcw" ] || mkdir -p "$rcw"
+      sbpl_args+=(--cache-write "$rcw")
+    done < <(jq -r '.cache_write[]? // empty' <<<"$a")
     while IFS= read -r g; do
       [ -n "$g" ] || continue
       sbpl_args+=(--git-dir "$g")
@@ -554,6 +604,12 @@ for ((i = 0; i < n; i++)); do
           echo "(allow file-write* (literal \"$r\"))"
         fi
       done < <(jq -r '.write[]' <<<"$a")
+      while IFS= read -r cw; do
+        [ -n "$cw" ] || continue
+        rcw=$(pm_resolve "$cw")
+        [ -e "$rcw" ] || mkdir -p "$rcw"
+        echo "(allow file-write* (subpath \"$rcw\"))"
+      done < <(jq -r '.cache_write[]? // empty' <<<"$a")
       if [ "$PM_DENY_HERDR_SOCK" = "1" ]; then
         echo "(allow file-write* (subpath \"$run_dir\"))"
         control_args+=(--monitor-dir "$monitor_dir")
