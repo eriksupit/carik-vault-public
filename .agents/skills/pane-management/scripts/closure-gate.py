@@ -141,7 +141,24 @@ def load_brief_schema():
     return schema
 
 
+def load_herdr_helpers():
+    path = Path(__file__).resolve().with_name("herdr_helpers.py")
+    spec = importlib.util.spec_from_file_location("herdr_helpers", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 BS = load_brief_schema()
+HH = load_herdr_helpers()
+
+
+def resolve_brain_pane_id(brain, *, pane_map_path=None, configured_pane_id=None, runner=None):
+    """Resolve brain name to pane_id via pane label or pane-map.md (P5: survives wiped agent names)."""
+    kwargs = {"pane_map_path": pane_map_path, "configured_pane_id": configured_pane_id}
+    if runner is not None:
+        kwargs["runner"] = runner
+    return HH.resolve_pane_id(brain, **kwargs)
 
 
 class ClosureGate:

@@ -28,7 +28,7 @@ top=$("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null rev-parse --show
 [ "$(cd "$top" && pwd -P)" = "$CWD" ] || die "project root must be the git toplevel"
 
 norm() { local p=${1#./}; echo "${p%/}"; }
-owners=() areas=()
+owners=() areas=() cache_areas=()
 # Each brain's sandbox also owns its own run dir (posts/requests/scratch, written by
 # spawn-team.sh's profile) and the monitor owns the run's monitor/ ledger dir.
 while IFS=$'\t' read -r o p; do owners+=("$o"); areas+=("$(norm "$p")"); done < <(jq -r '
@@ -36,6 +36,20 @@ while IFS=$'\t' read -r o p; do owners+=("$o"); areas+=("$(norm "$p")"); done < 
   (.monitor.write[] | "monitor\t\(.)"), ("monitor\t\(.state_dir)"), ("monitor\t\($runs)/monitor"),
   (.brains[] | .id as $o | "\($o)\t\($runs)/\($px)-\($o)"),
   (.brains[] | .id as $o | .write[] | select(. != ".git/" and . != ".git") | "\($o)\t\(.)")' "$roster")
+while IFS= read -r cp; do
+  [ -n "$cp" ] && cache_areas+=("$(norm "$cp")")
+done < <(jq -r '.brains[]?.cache_write[]? // empty' "$roster")
+
+is_cache_path() {
+  local f=$1 i ca
+  for ((i = 0; i < ${#cache_areas[@]}; i++)); do
+    ca=${cache_areas[$i]}
+    if [ "$f" = "$ca" ] || [ "${f#"$ca"/}" != "$f" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
 
 owner_of() { # owner_of <relative path> -> brain id / monitor, or empty
   local f=$1 i a best="" bestlen=0
@@ -80,6 +94,10 @@ while IFS= read -r f; do
   f=$(norm "$f")
   base=$(awk -F'\t' -v p="$f" '$1 == p { print $2 }' "$baseline")
   if [ -n "$base" ] && [ "$base" = "$(content_id "$f")" ]; then continue; fi
+  if is_cache_path "$f" && ! "$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+    echo "CACHE_IGNORED $f"
+    continue
+  fi
   checked=$((checked + 1))
   o=$(owner_of "$f")
   if [ -z "$o" ]; then

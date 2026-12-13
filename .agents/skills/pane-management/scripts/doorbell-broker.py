@@ -29,6 +29,24 @@ TOKEN = re.compile(r"[A-Za-z0-9._-]+")
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 DIR_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
 STATUS_POSTS = ("BLOCKED", "DONE", "NEEDS_CONTEXT", "READY")
+KNOWN_POST_FIELDS = frozenset(
+    {
+        "status",
+        "state",
+        "body",
+        "target",
+        "peer",
+        "verdict",
+        "position_change",
+        "new_evidence",
+        "dod_paths",
+        "dod_hashes",
+        "blocker",
+        "owner_only_fact",
+        "author",
+        "topic",
+    }
+)
 
 
 def safe_token(value):
@@ -244,6 +262,12 @@ class DoorbellBroker:
                 return
             exchange = 1
             fields["target"] = target
+        unknown_count = sum(1 for k in post if k not in KNOWN_POST_FIELDS)
+        if unknown_count:
+            emit(
+                f"WARNING run={self.run_id} author={brain} path={path} "
+                f"unknown_fields={unknown_count}"
+            )
         self.record(ledger, "wakeup", author=brain, path=path, sha256=digest,
                     exchange=exchange, **fields)
         emit(f"NEW_POST run={self.run_id} author={brain} path={path} sha256={digest} exchange={exchange}")

@@ -7,15 +7,16 @@
 # `manifest: none`) always report idle, so for them "working" is read from the
 # screen instead: a braille spinner (U+2800-U+28FF) in the bottom lines.
 # Usage: send-prompt.sh <agent-or-pane> <text>   exit 0 = submitted, 1 = not submitted
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+HERDR_HELPERS_PY="$SCRIPT_DIR/herdr_helpers.py"
 set -u
 target=$1 text=$2
 
-# herdr drops an agent's name when it re-detects the agent, while the pane label
-# set by spawn-team.sh survives. Resolve the brain through its pane label and
-# re-apply the agent name so later lookups work again.
+# P5: herdr drops an agent's name when it re-detects the agent, while the pane label
+# set by spawn-team.sh survives. Resolve via shared herdr_helpers.py (exact label lookup)
+# and re-apply the agent name so later lookups work again.
 if ! herdr agent get "$target" >/dev/null 2>&1; then
-  pane=$(herdr pane list 2>/dev/null | jq -r --arg n "$target" \
-    '[.result.panes[] | select(.label == $n) | .pane_id][0] // empty')
+  pane=$(python3 -B "$HERDR_HELPERS_PY" resolve-pane "$target" 2>/dev/null || true)
   [ -n "$pane" ] || { echo "send-prompt: no agent or pane labelled $target" >&2; exit 1; }
   herdr agent rename "$pane" "$target" >/dev/null 2>&1 || true
   herdr agent get "$target" >/dev/null 2>&1 || target=$pane
@@ -25,8 +26,9 @@ if herdr agent explain "$target" 2>/dev/null | grep -q '^manifest: none'; then
   started() {
     local i
     for ((i = 0; i < 12; i++)); do
-      herdr agent read "$target" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -4 |
-        LC_ALL=en_US.UTF-8 grep -q '[⠀-⣿]' && return 0
+      if herdr agent read "$target" 2>/dev/null | python3 -B "$HERDR_HELPERS_PY" has-spinner --tail-lines 4; then
+        return 0
+      fi
       sleep 0.5
     done
     return 1

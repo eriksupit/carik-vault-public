@@ -24,6 +24,7 @@ from typing import Any, Callable
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
 RESPAWN_CONTROLLER_PY = SCRIPTS_DIR / "respawn-controller.py"
+HERDR_HELPERS_PY = SCRIPTS_DIR / "herdr_helpers.py"
 
 HEALTHY_STATUSES = frozenset({"idle", "done"})
 INTENTIONAL_BROKER_STOPS = frozenset({"budget", "exchange_cap", "stagnation"})
@@ -44,6 +45,17 @@ def _load_respawn_controller():
 
 
 RC = _load_respawn_controller()
+
+
+def _load_herdr_helpers():
+    spec = importlib.util.spec_from_file_location("herdr_helpers", HERDR_HELPERS_PY)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+HH = _load_herdr_helpers()
 
 
 def _default_pane_get(pane_id: str) -> dict[str, Any]:
@@ -87,13 +99,14 @@ def _default_pane_screen(pane_id: str) -> str:
 
 
 def _default_ping(brain: str, pane_id: str) -> None:
+    target = pane_id or HH.resolve_pane_id(brain) or brain
     try:
         subprocess.run(
             [
                 "herdr",
                 "agent",
                 "prompt",
-                brain,
+                target,
                 "[WATCHDOG PING] Status check: publish your current progress or BLOCKED post in your posts/ directory.",
             ],
             capture_output=True,
@@ -142,15 +155,26 @@ def _make_herdr_transport(brains: list[dict[str, Any]], *, repo_root: pathlib.Pa
     by_id = {b["id"]: b for b in brains}
     cwd_str = str((repo_root or pathlib.Path.cwd()).resolve())
 
+    def _resolve_brain_pane(brain_id: str) -> str:
+        cfg = by_id.get(brain_id, {})
+        pm = pathlib.Path(cfg["pane_map_path"]) if cfg.get("pane_map_path") else None
+        resolved = HH.resolve_pane_id(
+            brain_id,
+            pane_map_path=pm,
+            configured_pane_id=cfg.get("pane_id"),
+            prefer_live_label=False,
+        )
+        return resolved or cfg.get("pane_id") or brain_id
+
     def stop_fn(brain_id: str) -> None:
-        pane_id = by_id.get(brain_id, {}).get("pane_id", brain_id)
+        pane_id = _resolve_brain_pane(brain_id)
         try:
             subprocess.run(["herdr", "pane", "close", pane_id], capture_output=True, text=True, timeout=15, check=False)
         except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
             pass
 
     def is_alive_fn(brain_id: str) -> bool:
-        pane_id = by_id.get(brain_id, {}).get("pane_id", brain_id)
+        pane_id = _resolve_brain_pane(brain_id)
         info = _default_pane_get(pane_id)
         return bool(info.get("alive", False)) and info.get("agent_status") not in ("dead", "exited", "unknown")
 
@@ -250,6 +274,7 @@ class ReferenceMonitorWatchdog:
         wall_clock_fn: Callable[[], float] = time.time,
         pane_get_fn: Callable[[str], dict[str, Any]] = _default_pane_get,
         pane_screen_fn: Callable[[str], str] = _default_pane_screen,
+        resolve_pane_fn: Callable[[dict[str, Any]], str] | None = None,
         ping_fn: Callable[[str, str], None] = _default_ping,
         stop_fn: Callable[[str], None] | None = None,
         is_alive_fn: Callable[[str], bool] | None = None,
@@ -268,6 +293,7 @@ class ReferenceMonitorWatchdog:
         self.wall_clock_fn = wall_clock_fn
         self.pane_get_fn = pane_get_fn
         self.pane_screen_fn = pane_screen_fn
+        self.resolve_pane_fn = resolve_pane_fn
         self.ping_fn = ping_fn
         self.stop_fn = stop_fn
         self.is_alive_fn = is_alive_fn
@@ -366,7 +392,16 @@ class ReferenceMonitorWatchdog:
 
     def _classify_and_act_brain(self, brain_cfg: dict[str, Any], *, now: float) -> dict[str, Any]:
         bid = brain_cfg["id"]
-        pane_id = brain_cfg.get("pane_id", bid)
+        if self.resolve_pane_fn is not None:
+            pane_id = self.resolve_pane_fn(brain_cfg) or brain_cfg.get("pane_id", bid)
+        else:
+            pm = pathlib.Path(brain_cfg["pane_map_path"]) if brain_cfg.get("pane_map_path") else None
+            pane_id = HH.resolve_pane_id(
+                bid,
+                pane_map_path=pm,
+                configured_pane_id=brain_cfg.get("pane_id"),
+                prefer_live_label=False,
+            ) or brain_cfg.get("pane_id", bid)
         bdir = self.run_root / bid
 
         # Check owner hold flag
@@ -388,6 +423,19 @@ class ReferenceMonitorWatchdog:
 
         status = str(info.get("agent_status") or "unknown").lower()
         alive = bool(info.get("alive", status not in ("dead", "exited", "")))
+
+        # P4: For manifest-none engines (e.g. omp), derive working vs idle from braille spinner on screen
+        engine_name = str(brain_cfg.get("engine") or info.get("agent") or "").lower()
+        manifest_none_flag = brain_cfg.get("manifest_none", info.get("manifest_none"))
+        use_spinner = bool(manifest_none_flag) if manifest_none_flag is not None else (engine_name in HH.MANIFEST_NONE_ENGINES)
+        if alive and use_spinner and status in ("idle", "unknown"):
+            try:
+                screen_for_spinner = self.pane_screen_fn(pane_id) or ""
+            except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
+                screen_for_spinner = ""
+            status = HH.effective_agent_status(
+                status, engine=engine_name, screen_text=screen_for_spinner, manifest_none=True
+            )
 
         # Healthy / non-fault statuses MUST NOT trigger repair (and clear transient escalation)
         if alive and status in HEALTHY_STATUSES:

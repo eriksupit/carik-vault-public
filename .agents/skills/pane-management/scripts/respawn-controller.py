@@ -32,6 +32,31 @@ def _load_brief_schema():
 BS = _load_brief_schema()
 
 
+def _load_herdr_helpers():
+    spec = importlib.util.spec_from_file_location("herdr_helpers", SCRIPTS_DIR / "herdr_helpers.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+HH = _load_herdr_helpers()
+
+
+def resolve_brain_pane_id(
+    brain: str,
+    *,
+    pane_map_path: pathlib.Path | None = None,
+    configured_pane_id: str | None = None,
+    runner: Any = None,
+) -> str | None:
+    """Resolve brain name to pane_id via Herdr pane label or pane-map.md (P5)."""
+    kwargs: dict[str, Any] = {"pane_map_path": pane_map_path, "configured_pane_id": configured_pane_id}
+    if runner is not None:
+        kwargs["runner"] = runner
+    return HH.resolve_pane_id(brain, **kwargs)
+
+
 class RespawnError(Exception):
     """Fail-closed error raised during single-pane respawn."""
 

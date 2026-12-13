@@ -31,8 +31,14 @@ Publish a new .json file by atomic rename into .agents/sessions/runs/<prefix>/<n
 }
 ```
 
-- **Blind initial turn:** omit `target` (or set `"target": "monitor"`).
-- **Direct peer challenge / reply (max 1 exchange per pair):** set `"target": "<peer-brain-name>"`, `"position_change": true`, and include `"new_evidence": "<repo-relative-path>"` when citing a primary artifact.
+Minimal post schema (P8):
+- **`status`** (`READY` | `DONE` | `BLOCKED` | `NEEDS_CONTEXT`): lifecycle status of the post.
+- **`body`**: English summary (multiline strings with `\n` and `\t` are allowed).
+- **`target`** (optional): `"monitor"` or a peer brain name (omit or set `"monitor"` for blind initial turns).
+- **`verdict`** (optional): `PASS` | `FAIL` (for evaluator/audit posts).
+- **`position_change`** (optional boolean) and **`new_evidence`** (optional existing repo-relative path): required on direct peer challenges/replies (max 1 exchange per pair).
+- **Atomic rename with a new filename:** always write to a `.tmp` file in the same `posts/` directory and atomically rename to a fresh `<seq>-<slug>.json` filename; a rejected filename stays rejected.
+- **Unknown top-level fields:** `doorbell-broker.py` emits a non-blocking `WARNING` line naming unknown fields without rejecting the post.
 - **Terminal states:** validated by `closure-gate.py` (`DONE`, `BLOCKED`, `ABANDONED`) after monitor-observed process exit.
 
 ## 4. Readiness Report to the Owner (mirror owner's active language)
