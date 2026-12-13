@@ -136,7 +136,7 @@ class TestPeerBrainsSpawn(unittest.TestCase):
                             {
                                 "id": "brain-a",
                                 "engine": "omp",
-                                "skills": ["poteto-mode", "ponytail"],
+                                "skills": ["brave", "poteto-mode", "ponytail"],
                                 "objective": "Audit runtime wiring",
                                 "write": [],
                             }
@@ -183,7 +183,7 @@ class TestPeerBrainsSpawn(unittest.TestCase):
 
             handshake = (root / "handshake.txt").read_text(encoding="utf-8")
             self.assertIn("Session Brief", handshake)
-            self.assertIn("poteto-mode, ponytail", handshake)
+            self.assertIn("brave, poteto-mode, ponytail", handshake)
             self.assertNotIn("role card", handshake.lower())
 
             # H6/R4: Project-hardened non-floor profile denies credentials & .config/gh on non-git brains
@@ -205,10 +205,33 @@ class TestPeerBrainsSpawn(unittest.TestCase):
             self.assertEqual(replay.returncode, 2, replay.stderr + replay.stdout)
             self.assertIn("already consumed", replay.stderr)
 
-    def test_spawn_rejects_agy_with_sbpl_floor_1_and_invalid_floor_value(self) -> None:
+    def test_spawn_allows_agy_with_sbpl_floor_1_scoped_auth_and_rejects_invalid_floor_value(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp).resolve()
+            home = root / "home"
+            (home / ".config/herdr").mkdir(parents=True)
+            (home / ".local/state").mkdir(parents=True)
+            (home / "Library/Caches/carik-runs").mkdir(parents=True)
             bin_dir = _make_stub_bin(root, engine="agy")
+            (bin_dir / "agy").write_text(
+                "#!/bin/bash\nif [ \"$1\" = \"models\" ]; then printf 'gemini-4-hydrogen-medium\\tHydrogen\\n'; fi\n",
+                encoding="utf-8",
+            )
+            (bin_dir / "agy").chmod(0o700)
+            (bin_dir / "herdr").write_text(
+                """#!/bin/bash
+case "$1 $2" in
+  'integration status') echo "antigravity-cli: current" ;;
+  'agent list') echo '{"result":{"agents":[]}}' ;;
+  'pane split') echo '{"result":{"pane":{"pane_id":"p2"}}}' ;;
+  'pane get') jq -n --arg cwd "$PWD" '{result:{pane:{agent:"agy",agent_status:"done",cwd:$cwd}}}' ;;
+  'pane run') printf '%s\\n' "$4" > "$PWD/launch.txt" ;;
+  'agent prompt') printf '%s\\n' "$4" > "$PWD/handshake.txt" ;;
+esac
+""",
+                encoding="utf-8",
+            )
+            (bin_dir / "herdr").chmod(0o700)
             roster_path = root / "agy-roster.json"
             roster_path.write_text(
                 json.dumps(
@@ -221,8 +244,8 @@ class TestPeerBrainsSpawn(unittest.TestCase):
                             {
                                 "id": "brain-a",
                                 "engine": "agy",
-                                "skills": ["poteto-mode"],
-                                "objective": "Verify agy guard",
+                                "skills": ["brave", "poteto-mode"],
+                                "objective": "Verify agy floor scoped auth",
                                 "write": [],
                             }
                         ],
@@ -232,13 +255,13 @@ class TestPeerBrainsSpawn(unittest.TestCase):
             )
             env = dict(
                 os.environ,
+                HOME=str(home),
                 PATH=f"{bin_dir}:{os.environ['PATH']}",
-                TEST_ENGINE="antigravity-cli",
                 HERDR_ENV="1",
                 HERDR_PANE_ID="p1",
                 PM_SBPL_FLOOR="1",
             )
-            res = subprocess.run(
+            res_dry = subprocess.run(
                 ["/bin/bash", str(SPAWN_SH), "--dry-run", str(roster_path)],
                 cwd=root,
                 env=env,
@@ -246,8 +269,22 @@ class TestPeerBrainsSpawn(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-            self.assertIn("INC-0007", res.stderr)
+            self.assertEqual(res_dry.returncode, 0, res_dry.stdout + res_dry.stderr)
+
+            res_live = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), str(roster_path)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_live.returncode, 0, res_live.stdout + res_live.stderr)
+            prof_text = (root / "records/sandbox/ag-brain-a.sb").read_text(encoding="utf-8")
+            self.assertIn('(deny file-write* (subpath "/"))', prof_text)
+            self.assertIn(f'(allow file-read* (subpath "{home}/Library/Keychains"))', prof_text)
+            self.assertIn('(allow mach-lookup (global-name "com.apple.SecurityServer")', prof_text)
+            self.assertIn(f'(allow file-write* (subpath "{home}/.gemini/antigravity-cli"))', prof_text)
 
             env_bad = dict(env, PM_SBPL_FLOOR="2")
             res_bad = subprocess.run(

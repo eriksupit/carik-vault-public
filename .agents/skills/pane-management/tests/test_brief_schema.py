@@ -125,6 +125,7 @@ class TestBriefSchema(unittest.TestCase):
                     {
                         "schema_version": 1,
                         "harness_owned": {
+                            "brave": {"publish_user": False},
                             "anti-sycophancy": {"publish_user": False},
                             "confidence": {"publish_user": False},
                             "branch-scope": {"publish_user": False},
@@ -147,7 +148,7 @@ class TestBriefSchema(unittest.TestCase):
                     {
                         "id": "brain-a",
                         "engine": "omp",
-                        "skills": ["anti-sycophancy", "confidence", "poteto-mode", "ponytail"],
+                        "skills": ["brave", "anti-sycophancy", "confidence", "poteto-mode", "ponytail"],
                         "objective": "Audit primary files",
                         "write": [],
                         "effects": [],
@@ -155,7 +156,7 @@ class TestBriefSchema(unittest.TestCase):
                     {
                         "id": "brain-git",
                         "engine": "omp",
-                        "skills": ["branch-scope"],
+                        "skills": ["brave", "branch-scope"],
                         "objective": "Commit approved public paths",
                         "write": [".git/"],
                         "effects": ["git"],
@@ -202,6 +203,7 @@ class TestBriefSchema(unittest.TestCase):
             self.assertEqual(render.returncode, 0, render.stderr)
             md = (out_dir / "cvp-brain-a.md").read_text(encoding="utf-8")
             self.assertIn("# Session Brief: cvp-brain-a", md)
+            self.assertIn("`brave`", md)
             self.assertIn("`anti-sycophancy`", md)
             self.assertIn("`poteto-mode`", md)
             self.assertNotIn("Role card", md)
@@ -209,7 +211,7 @@ class TestBriefSchema(unittest.TestCase):
             self.assertNotIn("Your supervisor is", md)
             brief_json = json.loads((out_dir / "cvp-brain-git.json").read_text(encoding="utf-8"))
             self.assertEqual(brief_json["risk_class"], "R3")
-            self.assertEqual(brief_json["skills"], ["branch-scope"])
+            self.assertEqual(brief_json["skills"], ["brave", "branch-scope"])
 
             # Reject legacy supervisor/agents/role schema
             p.write_text(
@@ -230,8 +232,13 @@ class TestBriefSchema(unittest.TestCase):
             self.assertNotEqual(bad_legacy.returncode, 0)
             self.assertIn("legacy", bad_legacy.stderr)
 
-            # Reject missing skills, unknown skills, and EPHEMERAL skills
-            for bad_skills in ([], ["nonexistent-skill-xyz"], ["ephemeral-scratch"]):
+            # Reject missing skills, missing mandatory brave, unknown skills, and EPHEMERAL skills
+            for bad_skills, expected_substr in (
+                ([], "non-empty"),
+                (["confidence"], "brave"),
+                (["brave", "nonexistent-skill-xyz"], "not in .agents/skills/manifest.json"),
+                (["brave", "ephemeral-scratch"], "EPHEMERAL"),
+            ):
                 bad_roster = json.loads(json.dumps(valid_roster))
                 bad_roster["brains"][0]["skills"] = bad_skills
                 p.write_text(json.dumps(bad_roster), encoding="utf-8")
@@ -242,6 +249,56 @@ class TestBriefSchema(unittest.TestCase):
                     check=False,
                 )
                 self.assertNotEqual(res.returncode, 0, f"expected rejection for skills={bad_skills}")
+                self.assertIn(expected_substr, res.stderr, f"expected {expected_substr!r} in stderr for skills={bad_skills}")
+
+            # Multi-brain roster where only second brain omits brave must reject specifically on brain-git
+            bad_second = json.loads(json.dumps(valid_roster))
+            bad_second["brains"][1]["skills"] = ["branch-scope"]
+            p.write_text(json.dumps(bad_second), encoding="utf-8")
+            res_second = subprocess.run(
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(fixture_root), "--validate-roster", str(p)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_second.returncode, 0)
+            self.assertIn("brain-git", res_second.stderr)
+            self.assertIn("brave", res_second.stderr)
+
+            # Without manifest.json, missing brave is still rejected fail-closed
+            no_manifest_root = pathlib.Path(tmp) / "no-manifest-vault"
+            no_manifest_root.mkdir()
+            res_no_manifest = subprocess.run(
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(no_manifest_root), "--validate-roster", str(p)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_no_manifest.returncode, 0)
+            self.assertIn("brave", res_no_manifest.stderr)
+
+            # Partial manifest omitting brave still fails closed unconditionally
+            self.assertTrue(
+                any(
+                    "brave" in e
+                    for e in BS.validate_skills(["branch-scope"], owner="test", manifest_skills={"branch-scope"})
+                )
+            )
+            partial_root = pathlib.Path(tmp) / "partial-manifest-vault"
+            partial_manifest = partial_root / ".agents" / "skills" / "manifest.json"
+            partial_manifest.parent.mkdir(parents=True, exist_ok=True)
+            partial_manifest.write_text(
+                json.dumps({"schema_version": 1, "harness_owned": {"branch-scope": {"publish_user": False}}}),
+                encoding="utf-8",
+            )
+            res_partial = subprocess.run(
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(partial_root), "--validate-roster", str(p)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_partial.returncode, 0)
+            self.assertIn("brave", res_partial.stderr)
 
             # Reject case-folded APFS .GIT/ write without git effect
             bad_git = json.loads(json.dumps(valid_roster))

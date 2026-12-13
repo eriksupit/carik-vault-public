@@ -295,6 +295,8 @@ def validate_skills(
             errors.append(
                 f"brain {owner}: skill {raw!r} not in .agents/skills/manifest.json or allowed_global_skills"
             )
+    if "brave" not in seen:
+        errors.append(f"brain {owner}: mandatory skill 'brave' is required for every peer brain")
     return errors
 
 

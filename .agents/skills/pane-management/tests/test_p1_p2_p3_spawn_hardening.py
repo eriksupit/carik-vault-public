@@ -81,7 +81,7 @@ esac
     for eng in engines:
         if eng == "agy":
             body = """if [ "$1" = "models" ]; then
-  printf 'gemini-3.8-flash-medium\\tGemini 3.8 Flash\\n'
+  printf 'gemini-4-hydrogen-medium\\tGemini 4 Hydrogen\\n'
   exit 0
 fi
 exit 0
@@ -181,7 +181,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                             {
                                 "id": "git-agy",
                                 "engine": "agy",
-                                "skills": ["poteto-mode"],
+                                "skills": ["brave", "poteto-mode"],
                                 "objective": "Manage git branch",
                                 "write": [".git/"],
                                 "effects": ["git"],
@@ -230,7 +230,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                             {
                                 "id": "git-brain",
                                 "engine": "omp",
-                                "skills": ["poteto-mode"],
+                                "skills": ["brave", "poteto-mode"],
                                 "objective": "Commit changes",
                                 "write": [".git/"],
                                 "effects": ["git"],
@@ -272,7 +272,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                             {
                                 "id": "git-brain",
                                 "engine": "omp",
-                                "skills": ["poteto-mode"],
+                                "skills": ["brave", "poteto-mode"],
                                 "objective": "Commit changes",
                                 "write": [".git/"],
                                 "effects": ["git"],
@@ -313,7 +313,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                             {
                                 "id": "brain-a",
                                 "engine": "omp",
-                                "skills": ["poteto-mode"],
+                                "skills": ["brave", "poteto-mode"],
                                 "objective": "Test lock",
                                 "write": [],
                             }
@@ -382,7 +382,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                             {
                                 "id": f"b{i}",
                                 "engine": "omp",
-                                "skills": ["poteto-mode"],
+                                "skills": ["brave", "poteto-mode"],
                                 "objective": f"Brain {i}",
                                 "write": [],
                             }
@@ -433,8 +433,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                         "state_dir": "records",
                         "monitor": {"write": ["records/"]},
                         "brains": [
-                            {"id": "b1", "engine": "omp", "skills": ["poteto-mode"], "objective": "b1", "write": []},
-                            {"id": "orphan", "engine": "omp", "skills": ["poteto-mode"], "objective": "orphan", "write": []},
+                            {"id": "b1", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "b1", "write": []},
+                            {"id": "orphan", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "orphan", "write": []},
                         ],
                     }
                 ),
@@ -491,7 +491,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                         "state_dir": "records",
                         "monitor": {"write": ["records/"]},
                         "brains": [
-                            {"id": "brain-a", "engine": "omp", "skills": ["poteto-mode"], "objective": "a", "write": []},
+                            {"id": "brain-a", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "a", "write": []},
                         ],
                     }
                 ),
@@ -544,7 +544,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                             "state_dir": "records",
                             "monitor": {"write": ["records/"]},
                             "brains": [
-                                {"id": "b1", "engine": "omp", "skills": ["poteto-mode"], "objective": "b1", "write": []},
+                                {"id": "b1", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "b1", "write": []},
                             ],
                         }
                     ),
@@ -597,7 +597,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                         "monitor": {"write": ["records/"]},
                         "allowed_global_skills": ["poteto-mode"],
                         "brains": [
-                            {"id": "brain-a", "engine": "omp", "skills": ["poteto-mode"], "objective": "race", "write": []},
+                            {"id": "brain-a", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "race", "write": []},
                         ],
                     }
                 ),
@@ -712,7 +712,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                             {
                                 "id": "brain-a",
                                 "engine": "omp",
-                                "skills": ["poteto-mode"],
+                                "skills": ["brave", "poteto-mode"],
                                 "objective": "Test anchor pane",
                                 "write": [],
                             }

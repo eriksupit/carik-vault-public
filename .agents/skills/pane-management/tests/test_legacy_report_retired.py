@@ -77,7 +77,7 @@ esac
         roster.write_text(json.dumps({
             "prefix": "test", "state_dir": "records", "monitor": {"write": ["records/"]},
             "allowed_global_skills": ["poteto-mode"],
-            "brains": [{"id": "brain-a", "engine": engine, "skills": ["poteto-mode"], "objective": "Inspect evidence", "write": []}],
+            "brains": [{"id": "brain-a", "engine": engine, "skills": ["brave", "poteto-mode"], "objective": "Inspect evidence", "write": []}],
         }))
         output = self.run_script("spawn-team.sh", roster)
         card = (self.root / "records/briefs/test-brain-a.md").read_text()

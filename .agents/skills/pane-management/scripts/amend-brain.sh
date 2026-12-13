@@ -12,7 +12,7 @@ SEND_PROMPT_SH="$SCRIPT_DIR/send-prompt.sh"
 HERDR_HELPERS_PY="$SCRIPT_DIR/herdr_helpers.py"
 PM_DENY_HERDR_SOCK="${PM_DENY_HERDR_SOCK:-1}"
 PM_SBPL_FLOOR="${PM_SBPL_FLOOR:-0}"
-AGY_DEFAULT_MODEL=gemini-3.8-flash-medium
+AGY_DEFAULT_MODEL=gemini-4-hydrogen-medium
 AGY_FLAGS=(--mode auto --settings '{"enableTerminalSandbox":false}')
 
 die() { echo "amend-brain: $*" >&2; exit 1; }
@@ -81,8 +81,18 @@ eff_floor="${run_floor:-$PM_SBPL_FLOOR}"
 if grep -Fq '(deny file-write* (subpath "/"))' "$profile" 2>/dev/null; then
   eff_floor=1
 fi
-if [ "$eff_floor" = "1" ] && [ "$eff_engine" = "agy" ]; then
-  die "PM_SBPL_FLOOR=1 is incompatible with engine \"agy\" (INC-0007); run was spawned in floor mode"
+if [ "$eff_floor" = "1" ]; then
+  if [ "$cur_engine" = "agy" ] && [ "$eff_engine" != "agy" ]; then
+    die "cannot amend floor-mode brain from agy to $eff_engine in place (existing profile grants agy state-write/Keychain access); respawn the brain instead"
+  fi
+  if [ "$eff_engine" = "agy" ]; then
+    if [ "$cur_engine" != "agy" ] \
+       || ! grep -Eq '^\(allow file-read\* \(subpath ".*Library/Keychains"\)\)$' "$profile" 2>/dev/null \
+       || ! grep -Fq '(allow mach-lookup (global-name "com.apple.SecurityServer")' "$profile" 2>/dev/null \
+       || ! grep -Eq '^\(allow file-write\* \(subpath ".*\.gemini/antigravity-cli"\)\)$' "$profile" 2>/dev/null; then
+      die "existing floor sandbox profile $profile lacks agy Keychain/state rules or cannot switch from $cur_engine to agy in place; respawn the brain instead"
+    fi
+  fi
 fi
 
 pane_id=$(python3 -B "$HERDR_HELPERS_PY" resolve-pane "$full_name" --pane-map "$map" 2>/dev/null) || true
@@ -134,22 +144,43 @@ card="$cwd/$state_dir/briefs/$full_name.md"
 [ -f "$card" ] || { restore_roster_and_briefs; die "rendered Session Brief not found: $card"; }
 
 # RT-WB-M3: Stop old engine and wait until pane agent clears before relaunching
-herdr pane send-keys "$pane_id" C-c >/dev/null 2>&1 || true
-herdr pane send-keys "$pane_id" C-d >/dev/null 2>&1 || true
-
 wait_loops="${PM_AMEND_WAIT_LOOPS:-15}"
+grace_loops="${PM_AMEND_AGY_GRACE_LOOPS:-$wait_loops}"
 old_exited=0
-for ((w = 0; w < wait_loops; w++)); do
-  got=$(herdr pane get "$pane_id" 2>/dev/null | jq -r '.result.pane | "\(.agent // "")|\(.agent_status // "")"' 2>/dev/null || echo "|")
-  g_agent=${got%%|*} g_status=${got#*|}
-  case "$g_agent:$g_status" in
-    :* | null:* | none:* | shell:* | bash:* | zsh:* | *:exited | *:dead)
-      old_exited=1
-      break
-      ;;
-  esac
-  sleep 0.5
-done
+g_agent=""
+g_status=""
+poll_old_exit() {
+  local max_loops=$1 w got
+  for ((w = 0; w < max_loops; w++)); do
+    got=$(herdr pane get "$pane_id" 2>/dev/null | jq -r 'if (.result.pane | type) == "object" then "\(.result.pane.agent // "")|\(.result.pane.agent_status // "")" else "err|err" end' 2>/dev/null) || got="err|err"
+    [ -n "$got" ] || got="err|err"
+    g_agent=${got%%|*} g_status=${got#*|}
+    case "$g_agent:$g_status" in
+      err:* | *:err) ;;
+      *:exited | *:dead | shell:* | bash:* | zsh:*)
+        old_exited=1
+        return 0
+        ;;
+    esac
+    sleep 0.5
+  done
+  return 1
+}
+
+if [ "$cur_engine" = "agy" ]; then
+  if herdr pane send-text "$pane_id" /exit >/dev/null 2>&1 && herdr pane send-keys "$pane_id" Enter >/dev/null 2>&1; then
+    poll_old_exit "$grace_loops" || true
+  fi
+  if [ "$old_exited" -ne 1 ]; then
+    herdr pane send-keys "$pane_id" C-c >/dev/null 2>&1 || true
+    herdr pane send-keys "$pane_id" C-d >/dev/null 2>&1 || true
+    poll_old_exit "$wait_loops" || true
+  fi
+else
+  herdr pane send-keys "$pane_id" C-c >/dev/null 2>&1 || true
+  herdr pane send-keys "$pane_id" C-d >/dev/null 2>&1 || true
+  poll_old_exit "$wait_loops" || true
+fi
 if [ "$old_exited" -ne 1 ]; then
   restore_roster_and_briefs
   die "old engine (${g_agent:-unknown}) did not exit in pane $pane_id; restored original $roster"
@@ -193,7 +224,8 @@ switched=0
 last_agent=""
 last_status=""
 for ((w = 0; w < wait_loops; w++)); do
-  got=$(herdr pane get "$pane_id" 2>/dev/null | jq -r '.result.pane | "\(.agent // "")|\(.agent_status // "")"' 2>/dev/null || echo "|")
+  got=$(herdr pane get "$pane_id" 2>/dev/null | jq -r 'if (.result.pane | type) == "object" then "\(.result.pane.agent // "")|\(.result.pane.agent_status // "")" else "err|err" end' 2>/dev/null) || got="err|err"
+  [ -n "$got" ] || got="err|err"
   last_agent=${got%%|*} last_status=${got#*|}
   if [ "$last_agent" = "$eff_engine" ]; then
     case "$last_status" in

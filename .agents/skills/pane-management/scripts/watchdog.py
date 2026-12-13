@@ -124,7 +124,7 @@ def _build_respawn_command(cfg: dict[str, Any], profile_path: pathlib.Path) -> s
     host_cache = pathlib.Path(cfg.get("host_cache") or "/tmp")
     tmp_dir = host_cache / "tmp"
     eng_state = host_cache / "engine-state"
-    sbpl_floor = str(cfg.get("sbpl_floor", "0"))
+    sbpl_floor = RC._parse_strict_floor(cfg.get("sbpl_floor", "0"), default="0")
     parts = ["env", "-u", "SSH_AUTH_SOCK", f"TMPDIR={shlex.quote(str(tmp_dir))}"]
     if sbpl_floor == "1":
         parts.extend([
@@ -494,19 +494,16 @@ class ReferenceMonitorWatchdog:
         # RT-M10r: Catch RespawnError cleanly so failed stop/respawn escalates instead of crashing the loop
         write_set = list(brain_cfg.get("write_set", []))
         engine = str(brain_cfg.get("engine") or "")
-        sbpl_floor = str(brain_cfg.get("sbpl_floor", "0"))
         try:
-            if sbpl_floor not in ("0", "1"):
-                raise RC.RespawnError(f"invalid sbpl_floor={sbpl_floor!r}; must be '0' or '1'")
-            if sbpl_floor == "1" and engine == "agy":
-                raise RC.RespawnError(
-                    "PM_SBPL_FLOOR=1 is incompatible with engine 'agy' (INC-0007); refusing respawn before stopping pane"
-                )
+            sbpl_floor = RC._parse_strict_floor(brain_cfg.get("sbpl_floor", "0"), default="0")
+            git_write = RC._parse_strict_bool(brain_cfg.get("git_write", False), field_name="git_write", default=False)
             for w in write_set:
                 RC._validate_no_symlink_components(self.repo_root, w, run_id=self.run_id, brain=bid)
             RC.verify_leased_file_hashes(
                 cp_path, self.repo_root, expected_leased_files=brain_cfg.get("expected_leased_files")
             )
+            raw_git_dirs = brain_cfg.get("git_dirs")
+            git_dirs = [pathlib.Path(g) for g in raw_git_dirs] if raw_git_dirs else None
             res = RC.execute_single_pane_respawn(
                 repo_root=self.repo_root,
                 run_id=self.run_id,
@@ -518,8 +515,9 @@ class ReferenceMonitorWatchdog:
                 stop_fn=self.stop_fn,
                 is_alive_fn=self.is_alive_fn,
                 spawn_fn=self.spawn_fn,
-                git_write=bool(brain_cfg.get("git_write", False)),
+                git_write=git_write,
                 expected_leased_files=brain_cfg.get("expected_leased_files"),
+                git_dirs=git_dirs,
                 deny_herdr_sock=str(brain_cfg.get("deny_herdr_sock", "1")),
                 home_dir=pathlib.Path(brain_cfg["home_dir"]) if brain_cfg.get("home_dir") else None,
                 engine=engine,
