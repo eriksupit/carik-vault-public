@@ -323,25 +323,113 @@ def has_goal_contract_in_transcript(transcript_path: Path, root: Path | None = N
     return False
 
 
-def _extract_shell_targets(command: str) -> list[str]:
+def _extract_shell_targets(command: str, _depth: int = 0) -> list[str]:
     """Best-effort extraction of filesystem write targets from shell commands."""
+    if _depth > 3 or not command:
+        return []
     raw_targets: list[str] = []
-    # Redirections > / >>
-    for m in re.finditer(r"(?:>>?)\s*([^\s;&|]+)", command):
-        tok = m.group(1).strip().strip("'\"")
-        if tok and not tok.startswith("&"):
-            raw_targets.append(tok)
+    redirect_ops = frozenset({">", ">>", ">|", "&>", "&>>"})
+    segment_sep_chars = frozenset(";|&()\n")
+    punct_chars = frozenset("();<>|&\n")
+    shell_ops = (
+        "&>>", "&>", ">>", ">|", ">&", "&&", "||", "|&", ";;",
+        ">", "<", "|", "&", ";", "(", ")", "\n",
+    )
 
-    for seg in SEGMENT_SPLIT.split(command):
-        try:
-            tokens = shlex.split(seg)
-        except ValueError:
-            tokens = seg.split()
+    def _is_segment_sep(tok: str) -> bool:
+        return bool(tok) and tok not in redirect_ops and tok != ">&" and all(c in segment_sep_chars for c in tok)
+
+    def _split_punct_tokens(raw_toks: list[str]) -> list[str]:
+        out: list[str] = []
+        for tok in raw_toks:
+            if tok and all(c in punct_chars for c in tok):
+                pos = 0
+                while pos < len(tok):
+                    matched = None
+                    for op in shell_ops:
+                        if tok.startswith(op, pos):
+                            matched = op
+                            break
+                    if matched is not None:
+                        out.append(matched)
+                        pos += len(matched)
+                    else:
+                        out.append(tok[pos])
+                        pos += 1
+            else:
+                out.append(tok)
+        return out
+
+    segments: list[list[str]] = []
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
+        lexer.commenters = ""
+        lexer.whitespace = " \t\r"
+        lexer.whitespace_split = True
+        tokens = _split_punct_tokens(list(lexer))
+        current: list[str] = []
+        i = 0
+        while i < len(tokens):
+            tok = tokens[i]
+            if _is_segment_sep(tok):
+                if current:
+                    segments.append(current)
+                    current = []
+                i += 1
+                continue
+            if tok in redirect_ops:
+                if i + 1 < len(tokens) and not _is_segment_sep(tokens[i + 1]):
+                    target = tokens[i + 1].strip().strip("'\"")
+                    if target and not target.startswith("&"):
+                        raw_targets.append(target)
+                    i += 2
+                    continue
+                i += 1
+                continue
+            if tok == ">&":
+                if i + 1 < len(tokens) and not _is_segment_sep(tokens[i + 1]):
+                    nxt = tokens[i + 1].strip().strip("'\"")
+                    if nxt and nxt != "-" and not nxt.isdigit() and not nxt.startswith("&"):
+                        raw_targets.append(nxt)
+                    i += 2
+                    continue
+                i += 1
+                continue
+            current.append(tok)
+            i += 1
+        if current:
+            segments.append(current)
+    except ValueError:
+        # Fail closed on unbalanced quotes: bash may still execute earlier lines before the syntax error.
+        for m in re.finditer(r"(?:>>?)\s*([^\s;&|]+)", command):
+            tok = m.group(1).strip().strip("'\"")
+            if tok and not tok.startswith("&"):
+                raw_targets.append(tok)
+        for seg in SEGMENT_SPLIT.split(command):
+            seg_toks = seg.split()
+            if seg_toks:
+                segments.append(seg_toks)
+
+    for tokens in segments:
         if not tokens:
             continue
         cmd = os.path.basename(tokens[0])
         args = tokens[1:]
-        if cmd in ("cp", "mv", "install", "ln"):
+        if cmd in ("sh", "bash", "zsh", "dash"):
+            i = 0
+            while i < len(args):
+                a = args[i]
+                if a == "--":
+                    break
+                if re.fullmatch(r"-[A-Za-z]*c", a) and i + 1 < len(args):
+                    raw_targets.extend(_extract_shell_targets(args[i + 1], _depth=_depth + 1))
+                    break
+                i += 1
+        elif cmd == "eval":
+            eval_args = [a for a in args if a != "--"]
+            if eval_args:
+                raw_targets.extend(_extract_shell_targets(" ".join(eval_args), _depth=_depth + 1))
+        elif cmd in ("cp", "mv", "install", "ln"):
             operands = [a for a in args if not a.startswith("-")]
             if operands:
                 raw_targets.append(operands[-1])

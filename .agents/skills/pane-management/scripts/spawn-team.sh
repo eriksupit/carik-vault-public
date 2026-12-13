@@ -323,7 +323,9 @@ if [ $n2 -gt 0 ]; then
 fi
 
 # ---------- 3. Session Brief, sandbox profile, launch, verification ----------
-launch() { # launch <pane> <engine> <profile> <tmp_dir> <state_dir> <shell-tail> <args...>; prints status
+# Every brain is started first (launch_start), then all are awaited (launch_await), so engine
+# boot and the agy brief turn run concurrently: a full team costs the slowest brain, not the sum.
+launch_start() { # launch_start <pane> <engine> <profile> <tmp_dir> <state_dir> <shell-tail> <args...>; prints ok|start_failed:*
   # <shell-tail> is appended verbatim (already shell syntax); <args> are quoted with printf %q,
   # which bash 3.2 cannot apply to non-ASCII text (it emits invalid UTF-8 that herdr rejects).
   local pane=$1 engine=$2 profile=$3 tmp_dir=$4 eng_state=$5 tail=$6 cmd got a_kind a_status i
@@ -336,17 +338,46 @@ launch() { # launch <pane> <engine> <profile> <tmp_dir> <state_dir> <shell-tail>
   for a in "$@"; do cmd+=" $(printf %q "$a")"; done
   [ -n "$tail" ] && cmd+=" $tail"
   herdr pane run "$pane" "$cmd" >/dev/null 2>&1 || { echo "start_failed:pane_run"; return; }
-  for ((i = 0; i < 60; i++)); do
+  echo ok
+}
+
+launch_await() { # launch_await <pane> <engine> [posts_dir]; prints ok|not_ready:*|start_failed:*
+  # agy runs its Session Brief as the first turn: only `working`/`done` prove it is signed in.
+  # A signed-out or errored agy sits `idle`: echoed prompt text containing 'single word READY'
+  # must never satisfy readiness; require a READY post file or a standalone READY reply line.
+  local pane=$1 engine=$2 posts_dir=${3:-} max_loops=${PM_LAUNCH_AWAIT_LOOPS:-60} got a_kind a_status i
+  for ((i = 0; i < max_loops; i++)); do
     got=$(herdr pane get "$pane" | jq -r '.result.pane | "\(.agent)|\(.agent_status)"')
     a_kind=${got%%|*} a_status=${got#*|}
-    if [ "$a_kind" = "$engine" ] && { [ "$a_status" = idle ] || [ "$a_status" = done ]; }; then echo ok; return; fi
-    [ "$a_kind" = "$engine" ] && [ "$a_status" = blocked ] && { echo "not_ready:blocked"; return; }
+    if [ "$a_kind" = "$engine" ]; then
+      case $engine:$a_status in
+        agy:working | agy:done) echo ok; return ;;
+        agy:idle)
+          if [ -n "$posts_dir" ] && [ -d "$posts_dir" ]; then
+            if jq -se 'any(.[]; type == "object" and .status == "READY")' "$posts_dir"/*.json >/dev/null 2>&1; then
+              echo ok; return
+            fi
+          fi
+          got=$(herdr pane read "$pane" 2>/dev/null)
+          grep -qi 'not signed in' <<<"$got" && { echo "not_ready:agy_not_signed_in"; return; }
+          if grep -v 'single word READY' <<<"$got" | grep -Eq '^[[:space:]]*([>│•❯-][[:space:]]*)?READY[[:space:]]*$'; then
+            echo ok; return
+          fi ;;
+        *:idle | *:done) echo ok; return ;;
+        *:blocked) echo "not_ready:blocked"; return ;;
+      esac
+    fi
     sleep 1
   done
+  if [ "$engine" = "agy" ] && [ "$a_kind" = "agy" ] && [ "$a_status" = "idle" ]; then
+    echo "not_ready:agy_idle_no_ready"
+    return
+  fi
   echo "start_failed:timeout(agent=$a_kind,status=$a_status)"
 }
 
 results=()
+l_engine=() l_model=() l_skills=() l_write=() l_start=()
 for ((i = 0; i < n; i++)); do
   a=$(jq -c ".brains[$i]" "$roster")
   name=${names[$i]} pane=${panes[$i]}
@@ -457,9 +488,17 @@ for ((i = 0; i < n; i++)); do
   [ -n "$model" ] && args+=(--model "$model")
 
   herdr pane rename "$pane" "$name" >/dev/null
-  st=$(launch "$pane" "$engine" "$profile" "$host_cache/tmp" "$host_cache/engine-state" "$tail" "${args[@]}")
+  l_engine[$i]=$engine l_model[$i]=${model:-default} l_skills[$i]=$skills_list l_write[$i]=$write_list
+  l_start[$i]=$(launch_start "$pane" "$engine" "$profile" "$host_cache/tmp" "$host_cache/engine-state" "$tail" "${args[@]}")
+done
+
+for ((i = 0; i < n; i++)); do
+  name=${names[$i]} pane=${panes[$i]} engine=${l_engine[$i]}
+  st=${l_start[$i]}
+  [ "$st" = ok ] && st=$(launch_await "$pane" "$engine" "$cwd/.agents/sessions/runs/$prefix/$name/posts")
   if [ "$st" = ok ] && [ "$engine" = agy ]; then
-    herdr agent wait "$pane" --until working --timeout 15000 >/dev/null 2>&1
+    [ "$(herdr pane get "$pane" | jq -r '.result.pane.agent_status')" = working ] ||
+      herdr agent wait "$pane" --until working --timeout 15000 >/dev/null 2>&1
     herdr agent wait "$pane" --timeout 120000 >/dev/null 2>&1
     case $(herdr pane get "$pane" | jq -r '.result.pane.agent_status') in
       idle | done) ;;
@@ -479,7 +518,7 @@ for ((i = 0; i < n; i++)); do
     else st=verified
     fi
   fi
-  results+=("$name|$pane|$engine|${model:-default}|$skills_list|$write_list|$st")
+  results+=("$name|$pane|$engine|${l_model[$i]}|${l_skills[$i]}|${l_write[$i]}|$st")
 done
 
 # ---------- 4. Pane map (monitor/scripts are the only writer) ----------
@@ -511,10 +550,9 @@ Publish a new .json file by atomic rename into .agents/sessions/runs/$prefix/$a_
 bash $REPORT_SH $MON $a_name \"STATUS: DONE — skills: $a_skills; write boundary: $a_write; report-back mandate accepted; <summary>\"
 then end your turn."
   fi
-  herdr agent prompt "$a_name" "$msg" >/dev/null 2>&1 && handshaken+=("$a_name")
+  /bin/bash "$SKILL_DIR/scripts/send-prompt.sh" "$a_name" "$msg" && handshaken+=("$a_name")
 done
 for a_name in "${handshaken[@]}"; do
-  herdr agent wait "$a_name" --until working --timeout 15000 >/dev/null 2>&1
   herdr agent wait "$a_name" --timeout 180000 >/dev/null 2>&1
 done
 

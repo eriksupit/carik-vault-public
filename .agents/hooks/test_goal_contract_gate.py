@@ -206,6 +206,75 @@ class TestGoalContractGate(unittest.TestCase):
             self.assertEqual(rc, 2, f"Expected block on bash cmd: {cmd}")
             self.assertIn("Goal Contract missing", stderr)
 
+    def test_allows_quoted_arrow_tokens_near_gated_paths_and_blocks_unquoted_redirections(self):
+        self.transcript_path.write_text(
+            json.dumps({"type": "PLANNER_RESPONSE", "content": "No contract posted."}) + "\n",
+            encoding="utf-8",
+        )
+        for safe_cmd in (
+            'herdr agent send cvp-live-brain-worker "apply b861641 -> .agents/skills/pane-management/ and verify"',
+            "herdr agent prompt worker 'route findings -> docs/plans/report.md && scripts/verify_activation.py'",
+            'herdr agent send worker "line1\n-> AGENTS.md\ncp a AGENTS.md"',
+            'echo "arrow -> AGENTS.md" && git status',
+            "ls -la 2>&1",
+        ):
+            payload = {
+                "session_id": "test-session",
+                "transcript_path": str(self.transcript_path),
+                "tool_input": {"command": safe_cmd},
+            }
+            rc, _, stderr = run_gate(payload)
+            self.assertEqual(rc, 0, f"False positive block on safe quoted cmd: {safe_cmd} ({stderr})")
+
+        for unsafe_cmd in (
+            "echo x >docs/plans/new.md",
+            "echo x >> AGENTS.md",
+            "echo x >| scripts/x.py",
+            "echo x &> .agents/hooks/x.py",
+            "echo x -> docs/plans/new.md",
+            "echo a#b > AGENTS.md",
+            "curl -s https://example.com/#top > AGENTS.md",
+            "git log --format=%H#x | tee AGENTS.md",
+            "cp a#b AGENTS.md",
+            "cp a scripts/x@y.py",
+            "mv a docs/AGENTS.md,bak",
+            "cp a docs/plans/x:y.md",
+            'echo x > AGENTS.md\necho "',
+            "bash -c 'echo x > AGENTS.md'",
+            'sh -lc "cp a AGENTS.md"',
+            "eval 'echo x > AGENTS.md'",
+            "true\ncp a AGENTS.md",
+            "git status\nmv a scripts/x.py",
+            "cd x\ntee AGENTS.md",
+            "echo ok\nrm AGENTS.md",
+            "x=1\ntouch docs/plans/a.md",
+            "echo hi\nsed -i '' s/a/b/ AGENTS.md",
+            "echo a\nbash -c 'echo x > AGENTS.md'",
+            "true;\n\ncp a AGENTS.md",
+            "(echo x)>AGENTS.md",
+            "echo $(date)>AGENTS.md",
+            "true\n>AGENTS.md",
+            "true;>AGENTS.md",
+            "x&&>AGENTS.md",
+            "(cp a AGENTS.md)",
+        ):
+            payload = {
+                "session_id": "test-session",
+                "transcript_path": str(self.transcript_path),
+                "tool_input": {"command": unsafe_cmd},
+            }
+            rc, _, stderr = run_gate(payload)
+            self.assertEqual(rc, 2, f"Expected fail-closed block on cmd: {unsafe_cmd}")
+            self.assertIn("Goal Contract missing", stderr)
+
+        # Verify non-wordchars (comma, at, colon, plus) stay intact in extracted operands
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("goal_contract_gate_mod", GATE)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod._extract_shell_targets("mv a AGENTS.md,bak"), ["AGENTS.md,bak"])
+        self.assertEqual(mod._extract_shell_targets("cp a scripts/x@y+1:2.py"), ["scripts/x@y+1:2.py"])
+
 
 if __name__ == "__main__":
     unittest.main()

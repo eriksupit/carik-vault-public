@@ -33,6 +33,9 @@ class GovernanceReminderTests(unittest.TestCase):
         self.assertIn("goal-contract-gate.py", context)
         self.assertIn("closers must be declarative statements", context)
         self.assertIn("convene debate", context)
+        self.assertIn("pstack/ponytail", context)
+        self.assertIn("fail open", context)
+        self.assertIn("temporary precedence", context)
         self.assertNotIn("supervisor", context.lower())
 
     def test_reminder_does_not_depend_on_prompt_wording(self) -> None:
