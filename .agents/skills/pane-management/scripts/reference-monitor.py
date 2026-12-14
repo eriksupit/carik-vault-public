@@ -153,6 +153,7 @@ class ReferenceMonitor:
         self.pending_approvals: dict[str, dict[str, Any]] = {}
         self.approved_contract_hash: str | None = None
         self.approved_contract: dict[str, Any] | None = None
+        self.approved_phase_permits: dict[tuple[str, str, str], str] = {}
         self.consumed_contract_hashes: set[str] = set()
         self.overrides: list[dict[str, Any]] = []
         self.active_overrides: list[dict[str, Any]] = []
@@ -187,6 +188,28 @@ class ReferenceMonitor:
                     if recomputed == claimed and not BS.validate_goal_contract(contract):
                         self.approved_contract_hash = claimed
                         self.approved_contract = contract
+            elif ev == "action_approved":
+                kind = rec.get("kind")
+                payload = rec.get("payload")
+                claimed = rec.get("sha256")
+                if kind == "phase_permit" and isinstance(payload, dict) and isinstance(claimed, str):
+                    try:
+                        recomputed = hashlib.sha256(canonical_payload_bytes(payload)).hexdigest()
+                    except MonitorError:
+                        continue
+                    p_run_id = payload.get("run_id")
+                    p_phase = payload.get("phase")
+                    p_contract = payload.get("contract_sha256")
+                    if (
+                        recomputed == claimed
+                        and isinstance(p_run_id, str)
+                        and p_run_id == self.run_id
+                        and isinstance(p_phase, str)
+                        and p_phase.strip()
+                        and isinstance(p_contract, str)
+                        and p_contract.strip()
+                    ):
+                        self.approved_phase_permits[(p_run_id, p_phase.strip(), p_contract.strip())] = claimed
             elif ev == "launch_bundle_consumed":
                 consumed = rec.get("sha256")
                 if isinstance(consumed, str) and consumed:
@@ -230,6 +253,29 @@ class ReferenceMonitor:
             block = "\n".join(warnings) + "\n" + block
         return block, digest
 
+    def submit_phase_permit(self, phase: str, *, contract_sha256: str | None = None) -> tuple[str, str]:
+        """Render and register an owner-only phase_permit bound to {run_id, phase, contract_sha256}."""
+        clean_phase = validate_safe_display_text(phase).strip()
+        if not clean_phase:
+            raise MonitorError("phase_permit requires a non-empty phase name")
+        csha = (contract_sha256 or self.approved_contract_hash or "").strip()
+        if not csha:
+            raise MonitorError("phase_permit requires an approved Goal Contract sha256")
+        payload = {
+            "run_id": self.run_id,
+            "phase": clean_phase,
+            "contract_sha256": csha,
+        }
+        return self.register_pending_approval("phase_permit", payload)
+
+    def has_phase_permit(self, phase: str, *, contract_sha256: str | None = None) -> bool:
+        """Return True iff an owner-approved phase_permit exists for (run_id, phase, contract_sha256)."""
+        clean_phase = phase.strip()
+        csha = (contract_sha256 or self.approved_contract_hash or "").strip()
+        if not clean_phase or not csha:
+            return False
+        return (self.run_id, clean_phase, csha) in self.approved_phase_permits
+
     def submit_owner_command(self, line: str) -> dict[str, Any]:
         """Process typed owner command directly in the monitor pane:
         'approve <sha256>' or one-shot break-glass 'override <reason>'.
@@ -259,6 +305,11 @@ class ReferenceMonitor:
                     }
                 )
             else:
+                if pending["kind"] == "phase_permit":
+                    p = pending["payload"]
+                    self.approved_phase_permits[
+                        (str(p["run_id"]), str(p["phase"]).strip(), str(p["contract_sha256"]).strip())
+                    ] = digest
                 self._append_ledger(
                     {
                         "event": "action_approved",
@@ -331,12 +382,66 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Carik out-of-sandbox Reference Monitor.")
     parser.add_argument("--repo-root", type=pathlib.Path, required=True)
     parser.add_argument("--run-id", required=True)
-    parser.add_argument("--contract", type=pathlib.Path, required=True)
+    parser.add_argument("--contract", type=pathlib.Path, default=None)
+    parser.add_argument("--phase-permit", default=None)
     parser.add_argument("--render-only", action="store_true")
     parser.add_argument("--approve-sha", default=None)
     parser.add_argument("--verify-approved", action="store_true")
     parser.add_argument("--consume-approved", action="store_true")
     args = parser.parse_args(argv)
+
+    if args.phase_permit is not None:
+        mon_dir = args.repo_root.resolve() / ".agents" / "sessions" / "runs" / args.run_id / "monitor"
+        mon_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = mon_dir / ".ledger.lock"
+        with lock_path.open("a+", encoding="utf-8") as lock_fh:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+            try:
+                mon = ReferenceMonitor(args.repo_root, args.run_id, replay_ledger=True)
+                if not mon.approved_contract_hash:
+                    print(
+                        f"ERROR: no owner-approved Goal Contract in {mon.ledger_path}",
+                        file=sys.stderr,
+                    )
+                    return 2
+                if args.contract is not None:
+                    contract = json.loads(args.contract.read_text(encoding="utf-8"))
+                    expected_csha = hashlib.sha256(canonical_payload_bytes(contract)).hexdigest()
+                    if mon.approved_contract_hash != expected_csha:
+                        print(
+                            f"ERROR: contract sha256 mismatch: ledger={mon.approved_contract_hash}, file={expected_csha}",
+                            file=sys.stderr,
+                        )
+                        return 2
+                block, expected_digest = mon.submit_phase_permit(args.phase_permit)
+                print(block, end="")
+                if args.render_only:
+                    return 0
+                if args.approve_sha is not None:
+                    provided = args.approve_sha.strip()
+                    if provided != expected_digest:
+                        print(
+                            f"ERROR: --approve-sha mismatch: got {provided!r}, expected {expected_digest!r}",
+                            file=sys.stderr,
+                        )
+                        return 2
+                    res = mon.submit_owner_command(f"approve {provided}")
+                    print(json.dumps(res, sort_keys=True))
+                    return 0
+                for raw_line in sys.stdin:
+                    try:
+                        res = mon.submit_owner_command(raw_line)
+                        print(json.dumps(res, sort_keys=True))
+                        if res.get("status") in {"approved", "overridden"}:
+                            return 0
+                    except MonitorError as exc:
+                        print(f"ERROR: {exc}", file=sys.stderr)
+                return 1
+            finally:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+
+    if args.contract is None:
+        parser.error("--contract is required unless --phase-permit is specified")
 
     contract = json.loads(args.contract.read_text(encoding="utf-8"))
     if args.verify_approved or args.consume_approved:
