@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public — Software Engineering Factory Workspace
 date: 2026-11-17
-updated: 2026-12-02
+updated: 2026-12-14
 type: documentation
 status: active
 tags:
@@ -41,7 +41,7 @@ Welcome to **Carik Vault Public**, the standalone canonical repository and facto
 │   ├── review/          ── Self-reviews, owner reports, and independent audits
 │   └── TODO.txt         ── Task progress tracker
 ├── raw-kb/              ── Raw reference sources and SOURCES.md registry
-└── .agents/             ── 41 local skills, Class C safety hooks, and session continuity
+└── .agents/             ── 42 local skills, Class C safety hooks, and session continuity
 ```
 
 ## Getting Started

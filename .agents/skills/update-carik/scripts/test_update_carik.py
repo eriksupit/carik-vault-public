@@ -1319,12 +1319,14 @@ class UpdateCarikTest(unittest.TestCase):
         merged = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(merged["retired"], [])
 
-        # Verify live repository public manifest remains isolated with retired: []
+        # Verify live repository public manifest remains isolated with retired: [] and 33 skills
         repo_root = Path(__file__).resolve().parents[4]
         public_manifest = repo_root / "work/build/carik-source/.agents/skills/manifest.json"
         if public_manifest.is_file():
             pub_data = json.loads(public_manifest.read_text(encoding="utf-8"))
             self.assertEqual(pub_data.get("retired"), [])
+            self.assertEqual(len(pub_data.get("harness_owned", {})), 33)
+            self.assertNotIn("subagents-management", pub_data.get("harness_owned", {}))
 
     def test_contradictory_source_manifest_rejected_with_absent_and_existing_dst(self) -> None:
         for has_dst_manifest in (False, True):
@@ -1624,6 +1626,51 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIn("anti-translationese", merged_manifest["retired"])
         self.assertNotIn("anti-translationese", merged_manifest["harness_owned"])
         self.assertIn("id-prose", merged_manifest["harness_owned"])
+
+    def test_app_build_subagents_management_delivery_and_owner_preservation(self) -> None:
+        src = self.make_app_build_source("subagents-delivery-src")
+        write(src / ".agents/SOUL.md", "FACTORY DEFAULT SOUL v2\n")
+        write(src / ".agents/skills/subagents-management/SKILL.md", "---\nname: subagents-management\ndescription: Tier 2 skill.\n---\n\n# subagents-management\n")
+        host_cards = ("antigravity.md", "chatgpt-work.md", "claude-code.md", "orca-desktop.md")
+        for card in host_cards:
+            write(src / f".agents/skills/subagents-management/references/{card}", f"# {card}\n")
+        write(src / ".agents/skills/harness-aware/SKILL.md", "---\nname: harness-aware\ndescription: Host detection.\n---\n\n# harness-aware\n")
+        write(src / ".agents/skills/harness-aware/references/claude-code.md", "# Claude Code v2 (CLI & Code Tab)\n")
+        manifest = json.loads((src / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
+        manifest["harness_owned"]["subagents-management"] = {
+            "generated": "profile",
+            "live_data": [],
+            "profiles": ["app-build"],
+            "publish_user": False,
+        }
+        manifest["harness_owned"]["harness-aware"] = {
+            "generated": "universal",
+            "live_data": [],
+            "publish_user": False,
+        }
+        write(src / ".agents/skills/manifest.json", json.dumps(manifest, indent=2) + "\n")
+
+        tgt = self.root / "subagents-delivery-target"
+        write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(tgt / "AGENTS.md", "# Owner Custom App AGENTS\n")
+        write(tgt / ".agents/SOUL.md", "# Owner Custom SOUL\n")
+        write(tgt / ".agents/skills/harness-aware/references/claude-code.md", "# Claude Code v1\n")
+
+        applied = update_carik.run_update(tgt, src, False, None, True)
+        self.assertEqual(applied["status"], "applied", applied)
+        self.assertTrue((tgt / ".agents/skills/subagents-management/SKILL.md").is_file())
+        for card in host_cards:
+            self.assertTrue((tgt / f".agents/skills/subagents-management/references/{card}").is_file())
+        self.assertEqual(
+            (tgt / ".agents/skills/harness-aware/references/claude-code.md").read_text(encoding="utf-8"),
+            "# Claude Code v2 (CLI & Code Tab)\n",
+        )
+        self.assertEqual((tgt / "AGENTS.md").read_text(encoding="utf-8"), "# Owner Custom App AGENTS\n")
+        self.assertEqual((tgt / ".agents/SOUL.md").read_text(encoding="utf-8"), "# Owner Custom SOUL\n")
+        merged_manifest = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("subagents-management", merged_manifest["harness_owned"])
+        rel_meta = json.loads((tgt / ".agents/carik-release.json").read_text(encoding="utf-8"))
+        self.assertIn("subagents-management", rel_meta["upstream_skills"])
 
 
 if __name__ == "__main__":

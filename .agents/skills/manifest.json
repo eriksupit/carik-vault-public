@@ -208,6 +208,14 @@
       "live_data": [],
       "publish_user": false
     },
+    "subagents-management": {
+      "generated": "profile",
+      "live_data": [],
+      "profiles": [
+        "app-build"
+      ],
+      "publish_user": false
+    },
     "to-prd": {
       "generated": "profile",
       "live_data": [],

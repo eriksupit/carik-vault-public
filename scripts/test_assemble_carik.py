@@ -25,6 +25,11 @@ FORBIDDEN_TOKENS = (
     "profiles/",
     ".git/",
     "pane-management",
+    "subagents-management",
+    "orca-bots",
+    "carik-brain-read",
+    "carik-brain-write",
+    "brain-lease-guard",
     "deepseek-runner",
     "branch-scope",
     ".agents/skills/anti-translationese",
@@ -36,7 +41,16 @@ FORBIDDEN_TOKENS = (
 )
 
 
-FORBIDDEN_HOST_TOOL_BYTES = (b"pstack", b"poteto-mode", b"ponytail")
+FORBIDDEN_HOST_TOOL_BYTES = (
+    b"pstack",
+    b"poteto-mode",
+    b"ponytail",
+    b"subagents-management",
+    b"orca-bots",
+    b"carik-brain-read",
+    b"carik-brain-write",
+    b"brain-lease-guard",
+)
 
 
 def is_private_owner_file(name: str) -> bool:
@@ -52,6 +66,28 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertIsNone(zf.testzip(), "Committed release ZIP CRC check failed")
             names = zf.namelist()
             for arc, src_rel in (
+                ("carik-vault/.agents/SOUL.md", ".agents/SOUL.md"),
+                ("carik-vault/.agents/skills/harness-aware/SKILL.md", ".agents/skills/harness-aware/SKILL.md"),
+                (
+                    "carik-vault/.agents/skills/harness-aware/references/antigravity-app.md",
+                    ".agents/skills/harness-aware/references/antigravity-app.md",
+                ),
+                (
+                    "carik-vault/.agents/skills/harness-aware/references/chatgpt-desktop.md",
+                    ".agents/skills/harness-aware/references/chatgpt-desktop.md",
+                ),
+                (
+                    "carik-vault/.agents/skills/harness-aware/references/claude-code.md",
+                    ".agents/skills/harness-aware/references/claude-code.md",
+                ),
+                (
+                    "carik-vault/.agents/skills/harness-aware/references/claude-desktop-cowork.md",
+                    ".agents/skills/harness-aware/references/claude-desktop-cowork.md",
+                ),
+                (
+                    "carik-vault/.agents/skills/harness-aware/references/orca-desktop.md",
+                    ".agents/skills/harness-aware/references/orca-desktop.md",
+                ),
                 ("carik-vault/.agents/hooks/git-scope-guard.py", ".agents/hooks/git-scope-guard.py"),
                 ("carik-vault/.agents/hooks/incident-gate.py", ".agents/hooks/incident-gate.py"),
                 ("carik-vault/.agents/hooks/public-pretool.py", ".agents/hooks/public-pretool.py"),
@@ -80,6 +116,21 @@ class TestAssembleCarik(unittest.TestCase):
                 [],
                 [n for n in names if n.startswith("carik-vault/.agents/incidents/") and n != "carik-vault/.agents/incidents/"],
                 "Committed ZIP .agents/incidents/ must be strictly empty",
+            )
+            self.assertEqual(
+                [],
+                [n for n in names if "/.claude/agents/" in f"/{n.casefold()}"],
+                "Committed ZIP must not contain any .claude/agents/ entries",
+            )
+            self.assertEqual(
+                [],
+                [n for n in names if "__pycache__" in n.casefold() or n.casefold().endswith(".pyc")],
+                "Committed ZIP must not contain __pycache__ or .pyc files",
+            )
+            self.assertEqual(
+                [],
+                [n for n in names if n.startswith("carik-vault/raw-kb/user-provided/") and n != "carik-vault/raw-kb/user-provided/"],
+                "Committed ZIP raw-kb/user-provided/ must contain no files",
             )
             extra_forbidden = (*FORBIDDEN_TOKENS, "pstack", "ponytail", "poteto-mode")
             for info in zf.infolist():
@@ -180,6 +231,21 @@ class TestAssembleCarik(unittest.TestCase):
                 [],
                 [n for n in names if n.startswith("carik-vault/.agents/incidents/") and n != "carik-vault/.agents/incidents/"],
                 "ZIP .agents/incidents/ must be strictly empty (no .gitkeep or factory records)",
+            )
+            self.assertEqual(
+                [],
+                [n for n in names if "/.claude/agents/" in f"/{n.casefold()}"],
+                "ZIP must not contain any .claude/agents/ entries",
+            )
+            self.assertEqual(
+                [],
+                [n for n in names if "__pycache__" in n.casefold() or n.casefold().endswith(".pyc")],
+                "ZIP must not contain __pycache__ or .pyc files",
+            )
+            self.assertEqual(
+                [],
+                [n for n in names if n.startswith("carik-vault/raw-kb/user-provided/") and n != "carik-vault/raw-kb/user-provided/"],
+                "ZIP raw-kb/user-provided/ must contain no files",
             )
             self.assertEqual(
                 zf.read("carik-vault/.agents/Incidents.md"),
