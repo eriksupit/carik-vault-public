@@ -65,9 +65,7 @@
     {"src": "work/build/carik-source/.agents/hooks.json", "dst": ".agents/hooks.json", "validate_json": true},
     {"src": "scripts/sync-skills.py", "dst": "scripts/sync-skills.py"},
     {"src": "scripts/skill_store.py", "dst": "scripts/skill_store.py"},
-    {"src": "scripts/governance_store.py", "dst": "scripts/governance_store.py"},
-    {"src": ".agents/skills/anti-translationese/scripts/fact_diff.py", "dst": ".agents/skills/id-prose/scripts/fact_diff.py"},
-    {"src": ".agents/skills/anti-translationese/scripts/check_sentences.py", "dst": ".agents/skills/id-prose/scripts/check_sentences.py"}
+    {"src": "scripts/governance_store.py", "dst": "scripts/governance_store.py"}
   ],
   "dirs": [
     {"src": "writing-style", "dst": "writing-style"}

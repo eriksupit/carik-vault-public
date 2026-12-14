@@ -10,7 +10,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from skill_store import SkillValidationError, parse_skill_metadata  # noqa: E402
+from skill_store import (  # noqa: E402
+    SkillValidationError,
+    classify_merged,
+    parse_skill_metadata,
+    scan_store,
+)
 
 
 class ParseSkillMetadataTest(unittest.TestCase):
@@ -49,6 +54,55 @@ class ParseSkillMetadataTest(unittest.TestCase):
     def test_unquoted_mapping_sequence_in_continuation_is_rejected(self):
         with self.assertRaisesRegex(SkillValidationError, "unquoted ': ' sequence"):
             self.parse("description:\n  Use when: anything\n")
+
+
+class ClassifyMergedRetiredSkillTest(unittest.TestCase):
+    def _write_skill(self, root: Path, name: str) -> Path:
+        skill_dir = root / name
+        skill_dir.mkdir(parents=True, exist_ok=True)
+        (skill_dir / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: Test skill {name}.\n---\n\n# {name}\n",
+            encoding="utf-8",
+        )
+        return skill_dir
+
+    def test_retired_skill_in_user_store_emits_info_not_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            project_root = tmp_path / "project" / ".agents" / "skills"
+            user_root = tmp_path / "home" / ".agents" / "skills"
+            self._write_skill(project_root, "id-prose")
+            retired_user_dir = self._write_skill(user_root, "anti-translationese")
+            manifest = {
+                "harness_owned": {"id-prose": {"publish_user": False}},
+                "retired": ["anti-translationese"],
+            }
+            project_records = scan_store(project_root, "harness", manifest)
+            user_records = scan_store(user_root, "user", manifest)
+            diagnostics = classify_merged(project_records, user_records, manifest)
+            errors = [d for d in diagnostics if d.level == "error"]
+            self.assertEqual(errors, [])
+            infos = [d for d in diagnostics if d.level == "info" and d.code == "retired-global-skill"]
+            self.assertEqual(len(infos), 1)
+            self.assertEqual(infos[0].path, retired_user_dir)
+
+    def test_retired_skill_in_project_store_still_emits_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            project_root = tmp_path / "project" / ".agents" / "skills"
+            user_root = tmp_path / "home" / ".agents" / "skills"
+            user_root.mkdir(parents=True, exist_ok=True)
+            retired_project_dir = self._write_skill(project_root, "anti-translationese")
+            manifest = {
+                "harness_owned": {"id-prose": {"publish_user": False}},
+                "retired": ["anti-translationese"],
+            }
+            project_records = scan_store(project_root, "harness", manifest)
+            user_records = scan_store(user_root, "user", manifest)
+            diagnostics = classify_merged(project_records, user_records, manifest)
+            errors = [d for d in diagnostics if d.level == "error" and d.code == "retired-active-skill"]
+            self.assertEqual(len(errors), 1)
+            self.assertEqual(errors[0].path, retired_project_dir)
 
 
 if __name__ == "__main__":

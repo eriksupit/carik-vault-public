@@ -50,7 +50,7 @@ Mandatory across all interactions: `anti-sycophancy`, `clarify` (mapping `anti-a
 4. **Anti-Passive-Retreat & Repair-Without-Takeover:** When told to stop mutations, diagnose read-only and name the exact blocker and recovery path instead of retreating passively. In Tier 1 Peer-Brains runs, follow Reference Monitor repair-without-takeover and never silently take over a worker's lease.
 5. **Declarative Closers:** End every reply with a declarative statement of what was completed and the next step. Never close with rigid approval questions or unguided option menus.
 
-**Optional host engineering tools (factory and `app-build` only):** When installed on the host, `pstack`/`poteto-mode` and `ponytail` may be used as optional engineering guidance; when absent, fail open to the core local workflow without gating or adding them to the 42-local-skill roster or participant ZIP. Under permanent precedence, physical guards, owner scope and approval, and mandatory Carik rules (`brave`, `architect`, `simplify`, `debate`, `define-goal`, `confidence`) always outrank host tools. All 42 local skills remain locally runnable; when host tools are installed, `architect` (Phase B sketches via `<pstack-plugin>/skills/architect`), `debate` (additional technical lens via `interrogate`/`thermos`), and `simplify` (implementation-size/reader-load review via `ponytail`/`pstack`) may delegate optional engineering subtasks inside their local loops (see `work/research/2026-12-12-pstack-ponytail-classification.md` and `work/research/skill-dedup-audit.md`).
+**Optional host engineering tools (factory and `app-build` only):** When installed on the host, `pstack`/`poteto-mode` and `ponytail` may be used as optional engineering guidance; when absent, fail open to the core local workflow without gating or adding them to the 41-local-skill roster or participant ZIP. Under permanent precedence, physical guards, owner scope and approval, and mandatory Carik rules (`brave`, `architect`, `simplify`, `debate`, `define-goal`, `confidence`) always outrank host tools. All 41 local skills remain locally runnable; when host tools are installed, `architect` (Phase B sketches via `<pstack-plugin>/skills/architect`), `debate` (additional technical lens via `interrogate`/`thermos`), and `simplify` (implementation-size/reader-load review via `ponytail`/`pstack`) may delegate optional engineering subtasks inside their local loops (see `work/research/2026-12-12-pstack-ponytail-classification.md` and `work/research/skill-dedup-audit.md`).
 
 ## 5. Project Governance Flow in `work/` and `docs/`
 
@@ -61,14 +61,14 @@ Mandatory across all interactions: `anti-sycophancy`, `clarify` (mapping `anti-a
 - **`work/verification/`:** Direct execution evidence for tests, linters, builds, and root-cause investigations.
 - **`work/review/`:** Agent self-review, owner reports, and independent reviewer findings.
 
-## 6. Active Skill Roster (42 Local Skills)
+## 6. Active Skill Roster (41 Local Skills)
 
 Use the active local skills installed under `.agents/skills/` according to the current stage:
 - **Daily Lay-User Workflows (11):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
 - **Integrity & Execution (5):** `anti-sycophancy`, `define-goal`, `goal`, `debate`, `incident`.
 - **Python-Free Session Continuity (7):** `bootstrap`, `closing`, `debt`, `handoff`, `session-log`, `orient`, `scratchpad`.
-- **Indonesian Language & Open Formats (4):** `id-prose`, `anti-translationese`, `markdown`, `canvas`.
+- **Indonesian Language & Open Formats (3):** `id-prose`, `markdown`, `canvas`.
 - **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
 - **Software Engineering (`app-build`, 4):** `architect`, `grill-with-docs`, `to-prd`, `extract-taste`.
 - **Factory Operations (3):** `pane-management`, `deepseek-runner`, `branch-scope`.

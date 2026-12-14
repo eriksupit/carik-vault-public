@@ -28,7 +28,7 @@ This document defines the sole formatting standard for local skills under `.agen
    - `name`: exact match to the skill folder name.
    - `description`: at most 400 characters, written in concise English, with optional natural user trigger phrases.
    - **Never** add extra frontmatter keys (`format`, `carik_version`, `disable-model-invocation`, `icon`, `color`, `paths`, `title`, `date`, `tags`, etc.) so skills remain cross-harness compliant and compatible with `scripts/sync-skills.py` promotion gates (`--check`).
-4. **Uniform 4-section body:** Opens with one `# <skill-name>` heading followed by exactly 4 sections in clear, concise English (Tier 1 system language; Indonesian domain data/examples remain Indonesian inside `id-prose` and `anti-translationese`):
+4. **Uniform 4-section body:** Opens with one `# <skill-name>` heading followed by exactly 4 sections in clear, concise English (Tier 1 system language; Indonesian domain data/examples remain Indonesian inside `id-prose`):
    - `## Purpose`
    - `## Procedure`
    - `## Rules & Boundaries`

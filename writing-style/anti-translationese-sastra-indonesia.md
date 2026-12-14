@@ -45,7 +45,7 @@ sources:
 
 Rasional, basis bukti, dan taksonomi diagnostik hierarkis untuk menyunting prosa Indonesia agar bebas *translationese* — pola kalimat, idiom, penanda wacana, dan urutan gagasan yang secara sistematis menyerupai teks hasil mediasi bahasa sumber (terutama bahasa Inggris), bukan bahasa Indonesia yang sejak awal dikarang penutur asli.
 
-Dokumen ini adalah **spesifikasi dan rasional teoretis**; kontrak workflow operasionalnya hidup di skill `anti-translationese` (`.agents/skills/anti-translationese/`).
+Dokumen ini adalah **spesifikasi dan rasional teoretis**; kontrak workflow operasionalnya hidup di skill `id-prose` (`.agents/skills/id-prose/`).
 
 Metode ini turunan dari diagnosis mekanisme di [[2026-07-16-translationese-sastrawi-bahasa-non-english]] dan rancangan empiris di `my-articles/llm-translationese-behavior.md`: model LLM memproses representasi di ruang laten yang didominasi bahasa Inggris, lalu merender ke bahasa Indonesia. Dalam kondisi default atau prompt sastra, model rentan mengaktifkan *template* generik bahasa sumber daripada konvensi autentik bahasa Indonesia.
 
@@ -203,7 +203,7 @@ flowchart TD
 ## 7. Cross-Harness Governance
 
 Spesifikasi dan skill ini dirancang portable dan dapat dieksekusi secara identik lintas harness:
-* **Antigravity**: Membaca langsung `.agents/skills/anti-translationese/` sebagai native workspace skill.
-* **Claude Code**: Mengakses via symlink `.claude/skills/anti-translationese`.
+* **Antigravity**: Membaca langsung `.agents/skills/id-prose/` sebagai native workspace skill.
+* **Claude Code**: Membaca langsung `.agents/skills/id-prose/` sebagai project skill (tanpa symlink `.claude/skills/`).
 * **Codex**: Mengakses via registrasi skill di `.codex/hooks.json` / `config.toml`.
 * **DeepSeek Harness**: Dieksekusi melalui runner `.agents/skills/deepseek-governance-runner/` dan `.agents/hooks/deepseek-adapter.py`.

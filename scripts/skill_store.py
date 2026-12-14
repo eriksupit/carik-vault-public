@@ -283,10 +283,17 @@ def classify_merged(project: list[SkillRecord], user: list[SkillRecord], manifes
     diagnostics: list[Diagnostic] = []
     retired = set(manifest.get("retired", []))
     combined: dict[str, list[SkillRecord]] = {}
-    for record in project + user:
+    for record in project:
         combined.setdefault(record.name, []).append(record)
         if record.name in retired:
             diagnostics.append(Diagnostic("error", "retired-active-skill", record.directory, f"retired skill is active: {record.name}"))
+    for record in user:
+        combined.setdefault(record.name, []).append(record)
+        if record.name in retired:
+            diagnostics.append(Diagnostic(
+                "info", "retired-global-skill", record.directory,
+                f"retired project skill also exists in user-global store: {record.name}",
+            ))
     for name, records in sorted(combined.items()):
         if name in retired:
             continue

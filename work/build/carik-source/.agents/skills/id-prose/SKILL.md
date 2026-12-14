@@ -14,7 +14,7 @@ Audit and reconstruct Indonesian prose contaminated by English calques, stiff sy
 
 1. **Read the style guide and select mode.** Open `writing-style/prose-writing-style.md` first when present. Choose mode per the owner's request:
    - **AUDIT (report only):** report calque/stiffness findings and concrete fix directions without editing files.
-   - **EDIT / RECONSTRUCT:** write revised prose to the target file or `<name>-edited.md` (preserving the original when requested) while keeping YAML frontmatter, headings, tables, code blocks, `[[wikilinks]]`, verbatim quotes, numbers, dates, and proper nouns intact.
+   - **EDIT / RECONSTRUCT:** write revised prose to `<name>-edited.md` by default (never overwrite the source file unless explicitly instructed) while keeping YAML frontmatter, headings, tables, code blocks, `[[wikilinks]]`, verbatim quotes, numbers, dates, and proper nouns intact.
 2. **Audit three layers of Indonesian prose defects:**
    - **Layer L1 (lexical & collocation):** translated idioms (`pada akhir hari` → `pada akhirnya`, `mengambil tempat` → `berlangsung`), function-word chains (`dalam rangka untuk` → `untuk`), aspect pleonasms (`sedang dalam proses` → `sedang`), and forced Indonesianizations (`keluaran` → `output`, `unduh` → `download`, `galat` → `error`, `peramban` → `browser`, `pranala` → `link`).
    - **Layer L2 (syntax & voice):** passive `di- + oleh + Persona 1/2` → Type-2 passive (`Surat itu saya tulis`), redundant prepositions on transitive verbs (`membahas tentang` → `membahas`), artificial inanimate subjects (except natural phenomena/gravity), light-verb/nominalization chains (`melakukan pembayaran` → `membayar`), and English cleft clauses (`Apa yang membuat X penting adalah Y` → `X penting karena Y`).
@@ -26,14 +26,14 @@ Audit and reconstruct Indonesian prose contaminated by English calques, stiff sy
    python3 .agents/skills/id-prose/scripts/prose_language_lint.py <output-file>
    python3 .agents/skills/id-prose/scripts/fact_diff.py <original-file> <output-file>
    ```
-   `check_sentences.py` and `prose_language_lint.py` are advisory (always exit 0); `fact_diff.py` is the sole hard gate verifying entity, number, date, and negation-polarity parity. When `python3` is absent, skip these commands and verify factual parity manually.
+   `check_sentences.py` and `prose_language_lint.py` are advisory (always exit 0); `fact_diff.py` is the sole hard gate verifying entity, number, date, and negation-polarity parity. Skip these commands only when `python3` is absent (and verify factual parity manually); when `python3` runs `fact_diff.py` and returns nonzero, fix the drift before finalizing.
 
 ## Rules & Boundaries
 
 - Meaning and causal clarity always outrank sentence-length metrics; never chop clear long sentences artificially.
 - Never use literary affectation, bureaucratic machine-speak (`telah dilakukan penyesuaian`), or physical metaphors on abstract concepts (Substance rule in `writing-style/prose-writing-style.md`).
 - Preserve established foreign working terms familiar to the reader; never invent facts, entities, or numbers.
-- All helper scripts are optional and fail-open; the skill runs fully without Python.
+- Helper scripts are skipped only when `python3` is absent; when `python3` is present, never ignore a nonzero `fact_diff.py` failure.
 
 ## Output & Verification
 

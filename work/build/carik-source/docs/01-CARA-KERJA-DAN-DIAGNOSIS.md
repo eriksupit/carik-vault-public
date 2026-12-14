@@ -13,7 +13,7 @@ tags:
 
 # Cara Kerja Carik Vault dan Diagnosis Kendala
 
-Carik Vault bekerja lewat empat elemen yang saling menopang: Model, Harness, Vault beserta 32 skill di dalamnya, dan peran Anda sebagai pengarah. Memahami batas peran keempatnya membantu Anda mendiagnosis delapan kendala lapangan tanpa menebak-nebak.
+Carik Vault bekerja lewat empat elemen yang saling menopang: Model, Harness, Vault beserta 33 skill di dalamnya, dan peran Anda sebagai pengarah. Memahami batas peran keempatnya membantu Anda mendiagnosis delapan kendala lapangan tanpa menebak-nebak.
 
 ## 1. Empat Elemen Sistem Carik Vault
 
@@ -85,4 +85,4 @@ Tabel berikut memetakan delapan kendala lapangan ke lapisan penyebabnya agar And
 ## Bacaan Lanjutan
 
 - Untuk langkah operasional di ChatGPT Desktop, Claude Cowork, dan Antigravity Desktop App, baca [02-PANDUAN-HARNESS-POPULER.md](02-PANDUAN-HARNESS-POPULER.md).
-- Untuk daftar lengkap 32 skill beserta contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).
+- Untuk daftar lengkap 33 skill beserta contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).

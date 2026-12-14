@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""fact_diff — Fase 3.5 enforcer for anti-translationese EDIT mode.
+"""fact_diff — deterministic factual and polarity parity gate for id-prose EDIT/RECONSTRUCT mode.
 
 Compares an ORIGINAL and an EDITED file and reports fact-bearing tokens that
 APPEARED or DISAPPEARED, so a style-only edit that silently altered content is
 caught. It flags candidates; a human/native confirms.
 
-  Channel A (high signal): proper nouns (capitalized) + numbers / roman numerals.
+  Channel A (hard gate): proper nouns (capitalized) + numbers / Roman numerals.
+  Channel P (hard gate): polarity/negation terms (POLARITY_SET) whose addition
+    or removal flips factual truth.
   Channel B (review): lowercase content words (len>=4, non-stopword).
 
 Tokens present in BOTH files cancel out, so ordinary reworded style produces
@@ -13,8 +15,8 @@ little noise; only genuine additions/removals surface. Relational drift (e.g.
 asserting "kabar DARI X" — a link the original left implicit) is NOT lexical and
 will NOT show here; that still needs a human read.
 
-Usage: python3 fact_diff.py <original> <edited>
-Exit: 0 = no Channel-A add/remove, 1 = Channel-A differences present.
+Usage: python3 .agents/skills/id-prose/scripts/fact_diff.py <original> <edited>
+Exit: 0 = no Channel-A or Channel-P differences, 1 = Channel-A or Channel-P differences present.
 """
 import re
 import sys

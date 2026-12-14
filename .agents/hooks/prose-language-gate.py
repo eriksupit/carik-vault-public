@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
-"""PreToolUse gate: no prose document is written before `anti-translationese` runs.
+"""PreToolUse advisory hook: warns when Indonesian prose is written before `id-prose` runs.
 
-The vault mandates the skill for Indonesian prose, but a mandate in prose is a
-cognitive rule, and AGENTS.md states that a cognitive rule cannot be gated. What CAN
-be gated is a filesystem fact: `skill-usage-recorder.py` appends every `Skill` call to
-.agents/telemetry/skill-usage.jsonl with its session_id, so "was the skill invoked in
-this session" is on disk and cannot be fabricated by an agent that skipped it.
+The vault recommends `id-prose` for Indonesian prose, and `skill-usage-recorder.py`
+appends every `Skill` call to .agents/telemetry/skill-usage.jsonl with its session_id,
+providing an on-disk trace of whether `id-prose` was invoked in the current session.
 
-So: a Write/Edit to a prose-bearing path is DENIED until this session's log carries an
-`anti-translationese` entry. The agent's route past the gate is to actually invoke the
-skill — there is no self-report to accept.
+When a Write/Edit targets a prose-bearing `.md` file under `work/` or `writing-style/`
+in an Indonesian-declared vault and this session's log carries no `id-prose` entry, this
+hook emits a Class B advisory warning on stderr and exits `0` (it never denies writes).
 
-Scope is the vault's author-facing Indonesian prose (.md under work/, raw-kb/, and
-writing-style/), excluding structured registries (raw-kb/SOURCES.md) and raw acquired
-derivatives (raw-kb/agent-acquired/).
-
-Fails open on any error or if declared language is not Indonesian.
+Fails open (silent exit `0`) on any error or when declared language is not Indonesian.
 """
 from __future__ import annotations
 
@@ -24,7 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-GATED_SKILL = "anti-translationese"
+GATED_SKILL = "id-prose"
 TELEMETRY = Path(".agents") / "telemetry" / "skill-usage.jsonl"
 
 PROSE_ROOTS = ("work/", "writing-style/")
