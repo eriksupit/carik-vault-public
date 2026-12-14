@@ -99,7 +99,18 @@ emit_herdr_socket_denies() {
 }
 
 emit_control_denies() {
-  local path
+  local path allow_canon allow_real allow_esc allow_real_esc
+  [ -n "$cwd" ] || die "--cwd is required to emit .agents/allow-external denies"
+  allow_canon="${cwd%/}/.agents/allow-external"
+  allow_real=$(pm_realpath "$allow_canon")
+  allow_esc=$(sbpl_escape "$allow_canon")
+  echo "(deny file-write* (literal \"$allow_esc\"))"
+  echo "(deny file-link (literal \"$allow_esc\"))"
+  if [ -n "$allow_real" ] && [ "$allow_real" != "$allow_canon" ]; then
+    allow_real_esc=$(sbpl_escape "$allow_real")
+    echo "(deny file-write* (literal \"$allow_real_esc\"))"
+    echo "(deny file-link (literal \"$allow_real_esc\"))"
+  fi
   if [ -n "$monitor_tty" ]; then
     path=$(sbpl_escape "$(pm_realpath "$monitor_tty")")
     echo "(deny file-read* (literal \"$path\"))"

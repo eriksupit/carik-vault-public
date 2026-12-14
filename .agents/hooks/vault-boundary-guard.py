@@ -63,10 +63,12 @@ Never blocks on a parse failure — a broken guard must not break the session.
 from __future__ import annotations
 
 import codecs
+import fnmatch
 import json
 import os
 import re
 import shlex
+import stat
 import sys
 import unicodedata
 from pathlib import Path
@@ -382,25 +384,370 @@ INLINE_MUTATION_PATTERNS = re.compile(
 )
 
 
-def is_allow_external_target(path_str: str) -> bool:
+def _expand_shell_token(tok: str, current_dir: Path) -> str:
+    return (
+        tok.replace("${HOME}", str(Path.home()))
+        .replace("$HOME", str(Path.home()))
+        .replace("~", str(Path.home()))
+        .replace("${PWD}", str(current_dir))
+        .replace("$PWD", str(current_dir))
+        .replace("$(pwd)", str(current_dir))
+        .replace("`pwd`", str(current_dir))
+    )
+
+
+def _allow_external_targets() -> tuple[str, str]:
+    target_lex = _norm_case(os.path.abspath(VAULT / ".agents" / "allow-external"))
+    target_res = _norm_case(str((VAULT / ".agents" / "allow-external").resolve()))
+    return target_lex, target_res
+
+
+def is_allow_external_target(path_str: str, cwd: Path | None = None) -> bool:
     try:
         raw = path_str.strip().strip("'\"")
         if not raw:
             return False
+        base = cwd if cwd is not None else VAULT
         p = Path(raw).expanduser()
-        lexical = Path(os.path.abspath(p if p.is_absolute() else VAULT / p))
+        lexical = Path(os.path.abspath(p if p.is_absolute() else base / p))
         try:
             resolved = lexical.resolve()
         except Exception:
             resolved = lexical
-        target_lex = _norm_case(os.path.abspath(VAULT / ".agents" / "allow-external"))
-        target_res = _norm_case(str((VAULT / ".agents" / "allow-external").resolve()))
+        target_lex, target_res = _allow_external_targets()
         return (
             _norm_case(str(lexical)) in (target_lex, target_res)
             or _norm_case(str(resolved)) in (target_lex, target_res)
         )
     except Exception:
         return False
+
+
+def _is_agents_dir_or_ancestor(path_str: str, cwd: Path | None = None) -> bool:
+    try:
+        raw = path_str.strip().strip("'\"")
+        if not raw:
+            return False
+        base = cwd if cwd is not None else VAULT
+        p = Path(raw).expanduser()
+        lexical = Path(os.path.abspath(p if p.is_absolute() else base / p))
+        try:
+            resolved = lexical.resolve()
+        except Exception:
+            resolved = lexical
+        vault_lex = _norm_case(os.path.abspath(VAULT)).rstrip("/")
+        vault_res = _norm_case(str(VAULT.resolve())).rstrip("/")
+        agents_lex = _norm_case(os.path.abspath(VAULT / ".agents")).rstrip("/")
+        agents_res = _norm_case(str((VAULT / ".agents").resolve())).rstrip("/")
+        protected_dirs = {vault_lex, vault_res, agents_lex, agents_res}
+        for cand in (lexical, resolved):
+            c_norm = _norm_case(str(cand)).rstrip("/")
+            if c_norm in protected_dirs:
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def _glob_matches_allow_external(tok: str, cwd: Path) -> bool:
+    if not any(ch in tok for ch in ("*", "?", "[")):
+        return False
+    raw = tok.strip().strip("'\"")
+    if not raw:
+        return False
+    exp = _expand_shell_token(raw, cwd)
+    p = Path(exp).expanduser()
+    pat_abs = os.path.abspath(str(p) if p.is_absolute() else os.path.join(str(cwd), str(p)))
+    pat_norm = _norm_case(pat_abs).rstrip("/")
+    pat_parts = [part for part in pat_norm.split("/") if part]
+    for target in _allow_external_targets():
+        t_norm = target.rstrip("/")
+        if "**" in pat_parts:
+            if fnmatch.fnmatchcase(t_norm, pat_norm):
+                return True
+            continue
+        t_parts = [part for part in t_norm.split("/") if part]
+        if len(pat_parts) == len(t_parts) and all(
+            fnmatch.fnmatchcase(tp, pp) for tp, pp in zip(t_parts, pat_parts)
+        ):
+            return True
+    return False
+
+
+def _expand_braces(tok: str, max_expansions: int = 64) -> list[str]:
+    """Bounded shell brace expansion for {a,b} alternatives (skips ${VAR})."""
+    results = [tok]
+    while len(results) < max_expansions:
+        changed = False
+        next_results: list[str] = []
+        for item in results:
+            start = -1
+            depth = 0
+            comma_positions: list[int] = []
+            end = -1
+            for idx, ch in enumerate(item):
+                if ch == "{" and (idx == 0 or item[idx - 1] != "$"):
+                    if start == -1:
+                        start = idx
+                        depth = 1
+                        comma_positions = []
+                    else:
+                        depth += 1
+                elif ch == "," and start != -1 and depth == 1:
+                    comma_positions.append(idx)
+                elif ch == "}" and start != -1:
+                    depth -= 1
+                    if depth == 0:
+                        if comma_positions:
+                            end = idx
+                            break
+                        start = -1
+                        comma_positions = []
+            if start != -1 and end != -1 and comma_positions:
+                prefix = item[:start]
+                suffix = item[end + 1:]
+                alts: list[str] = []
+                prev = start + 1
+                for cpos in comma_positions:
+                    alts.append(item[prev:cpos])
+                    prev = cpos + 1
+                alts.append(item[prev:end])
+                changed = True
+                for alt in alts:
+                    if len(next_results) >= max_expansions:
+                        break
+                    next_results.append(prefix + alt + suffix)
+            else:
+                next_results.append(item)
+            if len(next_results) >= max_expansions:
+                break
+        results = next_results
+        if not changed:
+            break
+    return results
+
+
+def _extract_allow_external_candidates(tok: str) -> list[str]:
+    cands = [tok]
+    if "=" in tok:
+        rhs = tok.split("=", 1)[1]
+        if rhs:
+            cands.append(rhs)
+    for sub in re.findall(r"[^\s'\"`;:()\[\]<>|&]+", tok):
+        if sub not in cands:
+            cands.append(sub)
+        if "=" in sub:
+            rhs = sub.split("=", 1)[1]
+            if rhs and rhs not in cands:
+                cands.append(rhs)
+    expanded_cands: list[str] = []
+    for c in cands:
+        for alt in _expand_braces(c):
+            if alt not in expanded_cands:
+                expanded_cands.append(alt)
+    return expanded_cands
+
+
+def _bash_references_allow_external(
+    segment: str,
+    tokens: list[str],
+    cwd: Path,
+    _depth: int = 0,
+) -> bool:
+    # (a) Direct path candidates, brace expansions, & (d) glob tokens matching .agents/allow-external (verb-independent)
+    scan_tokens = tokens if tokens else re.findall(r"[^\s'\"`;:()\[\]<>|&]+", segment)
+    for tok in scan_tokens:
+        for cand in _extract_allow_external_candidates(tok):
+            exp = _expand_shell_token(cand, cwd)
+            if is_allow_external_target(exp, cwd=cwd) or _glob_matches_allow_external(exp, cwd):
+                return True
+
+    if not tokens:
+        return False
+
+    head = os.path.basename(tokens[0])
+
+    # Recurse into shell -c payload strings (bash/sh/zsh -c "...") so forms (b)/(c) apply inside nested shells
+    if _depth < 3 and head in ("bash", "sh", "zsh"):
+        idx = 1
+        while idx < len(tokens):
+            t = tokens[idx]
+            if t == "--":
+                break
+            if t == "-c" or (t.startswith("-") and not t.startswith("--") and "c" in t[1:]):
+                if idx + 1 < len(tokens):
+                    sub_cmd = tokens[idx + 1]
+                    sub_cwd = cwd
+                    for sub_seg in SEGMENT_SPLIT.split(sub_cmd):
+                        for r_target in REDIRECT_TARGET.findall(sub_seg):
+                            if r_target.startswith("&"):
+                                continue
+                            for alt in _expand_braces(r_target.strip("'\"")):
+                                r_exp = _expand_shell_token(alt, sub_cwd)
+                                if is_allow_external_target(r_exp, cwd=sub_cwd) or _glob_matches_allow_external(r_exp, sub_cwd):
+                                    return True
+                        try:
+                            sub_toks = unwrap_command_tokens(shlex.split(sub_seg))
+                        except ValueError:
+                            if _bash_references_allow_external(sub_seg, [], sub_cwd, _depth=_depth + 1):
+                                return True
+                            continue
+                        if _bash_references_allow_external(sub_seg, sub_toks, sub_cwd, _depth=_depth + 1):
+                            return True
+                        if sub_toks and os.path.basename(sub_toks[0]) in ("cd", "pushd"):
+                            cd_args = [a for a in sub_toks[1:] if not a.startswith("-") and a != "--"]
+                            cd_dest = _expand_shell_token(cd_args[0] if cd_args else "~", sub_cwd)
+                            try:
+                                sub_cwd = (
+                                    Path(cd_dest).resolve()
+                                    if Path(cd_dest).is_absolute()
+                                    else (sub_cwd / cd_dest).resolve()
+                                )
+                            except Exception:
+                                pass
+                break
+            idx += 1
+
+    # (b) Mutating copy/move/link commands targeting .agents/ or an ancestor
+    if head in ("cp", "mv", "install", "ln", "rsync"):
+        target_dirs: list[str] = []
+        positionals: list[str] = []
+        has_recursive_flag = False
+        idx = 1
+        end_opts = False
+        while idx < len(tokens):
+            t = tokens[idx]
+            if not end_opts and t == "--":
+                end_opts = True
+                idx += 1
+                continue
+            if not end_opts and t in ("-t", "--target-directory"):
+                if idx + 1 < len(tokens):
+                    target_dirs.append(_expand_shell_token(tokens[idx + 1], cwd))
+                    idx += 2
+                    continue
+            if not end_opts and t.startswith("--target-directory="):
+                target_dirs.append(_expand_shell_token(t.split("=", 1)[1], cwd))
+                idx += 1
+                continue
+            if not end_opts and t.startswith("-") and t != "-":
+                if t in ("--recursive", "--archive") or (
+                    not t.startswith("--") and any(ch in t[1:] for ch in ("r", "R", "a"))
+                ):
+                    has_recursive_flag = True
+                idx += 1
+                continue
+            positionals.append(_expand_shell_token(t, cwd))
+            idx += 1
+        if len(positionals) >= 2:
+            target_dirs.append(positionals[-1])
+        sources = positionals[:-1] if len(positionals) >= 2 else positionals
+        if any(_is_agents_dir_or_ancestor(d, cwd=cwd) for d in target_dirs):
+            if head == "rsync" or has_recursive_flag:
+                return True
+            for src in sources:
+                if src.endswith("/") or src.endswith("/.") or src == ".":
+                    return True
+                src_base = _norm_case(os.path.basename(src.rstrip("/")))
+                if src_base in ("allow-external", ".agents"):
+                    return True
+
+    # (c) Archive/directory extraction targeting .agents/ or an ancestor up to the vault root
+    if head == "tar":
+        dests: list[str] = []
+        extracting = False
+        idx = 1
+        while idx < len(tokens):
+            t = tokens[idx]
+            if t in ("-C", "--directory"):
+                if idx + 1 < len(tokens):
+                    dests.append(_expand_shell_token(tokens[idx + 1], cwd))
+                    idx += 2
+                    continue
+            elif t.startswith("--directory="):
+                dests.append(_expand_shell_token(t.split("=", 1)[1], cwd))
+            elif t.startswith("-C") and len(t) > 2:
+                dests.append(_expand_shell_token(t[2:], cwd))
+            elif t in ("-x", "--extract") or (t.startswith("-") and not t.startswith("--") and "x" in t[1:]):
+                extracting = True
+            elif idx == 1 and not t.startswith("-") and "x" in t:
+                extracting = True
+            idx += 1
+        if extracting or dests:
+            targets = dests if dests else [str(cwd)]
+            if any(_is_agents_dir_or_ancestor(d, cwd=cwd) for d in targets):
+                return True
+
+    if head == "unzip":
+        dests = []
+        list_or_test = False
+        idx = 1
+        while idx < len(tokens):
+            t = tokens[idx]
+            if t == "-d" and idx + 1 < len(tokens):
+                dests.append(_expand_shell_token(tokens[idx + 1], cwd))
+                idx += 2
+                continue
+            elif t.startswith("-d") and len(t) > 2:
+                dests.append(_expand_shell_token(t[2:], cwd))
+            elif t in ("-l", "-t", "-Z"):
+                list_or_test = True
+            idx += 1
+        if not list_or_test:
+            targets = dests if dests else [str(cwd)]
+            if any(_is_agents_dir_or_ancestor(d, cwd=cwd) for d in targets):
+                return True
+
+    if head == "ditto":
+        ditto_pos = [_expand_shell_token(t, cwd) for t in tokens[1:] if t != "--" and not t.startswith("-")]
+        if len(ditto_pos) >= 2 and _is_agents_dir_or_ancestor(ditto_pos[-1], cwd=cwd):
+            return True
+
+    if head == "pax":
+        has_r = False
+        has_w = False
+        pax_pos: list[str] = []
+        idx = 1
+        while idx < len(tokens):
+            t = tokens[idx]
+            if t in ("-f", "-s", "-b", "-x"):
+                idx += 2
+                continue
+            if t.startswith("-") and t != "-":
+                if "r" in t[1:]:
+                    has_r = True
+                if "w" in t[1:]:
+                    has_w = True
+                idx += 1
+                continue
+            pax_pos.append(_expand_shell_token(t, cwd))
+            idx += 1
+        if has_r:
+            pax_target = pax_pos[-1] if (has_w and pax_pos) else str(cwd)
+            if _is_agents_dir_or_ancestor(pax_target, cwd=cwd):
+                return True
+
+    if head == "cpio":
+        has_i = False
+        dests = []
+        idx = 1
+        while idx < len(tokens):
+            t = tokens[idx]
+            if t in ("-D", "--directory") and idx + 1 < len(tokens):
+                dests.append(_expand_shell_token(tokens[idx + 1], cwd))
+                idx += 2
+                continue
+            elif t.startswith("--directory="):
+                dests.append(_expand_shell_token(t.split("=", 1)[1], cwd))
+            elif t in ("-i", "--extract") or (t.startswith("-") and not t.startswith("--") and "i" in t[1:]):
+                has_i = True
+            idx += 1
+        if has_i:
+            targets = dests if dests else [str(cwd)]
+            if any(_is_agents_dir_or_ancestor(d, cwd=cwd) for d in targets):
+                return True
+
+    return False
 
 
 def is_foreign_sessions_target(path_str: str) -> bool:
@@ -429,19 +776,42 @@ def is_foreign_sessions_target(path_str: str) -> bool:
 def allowed_prefixes() -> list[str]:
     prefixes = [str(VAULT), memory_mirror_prefix()]
     allow_file = VAULT / ".agents" / "allow-external"
-    if allow_file.exists():
+    if allow_file.is_symlink():
+        sys.stderr.write(f"[vault-boundary-guard] WARN: refusing symlinked {allow_file}\n")
+    else:
+        fd: int | None = None
         try:
-            for line in allow_file.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                if line.startswith("~"):
-                    prefixes.append(str(Path(line).expanduser()))
-                elif Path(line).is_absolute():
-                    prefixes.append(line)
-                else:
-                    prefixes.append(str((VAULT / line).resolve()))
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(str(allow_file), flags)
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                sys.stderr.write(
+                    f"[vault-boundary-guard] WARN: refusing non-regular or hard-linked {allow_file} "
+                    f"(mode={oct(st.st_mode)}, nlink={st.st_nlink})\n"
+                )
+                os.close(fd)
+                fd = None
+            else:
+                with os.fdopen(fd, "r", encoding="utf-8") as fh:
+                    fd = None
+                    for line in fh.read().splitlines():
+                        line = line.strip()
+                        if not line or line.startswith("#"):
+                            continue
+                        if line.startswith("~"):
+                            prefixes.append(str(Path(line).expanduser()))
+                        elif Path(line).is_absolute():
+                            prefixes.append(line)
+                        else:
+                            prefixes.append(str((VAULT / line).resolve()))
+        except FileNotFoundError:
+            pass
         except Exception as err:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
             sys.stderr.write(f"[vault-boundary-guard] WARN: failed reading {allow_file}: {err}\n")
     extra = os.environ.get("VAULT_ALLOW_EXTERNAL", "")
     prefixes.extend(p for p in (part.strip() for part in extra.split(os.pathsep)) if Path(p).is_absolute())
@@ -854,7 +1224,7 @@ def main() -> int:
                             f"  {target}\n"
                         )
                         return 2
-                    if is_allow_external_target(target_exp):
+                    if is_allow_external_target(target_exp, cwd=current_dir):
                         sys.stderr.write(
                             "Blocked: agent modification to .agents/allow-external is strictly prohibited.\n"
                         )
@@ -875,8 +1245,18 @@ def main() -> int:
                 try:
                     tokens = shlex.split(segment)
                 except ValueError:
+                    if _bash_references_allow_external(segment, [], current_dir):
+                        sys.stderr.write(
+                            "Blocked: Bash commands referencing .agents/allow-external are strictly prohibited (use native Read).\n"
+                        )
+                        return 2
                     continue
                 tokens = unwrap_command_tokens(tokens)
+                if _bash_references_allow_external(segment, tokens, current_dir):
+                    sys.stderr.write(
+                        "Blocked: Bash commands referencing .agents/allow-external are strictly prohibited (use native Read).\n"
+                    )
+                    return 2
                 if not tokens:
                     continue
                 head = os.path.basename(tokens[0])

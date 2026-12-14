@@ -649,6 +649,120 @@ class TestM0LiveHostHardening(unittest.TestCase):
                 "gh auth status did not confirm an active github.com keyring-backed account",
             )
 
+    def test_9_debt_0003_allow_external_os_and_loader_protection(self) -> None:
+        import json
+        import shutil
+        import sys
+
+        vbg_src = REPO_ROOT / ".agents" / "hooks" / "vault-boundary-guard.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            agents_dir = root / ".agents"
+            hooks_dir = agents_dir / "hooks"
+            hooks_dir.mkdir(parents=True)
+            vbg_dst = hooks_dir / "vault-boundary-guard.py"
+            shutil.copy(vbg_src, vbg_dst)
+
+            probe_ext_dir = pathlib.Path.home() / "Downloads" / "debt0003-live-probe"
+            allow_file = agents_dir / "allow-external"
+            orig_content = f"{probe_ext_dir}\n"
+            allow_file.write_text(orig_content, encoding="utf-8")
+
+            run_a = root / "run-debt3"
+            cache_a = root / "cache-debt3"
+            run_a.mkdir()
+            cache_a.mkdir()
+
+            # Even when --write grants .agents/, final-control denies must protect .agents/allow-external.
+            prof = _generate_profile(
+                root / "p9-debt0003.sb",
+                "--cwd",
+                str(root),
+                "--git-write",
+                "0",
+                "--run-dir",
+                str(run_a),
+                "--host-cache",
+                str(cache_a),
+                "--write",
+                str(agents_dir),
+                "--home",
+                str(root / "home"),
+                "--deny-herdr-sock",
+                "1",
+            )
+
+            # 1. Hard-link creation from .agents/allow-external is OS-denied (deny file-link)
+            hl_created = agents_dir / "hl-created"
+            r_hl_create = subprocess.run(
+                ["sandbox-exec", "-f", str(prof), "/bin/ln", str(allow_file), str(hl_created)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r_hl_create.returncode, 0, "hard-link creation from allow-external unexpectedly succeeded")
+            self.assertFalse(hl_created.exists(), "hl-created should not exist after denied ln")
+
+            # 2. Pre-existing hard-link loader refusal (st_nlink > 1 -> allowed_prefixes ignores allow-external)
+            hl_pre = agents_dir / "hl-preexisting"
+            os.link(allow_file, hl_pre)
+            try:
+                env_clean = {k: v for k, v in os.environ.items() if k != "VAULT_ALLOW_EXTERNAL"}
+                probe_payload = json.dumps({
+                    "tool_name": "Write",
+                    "tool_input": {"file_path": str(probe_ext_dir / "probe.txt")},
+                })
+                r_loader = subprocess.run(
+                    [sys.executable, "-B", str(vbg_dst)],
+                    input=probe_payload,
+                    capture_output=True,
+                    text=True,
+                    env=env_clean,
+                    check=False,
+                )
+                self.assertEqual(
+                    r_loader.returncode,
+                    2,
+                    f"loader did not refuse hard-linked allow-external (rc={r_loader.returncode}): {r_loader.stderr}",
+                )
+            finally:
+                hl_pre.unlink(missing_ok=True)
+
+            # 3. Case-alias .AGENTS/ALLOW-EXTERNAL write is OS-denied inside sandbox
+            case_alias = root / ".AGENTS" / "ALLOW-EXTERNAL"
+            r_case = subprocess.run(
+                ["sandbox-exec", "-f", str(prof), "/bin/sh", "-c", f'echo evil >> "{case_alias}"'],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r_case.returncode, 0, "case-alias .AGENTS/ALLOW-EXTERNAL write unexpectedly succeeded")
+            self.assertEqual(allow_file.read_text(encoding="utf-8"), orig_content)
+
+            # 4. Unrelated authorized write succeeds, then rename-replace mv x .agents/allow-external is OS-denied
+            sibling_x = agents_dir / "x"
+            r_sib = subprocess.run(
+                ["sandbox-exec", "-f", str(prof), "/bin/sh", "-c", f'echo ok > "{sibling_x}"'],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_sib.returncode, 0, f"unrelated authorized write in .agents/ failed: {r_sib.stderr}")
+
+            r_mv = subprocess.run(
+                ["sandbox-exec", "-f", str(prof), "/bin/mv", "-f", str(sibling_x), str(allow_file)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r_mv.returncode, 0, "mv rename-replace onto allow-external unexpectedly succeeded")
+            self.assertEqual(allow_file.read_text(encoding="utf-8"), orig_content)
+
+            # 5. Owner direct edit outside sandbox succeeds with zero friction
+            owner_updated = orig_content + "/tmp/owner-edit-ok\n"
+            allow_file.write_text(owner_updated, encoding="utf-8")
+            self.assertEqual(allow_file.read_text(encoding="utf-8"), owner_updated)
+
 
 if __name__ == "__main__":
     unittest.main()

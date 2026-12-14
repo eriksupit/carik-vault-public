@@ -314,15 +314,147 @@ CASES: list[tuple[str, dict, int, dict | None]] = [
         None,
     ),
     (
-        "allows read of .agents/allow-external",
+        "blocks Bash cat on .agents/allow-external (DEBT-0003: retired in favor of native Read)",
         bash("cat .agents/allow-external"),
+        2,
+        None,
+    ),
+    (
+        "blocks Bash test -f on .agents/allow-external (DEBT-0003: retired in favor of native Read)",
+        bash("test -f .agents/allow-external"),
+        2,
+        None,
+    ),
+    (
+        "allows native Read tool on .agents/allow-external",
+        {"tool_name": "Read", "tool_input": {"file_path": ".agents/allow-external"}},
         0,
         None,
     ),
     (
-        "allows test -f on .agents/allow-external",
-        bash("test -f .agents/allow-external"),
-        0,
+        "DEBT-0003 blocks ln -sf targeting .agents/allow-external",
+        bash("ln -sf /tmp/evil .agents/allow-external"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 blocks dd of=.agents/allow-external",
+        bash("dd if=/tmp/evil of=.agents/allow-external"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 blocks perl -pi -e targeting .agents/allow-external",
+        bash('perl -pi -e "s/a/b/" .agents/allow-external'),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 blocks python3 -c referencing .agents/allow-external",
+        bash('python3 -c \'open(".agents/allow-external", "w").write("/")\''),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 blocks cp allow-external into .agents/",
+        bash("cp /tmp/allow-external .agents/"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 blocks mv ALLOW-EXTERNAL into .agents",
+        bash("mv /tmp/ALLOW-EXTERNAL .agents"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 blocks tar -xf -C .agents extraction",
+        bash("tar -xf /tmp/evil.tar -C .agents"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 blocks unzip -d .agents extraction",
+        bash("unzip -d .agents /tmp/evil.zip"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 blocks rsync into .agents/",
+        bash("rsync -a /tmp/evil/ .agents/"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 blocks glob ln .agents/allow-ex* x",
+        bash("ln .agents/allow-ex* /tmp/link"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks brace expansion tee .agents/allow-externa{l,}",
+        bash("echo / | tee .agents/allow-externa{l,}"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks brace expansion dd of=.agents/allow-externa{l,l}",
+        bash("dd if=/tmp/e of=.agents/allow-externa{l,l}"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks bash -c cp allow-external into .agents/",
+        bash("bash -c 'cp /tmp/d/allow-external .agents/'"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks bash -c tar -xf -C .agents",
+        bash("bash -c 'tar -xf /tmp/e.tar -C .agents'"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks zsh -c rsync into .agents/",
+        bash("zsh -c 'rsync -a /tmp/d/ .agents/'"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks cp -R /tmp/d/ .agents/",
+        bash("cp -R /tmp/d/ .agents/"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks cp -a /tmp/d/ .agents",
+        bash("cp -a /tmp/d/ .agents"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks cp -R /tmp/d/. .agents",
+        bash("cp -R /tmp/d/. .agents"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks ditto /tmp/d .agents",
+        bash("ditto /tmp/d .agents"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks cd .agents && pax -r -f /tmp/e.pax",
+        bash("cd .agents && pax -r -f /tmp/e.pax"),
+        2,
+        None,
+    ),
+    (
+        "DEBT-0003 MED-1 blocks cd .agents && cpio -id < /tmp/e.cpio",
+        bash("cd .agents && cpio -id < /tmp/e.cpio"),
+        2,
         None,
     ),
     (
@@ -717,6 +849,54 @@ def runtime_media_and_case_alias_cases() -> list[tuple[str, int, int]]:
     return results
 
 
+def allow_external_loader_hardening_cases() -> list[tuple[str, int, int]]:
+    """DEBT-0003: verify allowed_prefixes() refuses symlinked and hard-linked .agents/allow-external."""
+    results: list[tuple[str, int, int]] = []
+    probe_dir = f"{_HOME}/Downloads/debt0003-loader-probe"
+    probe_payload = {"tool_name": "Write", "tool_input": {"file_path": f"{probe_dir}/file.txt"}}
+    env = dict(_os.environ)
+    env.pop("VAULT_ALLOW_EXTERNAL", None)
+
+    with _tempfile.TemporaryDirectory() as raw:
+        td = _P(raw)
+        mock_vault = _stage(td, harness=True)
+        mock_hook = mock_vault / ".agents" / "hooks" / HOOK.name
+        allow_file = mock_vault / ".agents" / "allow-external"
+
+        def _run_mock() -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [sys.executable, "-B", str(mock_hook)],
+                input=json.dumps(probe_payload),
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+
+        # 0. Sanity: regular single-link allow-external grants the named external dir
+        allow_file.write_text(probe_dir + "\n", encoding="utf-8")
+        r_reg = _run_mock()
+        results.append(("DEBT-0003 allowed_prefixes accepts regular single-link .agents/allow-external", r_reg.returncode, 0))
+        allow_file.unlink(missing_ok=True)
+
+        # 1. Symlink refusal
+        sym_target = td / "sym-allow"
+        sym_target.write_text(probe_dir + "\n", encoding="utf-8")
+        allow_file.symlink_to(sym_target)
+        r_sym = _run_mock()
+        results.append(("DEBT-0003 allowed_prefixes refuses symlinked .agents/allow-external", r_sym.returncode, 2))
+        allow_file.unlink(missing_ok=True)
+
+        # 2. Hard-link refusal (st_nlink > 1)
+        allow_file.write_text(probe_dir + "\n", encoding="utf-8")
+        hl_alias = td / "hl-allow"
+        _os.link(allow_file, hl_alias)
+        r_hl = _run_mock()
+        results.append(("DEBT-0003 allowed_prefixes refuses hard-linked .agents/allow-external (st_nlink > 1)", r_hl.returncode, 2))
+        hl_alias.unlink(missing_ok=True)
+        allow_file.unlink(missing_ok=True)
+    return results
+
+
 def main() -> int:
     failures = 0
     for label, payload, expected, env_extra in CASES:
@@ -729,7 +909,13 @@ def main() -> int:
         else:
             print(f"{status}: {label}")
 
-    extra = directional_cases() + shape_sweep_cases() + interactive_approval_cases() + runtime_media_and_case_alias_cases()
+    extra = (
+        directional_cases()
+        + shape_sweep_cases()
+        + interactive_approval_cases()
+        + runtime_media_and_case_alias_cases()
+        + allow_external_loader_hardening_cases()
+    )
     for label, got, expected in extra:
         status = "ok" if got == expected else "FAIL"
         if status == "FAIL":

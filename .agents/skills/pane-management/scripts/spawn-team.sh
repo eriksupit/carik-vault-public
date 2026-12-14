@@ -640,7 +640,7 @@ for ((i = 0; i < n; i++)); do
           echo "(deny file-write* (subpath \"$g\"))"
         fi
       done <<<"$git_dirs"
-      /bin/bash "$SBPL_PROFILE_SH" --project-hardened --git-write "$git_write" "${control_args[@]}"
+      /bin/bash "$SBPL_PROFILE_SH" --project-hardened --cwd "$cwd" --git-write "$git_write" "${control_args[@]}"
     } >"$profile" || die "cannot write sandbox profile $profile"
   fi
 

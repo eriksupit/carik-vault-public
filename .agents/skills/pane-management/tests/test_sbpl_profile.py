@@ -181,7 +181,91 @@ class TestSbplProfile(unittest.TestCase):
         self.assertIn("PM_SBPL_FLOOR", text)
         self.assertIn("--allow-keychain-read", text)
         self.assertIn("--agy-state-write", text)
+        self.assertIn('--project-hardened --cwd "$cwd"', text)
         self.assertNotIn("\nresolve() {", text)
+
+    def test_debt_0003_allow_external_write_and_link_denies_all_modes_and_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            real_root = pathlib.Path(tmp).resolve() / "vault-real"
+            real_root.mkdir()
+            alias_root = pathlib.Path(tmp).resolve() / "vault-link"
+            os.symlink(real_root, alias_root)
+            home = pathlib.Path(tmp).resolve() / "home"
+            home.mkdir()
+
+            canon_ae = f"{alias_root}/.agents/allow-external"
+            real_ae = f"{real_root}/.agents/allow-external"
+
+            # 1. Full floor mode (even when --write grants .agents/, final denies appear AFTER allow)
+            agents_dir = real_root / ".agents"
+            agents_dir.mkdir()
+            full_out = run_sbpl(
+                "--cwd",
+                str(alias_root),
+                "--run-dir",
+                str(real_root / "run"),
+                "--host-cache",
+                str(real_root / "cache"),
+                "--write",
+                str(agents_dir),
+                "--home",
+                str(home),
+            )
+            full_lines = full_out.splitlines()
+            allow_agents_idx = full_lines.index(f'(allow file-write* (subpath "{agents_dir}"))')
+            for expected in (
+                f'(deny file-write* (literal "{canon_ae}"))',
+                f'(deny file-link (literal "{canon_ae}"))',
+                f'(deny file-write* (literal "{real_ae}"))',
+                f'(deny file-link (literal "{real_ae}"))',
+            ):
+                self.assertIn(expected, full_lines)
+                self.assertGreater(full_lines.index(expected), allow_agents_idx)
+
+            # 2. --project-hardened mode
+            ph_out = run_sbpl(
+                "--project-hardened",
+                "--cwd",
+                str(alias_root),
+                "--git-write",
+                "0",
+                "--home",
+                str(home),
+            )
+            for expected in (
+                f'(deny file-write* (literal "{canon_ae}"))',
+                f'(deny file-link (literal "{canon_ae}"))',
+                f'(deny file-write* (literal "{real_ae}"))',
+                f'(deny file-link (literal "{real_ae}"))',
+            ):
+                self.assertIn(expected, ph_out.splitlines())
+
+            # 3. --legacy-denies mode
+            leg_out = run_sbpl(
+                "--legacy-denies",
+                "--cwd",
+                str(alias_root),
+                "--home",
+                str(home),
+            )
+            for expected in (
+                f'(deny file-write* (literal "{canon_ae}"))',
+                f'(deny file-link (literal "{canon_ae}"))',
+                f'(deny file-write* (literal "{real_ae}"))',
+                f'(deny file-link (literal "{real_ae}"))',
+            ):
+                self.assertIn(expected, leg_out.splitlines())
+
+            # 4. Fail-closed when trusted root (--cwd) is empty in --project-hardened and --legacy-denies
+            for mode_flag in ("--project-hardened", "--legacy-denies"):
+                res = subprocess.run(
+                    ["/bin/bash", str(SBPL_SCRIPT), mode_flag, "--home", str(home)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(res.returncode, 0, f"{mode_flag} without --cwd did not fail closed")
+                self.assertIn("--cwd", res.stderr)
 
     def test_scoped_auth_flags_default_zero_keychain_and_emit_after_denies(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
