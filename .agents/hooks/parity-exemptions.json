@@ -12,6 +12,10 @@
     "interview_session_hook.py": {
       "runtimes": ["claude", "codex", "antigravity"],
       "reason": "DeepSeek cannot support turn-level session continuity because its adapter lacks native turn-start and reliable sealing lifecycle events; interview-capability.json reports it unavailable."
+    },
+    "brain-lease-guard.py": {
+      "runtimes": ["claude"],
+      "reason": "Claude Code native PreToolUse subagent lease guard bound to Claude-specific agent_id/agent_type envelopes and .claude/agents/carik-brain-{read,write}.md definitions."
     }
   }
 }

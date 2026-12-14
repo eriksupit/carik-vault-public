@@ -112,6 +112,7 @@
     {"src": "work/build/carik-source/.agents/skills/pdf-ocr/SKILL.md", "dst": ".agents/skills/pdf-ocr/SKILL.md"},
     {"src": "work/build/carik-source/.agents/skills/backup-drive/SKILL.md", "dst": ".agents/skills/backup-drive/SKILL.md"},
     {"src": "work/build/carik-source/.agents/skills/update-carik/SKILL.md", "dst": ".agents/skills/update-carik/SKILL.md"},
+    {"src": "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py", "dst": ".agents/skills/update-carik/scripts/update_carik.py"},
     {"src": "work/build/carik-source/.agents/skills/show-visual/SKILL.md", "dst": ".agents/skills/show-visual/SKILL.md"},
     {"src": "work/build/carik-source/.agents/skills/make-pdf/SKILL.md", "dst": ".agents/skills/make-pdf/SKILL.md"},
     {"src": "work/build/carik-source/.agents/skills/scratchpad/SKILL.md", "dst": ".agents/skills/scratchpad/SKILL.md"},

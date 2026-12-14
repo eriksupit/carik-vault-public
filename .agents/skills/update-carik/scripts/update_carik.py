@@ -23,6 +23,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -63,6 +64,46 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".obsidian/",
 )
 
+WAVE2_CLAUDE_AGENT_PATHS = (
+    ".claude/agents/carik-brain-read.md",
+    ".claude/agents/carik-brain-write.md",
+)
+WAVE2_CLAUDE_AGENT_SET = frozenset(WAVE2_CLAUDE_AGENT_PATHS)
+WAVE2_CLAUDE_LEASE_MATCHER = "Agent|Task|Write|Edit|NotebookEdit|Bash"
+WAVE2_APPROVED_LAUNCHER_COMMAND = (
+    "command -v python3 >/dev/null 2>&1 || { printf 'brain-lease-guard: python3 unavailable (fail-closed)\\n' >&2; exit 2; }; "
+    '[ -f "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" ] && [ ! -L "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" ] || { printf \'brain-lease-guard: hook unavailable (fail-closed)\\n\' >&2; exit 2; }; '
+    'python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" 2>/dev/null; rc=$?; '
+    '[ "$rc" -eq 0 ] && exit 0; '
+    '[ "$rc" -eq 2 ] && { printf \'brain-lease-guard: denied (fail-closed)\\n\' >&2; exit 2; }; '
+    "printf 'brain-lease-guard: startup or runtime failure (fail-closed)\\n' >&2; exit 2"
+)
+WAVE2_CORRELATED_COMPONENTS = (
+    ".claude/settings.json",
+    ".agents/hooks/brain-lease-guard.py",
+    ".claude/agents/carik-brain-read.md",
+    ".claude/agents/carik-brain-write.md",
+    ".agents/hooks/parity-exemptions.json",
+)
+WAVE2_APPROVED_AGENT_TOOLS = {
+    ".claude/agents/carik-brain-read.md": ("carik-brain-read", ("Read", "Grep", "Glob")),
+    ".claude/agents/carik-brain-write.md": ("carik-brain-write", ("Read", "Grep", "Glob", "Write", "Edit")),
+}
+WAVE2_FORBIDDEN_AGENT_KEYS = frozenset({"role", "skills", "write_envelope", "memory", "mcpServers", "permissionMode"})
+_HOOK_PATH_RE = re.compile(r"hooks/([\w-]+\.py)")
+_HOOK_DIRECT_RE = re.compile(r"direct\s+([\w-]+\.py)")
+_HOOK_QUOTED_RE = re.compile(r"""["']([\w-]+\.py)["']""")
+_NOT_A_GATE = frozenset({
+    "telemetry.py",
+    "registry.py",
+    "parity.py",
+    "interview_credential_redactor.py",
+    "codex-adapter.py",
+    "antigravity-adapter.py",
+    "deepseek-adapter.py",
+})
+_CLASS_C_REQUIRED_GUARDS = ("vault-boundary-guard.py", "git-scope-guard.py")
+
 APP_BUILD_UPSTREAM_OWNED_PATHS = (
     "CARIK-CHARTER.md",
     ".agents/carik-release.json",
@@ -74,6 +115,8 @@ APP_BUILD_UPSTREAM_OWNED_PATHS = (
     ".agents/skills/README.md",
     ".agents/skills/manifest.json",
     ".claude/settings.json",
+    ".claude/agents/carik-brain-read.md",
+    ".claude/agents/carik-brain-write.md",
     ".codex/hooks.json",
     "profiles/",
     "scripts/",
@@ -574,6 +617,372 @@ def _has_symlink(target_root: Path, rel_posix: str) -> bool:
     return False
 
 
+def _has_prior_exact_wave2_ownership(rel: str, prev_owned: list[str]) -> bool:
+    """Strict exact-member ownership check for Wave 2 .claude/agents/ paths (never prefix-based)."""
+    return rel in WAVE2_CLAUDE_AGENT_SET and any(rule == rel for rule in prev_owned)
+
+
+def _find_case_aliases(target_root: Path, rel_posix: str) -> list[str]:
+    """Return existing sibling names in parent dir that match rel_posix's basename case-insensitively with different casing."""
+    dst = target_root / rel_posix
+    parent = dst.parent
+    if not parent.is_dir() or parent.is_symlink():
+        return []
+    fname = dst.name
+    folded = fname.casefold()
+    try:
+        return [name for name in sorted(os.listdir(parent)) if name.casefold() == folded and name != fname]
+    except OSError:
+        return []
+
+
+def _target_has_path_or_case_alias(target_root: Path, rel_posix: str) -> bool:
+    if os.path.lexists(target_root / rel_posix):
+        return True
+    return bool(_find_case_aliases(target_root, rel_posix))
+
+
+def _is_unsafe_existing_regular(target_root: Path, rel_posix: str) -> bool:
+    """Return True if an existing target file is a symlink, non-regular, or multiply-linked (hardlink)."""
+    dst = target_root / rel_posix
+    if not os.path.lexists(dst):
+        return False
+    try:
+        st = os.lstat(dst)
+    except OSError:
+        return True
+    return stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_nlink > 1
+
+
+def _validate_wave2_ownership_policy(
+    release_root: Path,
+    release_meta: dict[str, Any],
+    release_profile: str,
+) -> str | None:
+    """Enforce exact two-file .claude/agents/ ownership policy independently of incoming/missing metadata."""
+    owned_rules = release_meta.get("upstream_owned_paths", [])
+    if not isinstance(owned_rules, list):
+        owned_rules = []
+    for raw_rule in owned_rules:
+        if not isinstance(raw_rule, str):
+            continue
+        norm = raw_rule.strip().rstrip("/")
+        folded = norm.casefold()
+        if folded in (".claude", ".claude/agents"):
+            return (
+                f"wave2-policy-violation: broad ownership claim '{raw_rule}' is forbidden; "
+                "only exact paths .claude/agents/carik-brain-read.md and .claude/agents/carik-brain-write.md may be claimed."
+            )
+        if folded.startswith(".claude/agents/"):
+            if release_profile != "app-build":
+                return f"wave2-policy-violation: non-app-build profile '{release_profile}' cannot claim '{raw_rule}'."
+            if norm not in WAVE2_CLAUDE_AGENT_SET:
+                return f"wave2-policy-violation: unapproved .claude/agents/ ownership claim '{raw_rule}'."
+        if release_profile != "app-build" and "brain-lease-guard.py" in folded:
+            return f"wave2-policy-violation: non-app-build profile '{release_profile}' cannot claim '{raw_rule}'."
+
+    if release_profile != "app-build":
+        if (release_root / ".claude" / "agents").exists() or (release_root / ".agents" / "hooks" / "brain-lease-guard.py").exists():
+            return f"wave2-policy-violation: non-app-build profile '{release_profile}' cannot ship Wave 2 native enforcement assets."
+        settings = release_root / ".claude" / "settings.json"
+        if settings.is_file() and not settings.is_symlink():
+            try:
+                if "brain-lease-guard.py" in settings.read_text(encoding="utf-8"):
+                    return f"wave2-policy-violation: non-app-build profile '{release_profile}' .claude/settings.json references brain-lease-guard.py."
+            except OSError:
+                pass
+    return None
+
+
+def _parse_agent_frontmatter(raw: bytes) -> tuple[str | None, list[str], set[str]] | None:
+    """Statically parse minimal YAML frontmatter from a .claude/agents/*.md definition."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    end_idx = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        return None
+    fm_lines = lines[1:end_idx]
+    name: str | None = None
+    tools: list[str] = []
+    keys: set[str] = set()
+    in_tools = False
+    for line in fm_lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if in_tools and stripped.startswith("- "):
+            tools.append(stripped[2:].strip().strip("'\""))
+            continue
+        in_tools = False
+        if ":" not in stripped:
+            return None
+        k, v = stripped.split(":", 1)
+        k = k.strip()
+        v = v.strip()
+        keys.add(k)
+        if k == "name":
+            name = v.strip("'\"")
+        elif k == "tools":
+            if v.startswith("[") and v.endswith("]"):
+                inner = v[1:-1].strip()
+                tools = [item.strip().strip("'\"") for item in inner.split(",") if item.strip()] if inner else []
+            elif v == "":
+                in_tools = True
+            else:
+                tools = [v.strip("'\"")]
+    return name, tools, keys
+
+
+def _collect_json_commands(node: Any) -> list[str]:
+    found: list[str] = []
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "command" and isinstance(v, str):
+                found.append(v)
+            else:
+                found.extend(_collect_json_commands(v))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(_collect_json_commands(item))
+    return found
+
+
+def _has_main_entrypoint(tree: ast.Module) -> bool:
+    for node in tree.body:
+        if isinstance(node, ast.If):
+            test = node.test
+            if (
+                isinstance(test, ast.Compare)
+                and isinstance(test.left, ast.Name)
+                and test.left.id == "__name__"
+                and len(test.ops) == 1
+                and isinstance(test.ops[0], ast.Eq)
+                and len(test.comparators) == 1
+                and isinstance(test.comparators[0], ast.Constant)
+                and test.comparators[0].value == "__main__"
+            ):
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "main":
+                        return True
+    return False
+
+
+def _verify_wave2_effective_set(
+    target_root: Path,
+    planned_writes: list[tuple[str, bytes, bool]],
+    release_root: Path | None = None,
+) -> str | None:
+    """Validate the complete projected post-update Wave 2 enforcement set and 4-runtime parity
+    against the approved trusted release contract without executing any incoming code.
+    Runs on EVERY app-build update."""
+    planned_map = {rel: payload for rel, payload, _ in planned_writes}
+
+    def effective_bytes(rel: str) -> bytes | None:
+        if rel in planned_map:
+            return planned_map[rel]
+        if _has_symlink(target_root, rel):
+            return None
+        p = target_root / rel
+        if p.is_file():
+            try:
+                return p.read_bytes()
+            except OSError:
+                return None
+        return None
+
+    def effective_hook_exists(hook_name: str) -> bool:
+        return effective_bytes(f".agents/hooks/{hook_name}") is not None
+
+    findings: list[str] = []
+
+    # 1. Validate both approved native agent definitions statically (and match trusted release if present)
+    for rel, (expected_name, expected_tools) in WAVE2_APPROVED_AGENT_TOOLS.items():
+        data = effective_bytes(rel)
+        if not data:
+            findings.append(f"{rel} (missing)")
+            continue
+        parsed = _parse_agent_frontmatter(data)
+        if parsed is None:
+            findings.append(f"{rel} (invalid frontmatter)")
+            continue
+        name, tools, keys = parsed
+        if name != expected_name or tuple(tools) != expected_tools or (keys & WAVE2_FORBIDDEN_AGENT_KEYS):
+            findings.append(f"{rel} (incompatible definition: name={name!r}, tools={tools!r})")
+
+    # 2. Validate brain-lease-guard.py against AST entrypoint contract AND exact trusted release bytes
+    guard_raw = effective_bytes(".agents/hooks/brain-lease-guard.py")
+    if not guard_raw:
+        findings.append(".agents/hooks/brain-lease-guard.py (missing)")
+    else:
+        try:
+            guard_text = guard_raw.decode("utf-8")
+            tree = ast.parse(guard_text)
+            fn_names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+            if (
+                not {"evaluate", "main"}.issubset(fn_names)
+                or not _has_main_entrypoint(tree)
+                or "PreToolUse" not in guard_text
+            ):
+                findings.append(".agents/hooks/brain-lease-guard.py (incompatible hook or missing __main__ entrypoint)")
+        except (UnicodeDecodeError, SyntaxError, ValueError):
+            findings.append(".agents/hooks/brain-lease-guard.py (invalid Python syntax)")
+        if release_root is not None:
+            trusted_guard = release_root / ".agents" / "hooks" / "brain-lease-guard.py"
+            if not trusted_guard.is_file() or trusted_guard.is_symlink():
+                findings.append(".agents/hooks/brain-lease-guard.py (missing in release source)")
+            elif guard_raw != trusted_guard.read_bytes():
+                findings.append(".agents/hooks/brain-lease-guard.py (effective bytes differ from trusted release contract)")
+
+    # 3. Validate .claude/settings.json exact unique synchronous dedicated command handler
+    settings_raw = effective_bytes(".claude/settings.json")
+    claude_hooks: set[str] = set()
+    if not settings_raw:
+        findings.append(".claude/settings.json (missing)")
+    else:
+        try:
+            sdata = json.loads(settings_raw.decode("utf-8"))
+            hooks_map = sdata.get("hooks", {})
+            if not isinstance(hooks_map, dict):
+                findings.append(".claude/settings.json (invalid hooks object)")
+            else:
+                total_lease_handlers = 0
+                valid_dedicated_handlers = 0
+                for event_name, groups in hooks_map.items():
+                    if not isinstance(groups, list):
+                        continue
+                    for g in groups:
+                        if not isinstance(g, dict):
+                            continue
+                        ghooks = g.get("hooks", [])
+                        if not isinstance(ghooks, list):
+                            continue
+                        for h in ghooks:
+                            if not isinstance(h, dict):
+                                continue
+                            cmd = str(h.get("command", ""))
+                            if "brain-lease-guard.py" in cmd:
+                                total_lease_handlers += 1
+                                if (
+                                    event_name == "PreToolUse"
+                                    and g.get("matcher") == WAVE2_CLAUDE_LEASE_MATCHER
+                                    and len(ghooks) == 1
+                                    and h.get("type") == "command"
+                                    and cmd == WAVE2_APPROVED_LAUNCHER_COMMAND
+                                    and not h.get("async")
+                                ):
+                                    valid_dedicated_handlers += 1
+                if total_lease_handlers != 1 or valid_dedicated_handlers != 1:
+                    findings.append(
+                        ".claude/settings.json (requires exactly one synchronous dedicated command handler "
+                        f"with exact approved launcher under PreToolUse matcher '{WAVE2_CLAUDE_LEASE_MATCHER}')"
+                    )
+            for cmd in _collect_json_commands(sdata):
+                claude_hooks.update(_HOOK_PATH_RE.findall(cmd))
+        except (ValueError, UnicodeDecodeError):
+            findings.append(".claude/settings.json (invalid JSON)")
+
+    # 4. Validate parity-exemptions.json and evaluate four-runtime parity over projected registrations
+    ex_raw = effective_bytes(".agents/hooks/parity-exemptions.json")
+    exemptions: dict[str, Any] = {}
+    if not ex_raw:
+        findings.append(".agents/hooks/parity-exemptions.json (missing)")
+    else:
+        try:
+            ex_data = json.loads(ex_raw.decode("utf-8"))
+            exemptions = ex_data.get("hooks", {}) if isinstance(ex_data, dict) else {}
+            entry = exemptions.get("brain-lease-guard.py") if isinstance(exemptions, dict) else None
+            if not (
+                isinstance(entry, dict)
+                and entry.get("runtimes") == ["claude"]
+                and bool(str(entry.get("reason") or "").strip())
+            ):
+                findings.append(".agents/hooks/parity-exemptions.json (missing valid brain-lease-guard.py exemption)")
+        except (ValueError, UnicodeDecodeError):
+            findings.append(".agents/hooks/parity-exemptions.json (invalid JSON)")
+
+    def _from_json_bytes(raw: bytes | None, patterns: tuple[re.Pattern[str], ...]) -> set[str]:
+        if not raw:
+            return set()
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return set()
+        out: set[str] = set()
+        for cmd in _collect_json_commands(data):
+            for pat in patterns:
+                out.update(pat.findall(cmd))
+        return out
+
+    def _from_adapter_bytes(raw: bytes | None) -> set[str]:
+        if not raw:
+            return set()
+        try:
+            return set(_HOOK_QUOTED_RE.findall(raw.decode("utf-8")))
+        except UnicodeDecodeError:
+            return set()
+
+    snapshot_hooks = {
+        "claude": claude_hooks - _NOT_A_GATE,
+        "codex": (
+            _from_json_bytes(effective_bytes(".codex/hooks.json"), (_HOOK_PATH_RE, _HOOK_DIRECT_RE))
+            | _from_adapter_bytes(effective_bytes(".agents/hooks/codex-adapter.py"))
+        ) - _NOT_A_GATE,
+        "antigravity": (
+            _from_json_bytes(effective_bytes(".agents/hooks.json"), (_HOOK_PATH_RE,))
+            | _from_adapter_bytes(effective_bytes(".agents/hooks/antigravity-adapter.py"))
+        ) - _NOT_A_GATE,
+        "deepseek": _from_adapter_bytes(effective_bytes(".agents/hooks/deepseek-adapter.py")) - _NOT_A_GATE,
+    }
+
+    for rt in sorted(snapshot_hooks):
+        for hname in sorted(snapshot_hooks[rt]):
+            if not effective_hook_exists(hname):
+                findings.append(f"projected {rt} dispatches missing hook {hname}")
+
+    for guard in _CLASS_C_REQUIRED_GUARDS:
+        missing_rt = [rt for rt in sorted(snapshot_hooks) if guard not in snapshot_hooks[rt]]
+        if missing_rt:
+            findings.append(f"projected Class C guard {guard} missing from {missing_rt}")
+
+    every_hook = sorted(set().union(*snapshot_hooks.values()) - set(_CLASS_C_REQUIRED_GUARDS))
+    for hook in every_hook:
+        present = {rt for rt in snapshot_hooks if hook in snapshot_hooks[rt]}
+        absent = [rt for rt in sorted(snapshot_hooks) if rt not in present]
+        if not absent:
+            continue
+        rule = exemptions.get(hook) if isinstance(exemptions, dict) else None
+        if not isinstance(rule, dict):
+            findings.append(f"projected parity break: {hook} dispatched by {sorted(present)}, missing from {absent}")
+            continue
+        if not str(rule.get("reason") or "").strip():
+            findings.append(f"projected parity break: {hook} exemption has no reason")
+            continue
+        raw_rts = rule.get("runtimes")
+        if not (isinstance(raw_rts, list) and all(isinstance(r, str) for r in raw_rts)):
+            findings.append(f"projected parity break: {hook} exemption has malformed runtimes")
+            continue
+        if set(raw_rts) != present:
+            findings.append(
+                f"projected parity break: {hook} exemption runtimes {sorted(set(raw_rts))} != actual {sorted(present)}"
+            )
+
+    if findings:
+        return (
+            "wave2-incomplete-effective-set: incompatible partial or legacy app-build installation rejected before mutation: "
+            + "; ".join(findings)
+        )
+    return None
+
+
 def _ownership_drift(
     target_root: Path,
     rels: list[str],
@@ -585,35 +994,63 @@ def _ownership_drift(
     planned writes, plus new ownership claims in the release metadata (even without files)."""
     meta_path = target_root / ".agents" / "carik-release.json"
     if not meta_path.is_file():
-        return []
+        # Even when target metadata is missing, Wave 2 native agent files require prior exact ownership
+        return [
+            rel
+            for rel in WAVE2_CLAUDE_AGENT_PATHS
+            if (rel in rels or rel in release_meta.get("upstream_owned_paths", []))
+            and not _matches_prefix(rel, protected_user_paths, casefold=True)
+            and _target_has_path_or_case_alias(target_root, rel)
+        ]
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"Target metadata {meta_path} is unreadable: {exc}") from exc
+    raw_prev_owned = list(meta.get("upstream_owned_paths", []))
     if profile_correction:
-        owned = list(APP_BUILD_UPSTREAM_OWNED_PATHS)
+        # Never synthesize prior ownership for Wave 2 .claude/agents/carik-brain-*.md paths
+        owned = [p for p in APP_BUILD_UPSTREAM_OWNED_PATHS if p not in WAVE2_CLAUDE_AGENT_SET] + [
+            p for p in raw_prev_owned if p in WAVE2_CLAUDE_AGENT_SET
+        ]
         skills = _verified_app_build_skills(target_root, set(meta.get("upstream_skills", [])))
     else:
-        owned = list(meta.get("upstream_owned_paths", []))
+        owned = raw_prev_owned
         skills = set(meta.get("upstream_skills", []))
-    writes = [
-        rel
-        for rel in rels
-        if rel not in SEED_IF_MISSING
-        and rel not in APP_BUILD_SEED_IF_MISSING
-        and rel != ".agents/carik-release.json"
-        and not _matches_prefix(rel, protected_user_paths, casefold=True)
-        and os.path.lexists(target_root / rel)
-        and not _is_upstream_allowed(rel, owned, skills, [])
-    ]
-    claimed_paths = [
-        rule
-        for rule in release_meta.get("upstream_owned_paths", [])
-        if rule != ".agents/carik-release.json"
-        and not _matches_prefix(rule.rstrip("/"), protected_user_paths, casefold=True)
-        and not _is_upstream_allowed(rule.rstrip("/"), owned, skills, [])
-        and os.path.lexists(target_root / rule.rstrip("/"))
-    ]
+
+    def _prior_owns(rel_path: str) -> bool:
+        if rel_path in WAVE2_CLAUDE_AGENT_SET or rel_path.casefold().startswith(".claude/agents/"):
+            return _has_prior_exact_wave2_ownership(rel_path, owned)
+        return _is_upstream_allowed(rel_path, owned, skills, [])
+
+    writes: list[str] = []
+    for rel in rels:
+        if rel in SEED_IF_MISSING or rel in APP_BUILD_SEED_IF_MISSING or rel == ".agents/carik-release.json":
+            continue
+        if _matches_prefix(rel, protected_user_paths, casefold=True):
+            continue
+        if rel in WAVE2_CLAUDE_AGENT_SET:
+            # Reject ambiguous case aliases, symlinks/hardlinks, or missing exact prior ownership
+            if _find_case_aliases(target_root, rel) or _is_unsafe_existing_regular(target_root, rel):
+                writes.append(rel)
+            elif os.path.lexists(target_root / rel) and not _prior_owns(rel):
+                writes.append(rel)
+        else:
+            if os.path.lexists(target_root / rel) and not _prior_owns(rel):
+                writes.append(rel)
+
+    claimed_paths: list[str] = []
+    for rule in release_meta.get("upstream_owned_paths", []):
+        norm = rule.rstrip("/")
+        if rule == ".agents/carik-release.json" or _matches_prefix(norm, protected_user_paths, casefold=True):
+            continue
+        if norm in WAVE2_CLAUDE_AGENT_SET:
+            if _find_case_aliases(target_root, norm) or _is_unsafe_existing_regular(target_root, norm):
+                claimed_paths.append(rule)
+            elif os.path.lexists(target_root / norm) and not _prior_owns(norm):
+                claimed_paths.append(rule)
+        elif not _prior_owns(norm) and os.path.lexists(target_root / norm):
+            claimed_paths.append(rule)
+
     claimed_skills = [
         f".agents/skills/{name}/"
         for name in release_meta.get("upstream_skills", [])
@@ -642,11 +1079,14 @@ def _effective_release_meta(
         try:
             prev = json.loads(meta_path.read_text(encoding="utf-8"))
             has_prev_meta = True
+            raw_prev_owned = list(prev.get("upstream_owned_paths", []))
             if profile_correction:
-                prev_owned = list(APP_BUILD_UPSTREAM_OWNED_PATHS)
+                prev_owned = [p for p in APP_BUILD_UPSTREAM_OWNED_PATHS if p not in WAVE2_CLAUDE_AGENT_SET] + [
+                    p for p in raw_prev_owned if p in WAVE2_CLAUDE_AGENT_SET
+                ]
                 prev_skills = _verified_app_build_skills(target_root, set(prev.get("upstream_skills", [])))
             else:
-                prev_owned = list(prev.get("upstream_owned_paths", []))
+                prev_owned = raw_prev_owned
                 prev_skills = set(prev.get("upstream_skills", []))
         except (OSError, ValueError):
             pass
@@ -656,12 +1096,17 @@ def _effective_release_meta(
         norm = rule.rstrip("/")
         if _matches_prefix(norm, effective_protected, casefold=True):
             # Preserve existing upstream ownership for locally opted-out paths,
-            # but never adopt newly claimed or hard-protected paths.
+            # but never adopt newly claimed or hard-protected paths (strict exact match for Wave 2 agents).
+            prior_owned_match = (
+                _has_prior_exact_wave2_ownership(norm, prev_owned)
+                if (norm in WAVE2_CLAUDE_AGENT_SET or norm.casefold().startswith(".claude/agents/"))
+                else _is_upstream_allowed(norm, prev_owned, prev_skills, [])
+            )
             if (
                 has_prev_meta
                 and not _matches_prefix(norm, default_protected, casefold=True)
                 and not _matches_prefix(norm, DEFAULT_PROTECTED_USER_PATHS, casefold=True)
-                and _is_upstream_allowed(norm, prev_owned, prev_skills, [])
+                and prior_owned_match
             ):
                 effective_owned.append(rule)
             continue
@@ -715,6 +1160,8 @@ def _apply_writes(
         for rel, payload, is_exec in planned_writes:
             if _has_symlink(target_root, rel):
                 raise OSError(f"Symlink appeared after preflight check: {rel}")
+            if _is_unsafe_existing_regular(target_root, rel):
+                raise OSError(f"Refusing in-place write to symlink, non-regular, or multiply-linked target: {rel}")
             dst = target_root / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             mode = 0o755 if is_exec else 0o644
@@ -837,6 +1284,10 @@ def run_update(
                     f"but release source profile is '{release_profile}'."
                 ),
             }
+
+        policy_err = _validate_wave2_ownership_policy(release_root, release_meta, release_profile)
+        if policy_err:
+            return {**base, "status": "rejected", "reason": policy_err}
 
         upstream_skills = set(release_meta.get("upstream_skills", []))
         upstream_owned_paths = list(release_meta.get("upstream_owned_paths", []))
@@ -1057,6 +1508,11 @@ def run_update(
                     + ". To keep your local versions untouched, add those paths to .agents/update-protect.txt."
                 ),
             }
+
+        if release_profile == "app-build":
+            wave2_err = _verify_wave2_effective_set(target_root, planned_writes, release_root=release_root)
+            if wave2_err:
+                return {**base, "status": "rejected", "reason": wave2_err}
 
         custom_skills = _detect_user_custom_skills(target_root, upstream_skills)
         dirty_git = _check_dirty_git_tree(target_root)

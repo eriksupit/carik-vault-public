@@ -821,6 +821,261 @@ class TestSpawnVault(unittest.TestCase):
         self.assertFalse(ok4)
         self.assertIn("missing resource_files seed source", msg4.lower())
 
+    def test_spawn_app_build_ships_exact_claude_agents_and_ownership(self):
+        target = self.temp_dir / "wave2-app-child"
+        ok, msg = spawn_vault.spawn_vault(
+            target_dir=target,
+            project_name="Wave2 App",
+            vault_source=VAULT_ROOT,
+            today="2026-12-14",
+        )
+        self.assertTrue(ok, msg)
+        for rel in (".claude/agents/carik-brain-read.md", ".claude/agents/carik-brain-write.md"):
+            dst = target / rel
+            self.assertTrue(dst.is_file() and not dst.is_symlink(), f"Missing regular agent file: {rel}")
+            self.assertEqual(dst.read_bytes(), (VAULT_ROOT / rel).read_bytes())
+        meta = json.loads((target / ".agents" / "carik-release.json").read_text(encoding="utf-8"))
+        owned = meta["upstream_owned_paths"]
+        self.assertIn(".claude/agents/carik-brain-read.md", owned)
+        self.assertIn(".claude/agents/carik-brain-write.md", owned)
+        self.assertNotIn(".claude/agents/", owned)
+        act = subprocess.run(
+            [sys.executable, "-B", "scripts/verify_activation.py", "."],
+            cwd=target,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(act.returncode, 0, act.stdout + act.stderr)
+
+    def test_spawn_preflight_rejects_missing_source_symlink_and_collisions_before_mutation(self):
+        # 1. Each missing correlated app-build source file rejects before any mutation on existing target
+        for missing_rel in (
+            ".claude/agents/carik-brain-read.md",
+            ".claude/agents/carik-brain-write.md",
+            ".claude/settings.json",
+            ".agents/hooks/brain-lease-guard.py",
+            ".agents/hooks/parity-exemptions.json",
+        ):
+            with self.subTest(missing_source=missing_rel):
+                broken_src = self._source_with_cache_litter()
+                (broken_src / missing_rel).unlink()
+                t_miss = self.temp_dir / f"preflight-miss-{missing_rel.replace('/', '_')}"
+                t_miss.mkdir()
+                (t_miss / "keep.txt").write_text("KEEP", encoding="utf-8")
+                ok, msg = spawn_vault.spawn_vault(
+                    target_dir=t_miss,
+                    project_name="Preflight Miss",
+                    vault_source=broken_src,
+                    allow_existing=True,
+                )
+                self.assertFalse(ok, f"expected reject when {missing_rel} is missing")
+                self.assertEqual([p.name for p in t_miss.iterdir()], ["keep.txt"])
+                shutil.rmtree(broken_src, ignore_errors=True)
+
+        # 2. CLI linked parent directory + parent traversal (..) reject before any mutation with unchanged sentinels
+        real_parent = self.temp_dir / "real-parent"
+        real_parent.mkdir()
+        (real_parent / "sentinel-real.txt").write_text("REAL-SENTINEL", encoding="utf-8")
+        (self.temp_dir / "sentinel-outer.txt").write_text("OUTER-SENTINEL", encoding="utf-8")
+        linked_parent = self.temp_dir / "linked-parent"
+        linked_parent.symlink_to(real_parent, target_is_directory=True)
+        cli_res = self._run_cli("--target", str(linked_parent / "child"), "--allow-external")
+        self.assertEqual(cli_res.returncode, 1, cli_res.stdout + cli_res.stderr)
+        self.assertEqual([p.name for p in real_parent.iterdir()], ["sentinel-real.txt"])
+        self.assertEqual((real_parent / "sentinel-real.txt").read_text(encoding="utf-8"), "REAL-SENTINEL")
+
+        cli_trav = self._run_cli("--target", f"{linked_parent}/../trav-child", "--allow-external")
+        self.assertEqual(cli_trav.returncode, 1, cli_trav.stdout + cli_trav.stderr)
+        self.assertFalse((self.temp_dir / "trav-child").exists())
+        self.assertEqual((real_parent / "sentinel-real.txt").read_text(encoding="utf-8"), "REAL-SENTINEL")
+        self.assertEqual((self.temp_dir / "sentinel-outer.txt").read_text(encoding="utf-8"), "OUTER-SENTINEL")
+
+        # 2b. Empty/zero-byte source files and invalid source wiring rejected before any mutation (MED 1)
+        for bad_label, mutate_src in (
+            ("zero-byte-guard", lambda s: (s / ".agents/hooks/brain-lease-guard.py").write_bytes(b"")),
+            ("zero-byte-agent", lambda s: (s / ".claude/agents/carik-brain-read.md").write_bytes(b"")),
+            (
+                "invalid-handler-type",
+                lambda s: (s / ".claude/settings.json").write_text(
+                    (s / ".claude/settings.json").read_text(encoding="utf-8").replace(
+                        '"type": "command",\n            "command": "command -v python3 >/dev/null 2>&1 || { printf \'brain-lease-guard',
+                        '"type": "prompt",\n            "command": "command -v python3 >/dev/null 2>&1 || { printf \'brain-lease-guard',
+                    ),
+                    encoding="utf-8",
+                ),
+            ),
+            (
+                "substring-only-command",
+                lambda s: (s / ".claude/settings.json").write_text(
+                    json.dumps({
+                        "hooks": {
+                            "PreToolUse": [
+                                {
+                                    "matcher": "Agent|Task|Write|Edit|NotebookEdit|Bash",
+                                    "hooks": [{"type": "command", "command": "python3 brain-lease-guard.py"}],
+                                }
+                            ]
+                        }
+                    }),
+                    encoding="utf-8",
+                ),
+            ),
+        ):
+            with self.subTest(bad_source=bad_label):
+                bad_src = self._source_with_cache_litter()
+                mutate_src(bad_src)
+                t_bad = self.temp_dir / f"preflight-badsrc-{bad_label}"
+                t_bad.mkdir()
+                (t_bad / "keep.txt").write_text("KEEP", encoding="utf-8")
+                ok_b, _msg_b = spawn_vault.spawn_vault(
+                    target_dir=t_bad,
+                    project_name="Bad Src",
+                    vault_source=bad_src,
+                    allow_existing=True,
+                )
+                self.assertFalse(ok_b, f"expected reject for {bad_label}")
+                self.assertEqual([p.name for p in t_bad.iterdir()], ["keep.txt"])
+                shutil.rmtree(bad_src, ignore_errors=True)
+
+        # 2c. Hardlinked (st_nlink > 1) correlated destination outputs rejected before any mutation (HIGH 2)
+        for hl_rel, owned_meta in (
+            (".claude/settings.json", False),
+            (".agents/hooks/brain-lease-guard.py", False),
+            (".agents/hooks/parity-exemptions.json", False),
+            (".claude/agents/carik-brain-read.md", True),
+        ):
+            with self.subTest(hardlinked_output=hl_rel):
+                ext_sentinel = self.temp_dir / f"sentinel-{hl_rel.replace('/', '_')}"
+                ext_sentinel.write_bytes(b"OWNER-HARDLINK-SENTINEL")
+                t_hl = self.temp_dir / f"preflight-hl-{hl_rel.replace('/', '_')}"
+                dst_hl = t_hl / hl_rel
+                dst_hl.parent.mkdir(parents=True, exist_ok=True)
+                os.link(ext_sentinel, dst_hl)
+                if owned_meta:
+                    meta_p = t_hl / ".agents" / "carik-release.json"
+                    meta_p.parent.mkdir(parents=True, exist_ok=True)
+                    meta_p.write_text(json.dumps({"upstream_owned_paths": [hl_rel]}), encoding="utf-8")
+                ok_hl, _msg_hl = spawn_vault.spawn_vault(
+                    target_dir=t_hl,
+                    project_name="Hardlink Target",
+                    vault_source=VAULT_ROOT,
+                    allow_existing=True,
+                )
+                self.assertFalse(ok_hl, f"expected reject for hardlinked {hl_rel}")
+                self.assertEqual(ext_sentinel.read_bytes(), b"OWNER-HARDLINK-SENTINEL")
+                self.assertFalse((t_hl / "CARIK-CHARTER.md").exists())
+
+        # 3. Symlinked .claude, .agents/hooks, and .claude/settings.json reject before any mkdir/copy
+        outside = self.temp_dir / "outside-claude"
+        outside.mkdir()
+        outside_file = self.temp_dir / "outside-settings.json"
+        outside_file.write_text("OUTSIDE-SETTINGS", encoding="utf-8")
+
+        for label, setup in (
+            ("claude-dir-link", lambda t: (t / ".claude").symlink_to(outside, target_is_directory=True)),
+            ("hooks-dir-link", lambda t: ((t / ".agents").mkdir(), (t / ".agents" / "hooks").symlink_to(outside, target_is_directory=True))),
+            ("settings-file-link", lambda t: ((t / ".claude").mkdir(), (t / ".claude" / "settings.json").symlink_to(outside_file))),
+        ):
+            with self.subTest(link_case=label):
+                t_sym = self.temp_dir / f"preflight-sym-{label}"
+                t_sym.mkdir()
+                (t_sym / "keep.txt").write_text("KEEP", encoding="utf-8")
+                setup(t_sym)
+                ok2, _msg2 = spawn_vault.spawn_vault(
+                    target_dir=t_sym,
+                    project_name="Preflight Sym",
+                    vault_source=VAULT_ROOT,
+                    allow_existing=True,
+                )
+                self.assertFalse(ok2)
+                self.assertFalse((t_sym / "CARIK-CHARTER.md").exists())
+                self.assertEqual(list(outside.iterdir()), [])
+                self.assertEqual(outside_file.read_text(encoding="utf-8"), "OUTSIDE-SETTINGS")
+
+        # 4. Pre-existing collision (including case alias) rejects before any mutation
+        t_col = self.temp_dir / "preflight-collision"
+        (t_col / ".claude" / "agents").mkdir(parents=True)
+        (t_col / "keep.txt").write_text("KEEP", encoding="utf-8")
+        (t_col / ".claude" / "agents" / "CARIK-BRAIN-READ.MD").write_text("LOCAL-CUSTOM", encoding="utf-8")
+        ok3, _msg3 = spawn_vault.spawn_vault(
+            target_dir=t_col,
+            project_name="Preflight Col",
+            vault_source=VAULT_ROOT,
+            allow_existing=True,
+        )
+        self.assertFalse(ok3)
+        self.assertFalse((t_col / "CARIK-CHARTER.md").exists(), "preflight must reject before writing any files")
+        self.assertEqual((t_col / ".claude" / "agents" / "CARIK-BRAIN-READ.MD").read_text(encoding="utf-8"), "LOCAL-CUSTOM")
+
+        # 5. Prepopulated non-app-build child with sentinel bytes in excluded hook is rejected unchanged
+        src_alt = self._source_with_cache_litter()
+        synth_dir = src_alt / "profiles" / "notes-only"
+        shutil.copytree(src_alt / "profiles" / "app-build", synth_dir)
+        pdata = json.loads((synth_dir / "profile.json").read_text(encoding="utf-8"))
+        pdata["name"] = "notes-only"
+        (synth_dir / "profile.json").write_text(json.dumps(pdata, indent=2) + "\n", encoding="utf-8")
+
+        t_alt = self.temp_dir / "prepop-alt-child"
+        (t_alt / ".agents" / "hooks").mkdir(parents=True)
+        sentinel = t_alt / ".agents" / "hooks" / "brain-lease-guard.py"
+        sentinel.write_bytes(b"OWNER-SENTINEL-BYTES")
+        ok4, _msg4 = spawn_vault.spawn_vault(
+            target_dir=t_alt,
+            project_name="Notes Prepop",
+            vault_source=src_alt,
+            profile="notes-only",
+            allow_existing=True,
+        )
+        self.assertFalse(ok4)
+        self.assertEqual(sentinel.read_bytes(), b"OWNER-SENTINEL-BYTES")
+        self.assertFalse((t_alt / "CARIK-CHARTER.md").exists())
+
+    def test_spawn_non_app_build_filters_wave2_assets_and_preserves_parity(self):
+        src = self._source_with_cache_litter()
+        # Create a synthetic non-app-build profile cloned from app-build
+        synth_dir = src / "profiles" / "notes-only"
+        shutil.copytree(src / "profiles" / "app-build", synth_dir)
+        prof_json = synth_dir / "profile.json"
+        pdata = json.loads(prof_json.read_text(encoding="utf-8"))
+        pdata["name"] = "notes-only"
+        prof_json.write_text(json.dumps(pdata, indent=2) + "\n", encoding="utf-8")
+
+        target = self.temp_dir / "non-app-child"
+        ok, msg = spawn_vault.spawn_vault(
+            target_dir=target,
+            project_name="Notes Only",
+            vault_source=src,
+            profile="notes-only",
+            today="2026-12-14",
+        )
+        self.assertTrue(ok, msg)
+        self.assertFalse((target / ".claude" / "agents").exists())
+        self.assertFalse((target / ".agents" / "hooks" / "brain-lease-guard.py").exists())
+        self.assertFalse((target / ".agents" / "hooks" / "test_brain_lease_guard.py").exists())
+
+        settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        pre_matchers = [g.get("matcher") for g in settings.get("hooks", {}).get("PreToolUse", [])]
+        self.assertNotIn("Agent|Task|Write|Edit|NotebookEdit|Bash", pre_matchers)
+        self.assertNotIn("brain-lease-guard.py", (target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        self.assertIn("vault-boundary-guard.py", (target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+
+        exemptions = json.loads((target / ".agents" / "hooks" / "parity-exemptions.json").read_text(encoding="utf-8"))
+        self.assertNotIn("brain-lease-guard.py", exemptions.get("hooks", {}))
+
+        meta = json.loads((target / ".agents" / "carik-release.json").read_text(encoding="utf-8"))
+        self.assertNotIn(".claude/agents/carik-brain-read.md", meta["upstream_owned_paths"])
+        self.assertNotIn(".claude/agents/carik-brain-write.md", meta["upstream_owned_paths"])
+
+        act = subprocess.run(
+            [sys.executable, "-B", "scripts/verify_activation.py", "."],
+            cwd=target,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(act.returncode, 0, act.stdout + act.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

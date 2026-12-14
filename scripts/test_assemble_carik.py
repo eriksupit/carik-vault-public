@@ -92,8 +92,12 @@ class TestAssembleCarik(unittest.TestCase):
                 ("carik-vault/.agents/hooks/incident-gate.py", ".agents/hooks/incident-gate.py"),
                 ("carik-vault/.agents/hooks/public-pretool.py", ".agents/hooks/public-pretool.py"),
                 (
+                    "carik-vault/.claude/settings.json",
+                    "work/build/carik-source/.claude/settings.json",
+                ),
+                (
                     "carik-vault/.agents/skills/update-carik/scripts/update_carik.py",
-                    ".agents/skills/update-carik/scripts/update_carik.py",
+                    "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py",
                 ),
                 (
                     "carik-vault/.agents/skills/update-carik/SKILL.md",
@@ -669,6 +673,50 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertIn("Private owner file in release", msg)
             for leak in leaks:
                 self.assertIn(leak, msg)
+
+    def test_wave2_public_zip_pin_and_exact_baseline_sha256_parity(self) -> None:
+        manifest = json.loads((ROOT / "work" / "build" / "carik-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest["skills"]), 33)
+        self.assertNotIn("subagents-management", manifest["skills"])
+        overrides = manifest.get("skill_overrides", [])
+        expected_override = {
+            "src": "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py",
+            "dst": ".agents/skills/update-carik/scripts/update_carik.py",
+        }
+        self.assertIn(expected_override, overrides, "carik-manifest.json must pin public update_carik.py snapshot")
+        pinned_src = ROOT / expected_override["src"]
+        self.assertTrue(pinned_src.is_file(), f"Missing pinned public update_carik.py snapshot: {pinned_src}")
+
+        expected_sha = "7ba72c305fd13acbc1a2967d182e0652d8c5edf715bd8628577f35692fdbbf1c"
+        self.assertIsNotNone(INITIAL_COMMITTED_ZIP_BYTES, f"Missing committed release ZIP: {ZIP_OUT}")
+        assert INITIAL_COMMITTED_ZIP_BYTES is not None
+        self.assertEqual(
+            hashlib.sha256(INITIAL_COMMITTED_ZIP_BYTES).hexdigest(),
+            expected_sha,
+            "Captured INITIAL_COMMITTED_ZIP_BYTES must match exact baseline SHA-256",
+        )
+        with zipfile.ZipFile(io.BytesIO(INITIAL_COMMITTED_ZIP_BYTES), "r") as zf_init:
+            init_names = zf_init.namelist()
+            self.assertEqual(len(init_names), len(set(init_names)), "Initial committed ZIP must contain no duplicate entries")
+
+        rebuilt_sha = self._run_assemble()
+        actual_rebuilt_bytes = ZIP_OUT.read_bytes()
+        actual_rebuilt_sha = hashlib.sha256(actual_rebuilt_bytes).hexdigest()
+        self.assertEqual(rebuilt_sha, expected_sha, "Assembler-reported SHA-256 must match exact baseline SHA-256")
+        self.assertEqual(actual_rebuilt_sha, expected_sha, "Rebuilt ZIP bytes on disk must match exact baseline SHA-256")
+        with zipfile.ZipFile(io.BytesIO(actual_rebuilt_bytes), "r") as zf:
+            names = zf.namelist()
+            self.assertEqual(len(names), len(set(names)), "Rebuilt ZIP must contain no duplicate entries")
+            skill_mds = [n for n in names if n.startswith("carik-vault/.agents/skills/") and n.endswith("/SKILL.md")]
+            self.assertEqual(len(skill_mds), 33)
+            self.assertEqual(
+                zf.read("carik-vault/.claude/settings.json"),
+                (ROOT / "work/build/carik-source/.claude/settings.json").read_bytes(),
+            )
+            self.assertEqual(
+                zf.read("carik-vault/.agents/skills/update-carik/scripts/update_carik.py"),
+                pinned_src.read_bytes(),
+            )
 
 
 class TestSpawnVaultPersonaProtection(unittest.TestCase):
