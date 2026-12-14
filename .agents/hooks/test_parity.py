@@ -225,5 +225,227 @@ class RuntimeMediaCrossEntrypointParityTest(unittest.TestCase):
                 self.assertEqual(allowed, expected_allow, f"parity mismatch on {label} [{ep}]: {outcomes}")
 
 
+class BrainLeaseGuardWiringTest(unittest.TestCase):
+    """Pin existing Claude settings handlers/options and validate brain-lease-guard.py wiring & parity."""
+
+    EXPECTED_MATCHER = "Agent|Task|Write|Edit|NotebookEdit|Bash"
+    PINNED_EXISTING_HOOKS = {
+        "SessionStart": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/wire-skills.py"',
+                    },
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/interview_session_hook.py" session-start claude-code',
+                    },
+                ]
+            }
+        ],
+        "PreToolUse": [
+            {
+                "matcher": "Bash|Read|Write|Edit|Glob|Grep|NotebookEdit",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/vault-boundary-guard.py" --interactive-approval --runtime=claude-code',
+                    },
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/incident-gate.py"',
+                    },
+                ],
+            },
+            {
+                "matcher": "Bash",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/git-scope-guard.py"',
+                    },
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/goal-contract-gate.py"',
+                    },
+                ],
+            },
+            {
+                "matcher": "Write|Edit",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/goal-contract-gate.py"',
+                    },
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/discussion-intake-gate.py"',
+                    },
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/prose-language-gate.py"',
+                    },
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/artifact-research-gate.py"',
+                    },
+                ],
+            },
+            {
+                "matcher": "Skill",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/skill-usage-recorder.py"',
+                    }
+                ],
+            },
+        ],
+        "PostToolUse": [
+            {
+                "matcher": "Write|Edit",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/frontmatter-reminder.py"',
+                    },
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/artifact-preview-gate.py"',
+                    },
+                ],
+            }
+        ],
+        "UserPromptSubmit": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/governance-reminder.py"',
+                    },
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/interview_session_hook.py" prompt claude-code',
+                    },
+                ]
+            }
+        ],
+        "Stop": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/incident-gate.py" stop',
+                    },
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/interview_session_hook.py" verify claude-code',
+                    },
+                ]
+            }
+        ],
+    }
+
+    def _load_settings(self) -> dict:
+        return json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+
+    def _strip_lease_group(self, hooks: dict) -> tuple[dict, list[dict]]:
+        stripped = {k: list(v) for k, v in hooks.items()}
+        pre = stripped.get("PreToolUse", [])
+        lease_groups = [g for g in pre if g.get("matcher") == self.EXPECTED_MATCHER]
+        stripped["PreToolUse"] = [g for g in pre if g.get("matcher") != self.EXPECTED_MATCHER]
+        return stripped, lease_groups
+
+    def test_existing_claude_handlers_are_pinned_and_lease_matcher_present(self):
+        data = self._load_settings()
+        self.assertEqual(set(data.keys()), {"hooks"})
+        hooks = data["hooks"]
+        stripped, lease_groups = self._strip_lease_group(hooks)
+
+        # Pin every existing handler group content and command option verbatim
+        self.assertEqual(stripped, self.PINNED_EXISTING_HOOKS)
+
+        # Negative control: mutating an existing handler command/option must break pinning
+        mutated = json.loads(json.dumps(hooks))
+        mutated["PreToolUse"][0]["hooks"][0]["command"] = mutated["PreToolUse"][0]["hooks"][0]["command"].replace(
+            "--interactive-approval ", ""
+        )
+        mutated_stripped, _ = self._strip_lease_group(mutated)
+        self.assertNotEqual(mutated_stripped, self.PINNED_EXISTING_HOOKS)
+
+        # Validate dedicated lease matcher group
+        self.assertEqual(len(lease_groups), 1)
+        cmds = [h.get("command", "") for h in lease_groups[0].get("hooks", [])]
+        self.assertEqual(len(cmds), 1)
+        cmd = cmds[0]
+        self.assertIn("brain-lease-guard.py", cmd)
+        self.assertIn("command -v python3", cmd)
+        self.assertIn("[ ! -L", cmd)
+        self.assertIn("2>/dev/null", cmd)
+        self.assertIn("exit 2", cmd)
+
+    def test_parity_exemption_for_brain_lease_guard_is_declared(self):
+        exemptions = live_exemptions()
+        self.assertIn("brain-lease-guard.py", exemptions)
+        entry = exemptions["brain-lease-guard.py"]
+        self.assertEqual(entry.get("runtimes"), ["claude"])
+        self.assertTrue(str(entry.get("reason") or "").strip())
+
+    def test_negative_activation_missing_target_and_missing_exemption(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp) / "vault"
+            shutil.copytree(
+                ROOT,
+                clone,
+                symlinks=True,
+                ignore=shutil.ignore_patterns(".git", "__pycache__", "handoff", "raw-kb", "work"),
+            )
+            settings_path = clone / ".claude" / "settings.json"
+            orig_settings = settings_path.read_text(encoding="utf-8")
+            self.assertIn("brain-lease-guard.py", orig_settings)
+
+            # Missing command target
+            settings_path.write_text(
+                orig_settings.replace("brain-lease-guard.py", "missing-lease-guard.py"),
+                encoding="utf-8",
+            )
+            res = subprocess.run(
+                [sys.executable, "-B", str(clone / "scripts" / "verify_activation.py"), str(clone)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            self.assertIn("missing-lease-guard.py", res.stdout)
+
+            # Restore settings, remove exemption -> verify_activation fails
+            settings_path.write_text(orig_settings, encoding="utf-8")
+            ex_path = clone / ".agents" / "hooks" / "parity-exemptions.json"
+            ex_data = json.loads(ex_path.read_text(encoding="utf-8"))
+            ex_data["hooks"].pop("brain-lease-guard.py", None)
+            ex_path.write_text(json.dumps(ex_data, indent=2) + "\n", encoding="utf-8")
+            res2 = subprocess.run(
+                [sys.executable, "-B", str(clone / "scripts" / "verify_activation.py"), str(clone)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res2.returncode, 1, res2.stdout + res2.stderr)
+            self.assertIn("brain-lease-guard.py", res2.stdout)
+
+            # Empty reason -> verify_activation fails
+            ex_data["hooks"]["brain-lease-guard.py"] = {"runtimes": ["claude"], "reason": ""}
+            ex_path.write_text(json.dumps(ex_data, indent=2) + "\n", encoding="utf-8")
+            res3 = subprocess.run(
+                [sys.executable, "-B", str(clone / "scripts" / "verify_activation.py"), str(clone)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res3.returncode, 1, res3.stdout + res3.stderr)
+            self.assertIn("reason", res3.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

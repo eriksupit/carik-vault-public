@@ -335,11 +335,45 @@ class UpdateCarikTest(unittest.TestCase):
         write(src / ".agents/commands/owner-persona.md", "# /owner-persona\n")
         write(src / ".agents/hooks/vault-boundary-guard.py", "# guard v2\n", 0o755)
         write(src / ".agents/hooks/test_guard.py", "# test must be excluded\n")
-        write(src / ".agents/skills/manifest.json", json.dumps({"schema_version": 1, "harness_owned": {"owner-persona": {"publish_user": False}}}))
+        write(src / ".agents/skills/manifest.json", json.dumps({"schema_version": 1, "harness_owned": {"owner-persona": {"publish_user": False}}}, indent=2) + "\n")
         write(src / ".agents/skills/owner-persona/SKILL.md", "---\nname: owner-persona\ndescription: test\n---\n# owner-persona\n")
         write(src / "scripts/governance_store.py", "# store v2\n", 0o755)
         write(src / "scripts/assemble_carik.py", "# factory-only must be excluded\n")
         write(src / "scripts/test_spawn_vault.py", "# test must be excluded\n")
+        repo_root = Path(__file__).resolve().parents[4]
+        for rel in (
+            ".claude/agents/carik-brain-read.md",
+            ".claude/agents/carik-brain-write.md",
+            ".agents/hooks/brain-lease-guard.py",
+            ".agents/hooks/parity-exemptions.json",
+            ".claude/settings.json",
+            ".codex/hooks.json",
+            ".agents/hooks.json",
+            ".agents/hooks/lib/registry.py",
+            ".agents/hooks/lib/parity.py",
+            ".agents/hooks/git-scope-guard.py",
+            ".agents/hooks/antigravity-adapter.py",
+            ".agents/hooks/deepseek-adapter.py",
+            ".agents/hooks/codex-adapter.py",
+            ".agents/hooks/incident-gate.py",
+            ".agents/hooks/goal-contract-gate.py",
+            ".agents/hooks/discussion-intake-gate.py",
+            ".agents/hooks/prose-language-gate.py",
+            ".agents/hooks/artifact-research-gate.py",
+            ".agents/hooks/frontmatter-reminder.py",
+            ".agents/hooks/artifact-preview-gate.py",
+            ".agents/hooks/governance-reminder.py",
+            ".agents/hooks/wire-skills.py",
+            ".agents/hooks/skill-usage-recorder.py",
+            ".agents/hooks/interview_session_hook.py",
+        ):
+            src_real = repo_root / rel
+            if src_real.is_file():
+                dst = src / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(src_real.read_bytes())
+                if src_real.stat().st_mode & 0o100:
+                    dst.chmod(0o755)
         return src
 
     def test_app_build_profile_update_preserves_project_customizations(self) -> None:
@@ -539,7 +573,8 @@ class UpdateCarikTest(unittest.TestCase):
 
     def test_profile_correction_override_fixes_url_and_bypasses_stale_public_drift(self) -> None:
         app_src = self.make_app_build_source("app-src-correction")
-        write(app_src / ".agents/hooks/antigravity-adapter.py", "# adapter v2\n")
+        orig_agy = (app_src / ".agents/hooks/antigravity-adapter.py").read_text(encoding="utf-8")
+        write(app_src / ".agents/hooks/antigravity-adapter.py", orig_agy + "\n# adapter v2\n")
 
         tgt = self.root / "misconfigured-app-recover"
         write(tgt / "AGENTS.md", "CHILD CUSTOM AGENTS\n")
@@ -583,7 +618,7 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual((tgt / "AGENTS.md").read_text(), "CHILD CUSTOM AGENTS\n")
         self.assertEqual((tgt / "WORKFLOW.md").read_text(), "CHILD CUSTOM WORKFLOW\n")
         self.assertEqual((tgt / "CARIK-CHARTER.md").read_text(), "CHARTER v2\n")
-        self.assertEqual((tgt / ".agents/hooks/antigravity-adapter.py").read_text(), "# adapter v2\n")
+        self.assertIn("# adapter v2\n", (tgt / ".agents/hooks/antigravity-adapter.py").read_text())
         updated_meta = json.loads((tgt / ".agents/carik-release.json").read_text())
         self.assertEqual(updated_meta["profile"], "app-build")
         self.assertIn("AGENTS.md", res["protected_with_upstream_changes"])
@@ -756,7 +791,8 @@ class UpdateCarikTest(unittest.TestCase):
 
     def test_profile_correction_verifies_app_build_provenance_and_rejects_custom_collision(self) -> None:
         app_src = self.make_app_build_source("app-src-prov")
-        write(app_src / ".agents/hooks/antigravity-adapter.py", "# adapter v2\n")
+        orig_agy = (app_src / ".agents/hooks/antigravity-adapter.py").read_text(encoding="utf-8")
+        write(app_src / ".agents/hooks/antigravity-adapter.py", orig_agy + "\n# adapter v2\n")
         write(app_src / ".agents/skills/custom-local/SKILL.md", "UPSTREAM CLAIMS CUSTOM\n")
 
         tgt = self.root / "mis-app-collision"
@@ -788,7 +824,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(tgt / ".agents/update-protect.txt", ".agents/skills/custom-local/\n")
         res_ok = update_carik.run_update(tgt, app_src, False, None, True, profile="app-build")
         self.assertEqual(res_ok["status"], "applied", res_ok)
-        self.assertEqual((tgt / ".agents/hooks/antigravity-adapter.py").read_text(), "# adapter v2\n")
+        self.assertIn("# adapter v2\n", (tgt / ".agents/hooks/antigravity-adapter.py").read_text())
         self.assertEqual((tgt / ".agents/skills/custom-local/SKILL.md").read_text(), "MY LOCAL SKILL\n")
         updated_meta = json.loads((tgt / ".agents/carik-release.json").read_text())
         self.assertEqual(updated_meta["profile"], "app-build")
@@ -952,7 +988,7 @@ class UpdateCarikTest(unittest.TestCase):
 
     def test_incoming_empty_protected_user_paths_cannot_subtract_protections(self) -> None:
         # Packaged app-build release with empty protected_user_paths trying to claim project docs
-        pkg = self.root / "pkg-app-empty-prot"
+        pkg = self.make_app_build_source("pkg-app-empty-prot")
         write(pkg / "AGENTS.md", "OVERWRITE AGENTS\n")
         write(pkg / "WORKFLOW.md", "OVERWRITE WORKFLOW\n")
         write(pkg / "CREATIVE-LAW.md", "OVERWRITE LAW\n")
@@ -966,15 +1002,14 @@ class UpdateCarikTest(unittest.TestCase):
                     "schema_version": 1,
                     "profile": "app-build",
                     "built_date": "2026-12-13",
-                    "upstream_skills": [],
+                    "upstream_skills": ["owner-persona"],
                     "upstream_owned_paths": [
-                        "CARIK-CHARTER.md",
+                        *update_carik.APP_BUILD_UPSTREAM_OWNED_PATHS,
                         "AGENTS.md",
                         "WORKFLOW.md",
                         "CREATIVE-LAW.md",
                         "docs/",
                         "CUSTOM-PROTECTED.md",
-                        ".agents/carik-release.json",
                     ],
                     "protected_user_paths": [],
                 }
@@ -996,7 +1031,7 @@ class UpdateCarikTest(unittest.TestCase):
                     "schema_version": 1,
                     "profile": "app-build",
                     "upstream_skills": [],
-                    "upstream_owned_paths": ["CARIK-CHARTER.md", ".agents/carik-release.json"],
+                    "upstream_owned_paths": ["CARIK-CHARTER.md", ".agents/carik-release.json", "profiles/"],
                     "protected_user_paths": ["CUSTOM-PROTECTED.md"],
                 }
             ),
@@ -1512,7 +1547,8 @@ class UpdateCarikTest(unittest.TestCase):
         write(src / ".agents/skills/harness-aware/SKILL.md", "---\nname: harness-aware\ndescription: test\n---\n")
         write(src / ".agents/skills/harness-aware/references/generated-media.md", "# Generated Media Retention\n")
         write(src / ".agents/hooks/public-pretool.py", "# public-pretool v2\n", 0o755)
-        write(src / ".agents/hooks/antigravity-adapter.py", "# agy-adapter v2\n", 0o755)
+        orig_agy = (src / ".agents/hooks/antigravity-adapter.py").read_text(encoding="utf-8")
+        write(src / ".agents/hooks/antigravity-adapter.py", orig_agy + "\n# agy-adapter v2\n", 0o755)
         # Register harness-aware in source skill manifest
         manifest = json.loads((src / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
         manifest["harness_owned"]["harness-aware"] = {"publish_user": True}
@@ -1671,6 +1707,320 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIn("subagents-management", merged_manifest["harness_owned"])
         rel_meta = json.loads((tgt / ".agents/carik-release.json").read_text(encoding="utf-8"))
         self.assertIn("subagents-management", rel_meta["upstream_skills"])
+
+    def _make_wave2_app_build_source(self, name: str) -> Path:
+        src = self.make_app_build_source(name)
+        write(
+            src / ".agents/skills/manifest.json",
+            json.dumps({"schema_version": 1, "harness_owned": {"owner-persona": {"publish_user": False}}}, indent=2) + "\n",
+        )
+        repo_root = Path(__file__).resolve().parents[4]
+        for rel in (
+            ".claude/agents/carik-brain-read.md",
+            ".claude/agents/carik-brain-write.md",
+            ".agents/hooks/brain-lease-guard.py",
+            ".agents/hooks/parity-exemptions.json",
+            ".claude/settings.json",
+            ".codex/hooks.json",
+            ".agents/hooks.json",
+            ".agents/hooks/lib/registry.py",
+            ".agents/hooks/lib/parity.py",
+            ".agents/hooks/git-scope-guard.py",
+            ".agents/hooks/antigravity-adapter.py",
+            ".agents/hooks/deepseek-adapter.py",
+            ".agents/hooks/codex-adapter.py",
+            ".agents/hooks/incident-gate.py",
+            ".agents/hooks/goal-contract-gate.py",
+            ".agents/hooks/discussion-intake-gate.py",
+            ".agents/hooks/prose-language-gate.py",
+            ".agents/hooks/artifact-research-gate.py",
+            ".agents/hooks/frontmatter-reminder.py",
+            ".agents/hooks/artifact-preview-gate.py",
+            ".agents/hooks/governance-reminder.py",
+            ".agents/hooks/wire-skills.py",
+            ".agents/hooks/skill-usage-recorder.py",
+            ".agents/hooks/interview_session_hook.py",
+        ):
+            src_real = repo_root / rel
+            if src_real.is_file():
+                dst = src / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(src_real.read_bytes())
+                if src_real.stat().st_mode & 0o100:
+                    dst.chmod(0o755)
+        return src
+
+    def test_wave2_native_agents_bootstrap_policy_and_negative_controls(self) -> None:
+        src = self._make_wave2_app_build_source("wave2-src")
+
+        # 1. Trusted new-source bootstrap onto pre-Wave-2 app-build child preserves custom agent & converges
+        tgt = self.root / "wave2-bootstrap-tgt"
+        write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(tgt / "AGENTS.md", "# Child App\n")
+        write(tgt / ".claude/agents/my-custom.md", "# Custom Agent\n")
+        write(
+            tgt / ".agents/carik-release.json",
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "profile": "app-build",
+                    "upstream_skills": ["owner-persona"],
+                    "upstream_owned_paths": [
+                        "CARIK-CHARTER.md",
+                        ".agents/carik-release.json",
+                        ".agents/commands/",
+                        ".agents/hooks.json",
+                        ".agents/hooks/",
+                        ".agents/skills/manifest.json",
+                        ".claude/settings.json",
+                        ".codex/hooks.json",
+                        "profiles/",
+                        "scripts/",
+                    ],
+                },
+                indent=2,
+            ),
+        )
+
+        res1 = update_carik.run_update(tgt, src, False, None, True)
+        self.assertEqual(res1["status"], "applied", res1)
+        self.assertTrue((tgt / ".claude/agents/carik-brain-read.md").is_file())
+        self.assertTrue((tgt / ".claude/agents/carik-brain-write.md").is_file())
+        self.assertEqual((tgt / ".claude/agents/my-custom.md").read_text(encoding="utf-8"), "# Custom Agent\n")
+        meta = json.loads((tgt / ".agents/carik-release.json").read_text(encoding="utf-8"))
+        self.assertIn(".claude/agents/carik-brain-read.md", meta["upstream_owned_paths"])
+        self.assertIn(".claude/agents/carik-brain-write.md", meta["upstream_owned_paths"])
+        self.assertNotIn(".claude/agents/", meta["upstream_owned_paths"])
+
+        # Repeat convergence -> 0 added, 0 updated
+        res2 = update_carik.run_update(tgt, src, False, None, False)
+        self.assertEqual(res2["status"], "dry-run", res2)
+        self.assertEqual((res2["counts"]["added"], res2["counts"]["updated"]), (0, 0))
+
+        # 2. Broad .claude/agents/ claim rejected in dry-run and apply with zero target changes
+        broad_rel = self.make_release("broad-agents-claim", "AGENTS v2\n", owned_extra=[".claude/agents/"], ship_extra=False)
+        write(broad_rel / ".claude/agents/carik-brain-read.md", "bad\n")
+        before_t = snapshot(self.target)
+        for apply in (False, True):
+            r = update_carik.run_update(self.target, broad_rel, False, None, apply)
+            self.assertEqual(r["status"], "rejected", r)
+        self.assertEqual(before_t, snapshot(self.target))
+
+        # 3. Public (non-app-build) release carrying native agent or brain-lease-guard rejected
+        pub_bad = self.make_release(
+            "pub-bad-wave2",
+            "AGENTS v2\n",
+            owned_extra=[".claude/agents/carik-brain-read.md"],
+        )
+        before_t = snapshot(self.target)
+        for apply in (False, True):
+            r = update_carik.run_update(self.target, pub_bad, False, None, apply)
+            self.assertEqual(r["status"], "rejected", r)
+        self.assertEqual(before_t, snapshot(self.target))
+
+        # 4. Prior exact ownership required (including case alias) even when target metadata is missing
+        no_meta = self.root / "wave2-no-meta-collision"
+        write(no_meta / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(no_meta / "AGENTS.md", "# No Meta\n")
+        write(no_meta / ".claude/agents/CARIK-BRAIN-READ.MD", "LOCAL AGENT\n")
+        before_nm = snapshot(no_meta)
+        for apply in (False, True):
+            r = update_carik.run_update(no_meta, src, False, None, apply)
+            self.assertEqual(r["status"], "rejected", r)
+        self.assertEqual(before_nm, snapshot(no_meta))
+
+        # 5. Stale-profile branch (:594/:646) must NOT synthesize prior ownership for carik-brain-*.md
+        stale = self.root / "wave2-stale-profile-collision"
+        write(stale / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(stale / "AGENTS.md", "# Stale\n")
+        write(stale / ".claude/agents/carik-brain-write.md", "PRE-EXISTING UNOWNED\n")
+        write(
+            stale / ".agents/carik-release.json",
+            json.dumps({"schema_version": 1, "profile": "public", "upstream_owned_paths": [], "upstream_skills": []}),
+        )
+        before_st = snapshot(stale)
+        for apply in (False, True):
+            r = update_carik.run_update(stale, src, False, None, apply, profile="app-build")
+            self.assertEqual(r["status"], "rejected", r)
+        self.assertEqual(before_st, snapshot(stale))
+
+        # 6. Symlinked .claude ancestor rejected with zero changes
+        sym_tgt = self.root / "wave2-sym-tgt"
+        outside = self.root / "wave2-sym-outside"
+        outside.mkdir()
+        write(sym_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(sym_tgt / "AGENTS.md", "# Sym\n")
+        (sym_tgt / ".claude").symlink_to(outside, target_is_directory=True)
+        before_sym = snapshot(sym_tgt)
+        for apply in (False, True):
+            r = update_carik.run_update(sym_tgt, src, False, None, apply)
+            self.assertEqual(r["status"], "rejected", r)
+        self.assertEqual(before_sym, snapshot(sym_tgt))
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_wave2_complete_effective_set_rejects_protected_or_missing_component(self) -> None:
+        src = self._make_wave2_app_build_source("wave2-complete-src")
+        components = (
+            ".claude/settings.json",
+            ".agents/hooks/brain-lease-guard.py",
+            ".claude/agents/carik-brain-read.md",
+            ".claude/agents/carik-brain-write.md",
+            ".agents/hooks/parity-exemptions.json",
+        )
+        for comp in components:
+            with self.subTest(protected_component=comp):
+                tgt = self.root / f"partial-{comp.replace('/', '_')}"
+                write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+                write(tgt / "AGENTS.md", "# Partial\n")
+                write(tgt / ".agents/update-protect.txt", f"{comp}\n")
+                before = snapshot(tgt)
+                for apply in (False, True):
+                    res = update_carik.run_update(tgt, src, False, None, apply)
+                    self.assertEqual(res["status"], "rejected", f"expected reject when {comp} is protected: {res}")
+                self.assertEqual(before, snapshot(tgt))
+
+    def test_wave2_broad_prior_metadata_hardlink_incompatible_protected_legacy_downgrade_and_rollback(self) -> None:
+        src = self._make_wave2_app_build_source("wave2-r2-src")
+
+        # 1. Broad prior metadata (.claude/agents/) does NOT grant prior exact ownership
+        broad_prior = self.root / "wave2-broad-prior"
+        write(broad_prior / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(broad_prior / "AGENTS.md", "# Broad Prior\n")
+        write(broad_prior / ".claude/agents/carik-brain-read.md", "# OWNER LOCAL AGENT\n")
+        write(
+            broad_prior / ".agents/carik-release.json",
+            json.dumps({
+                "schema_version": 1,
+                "profile": "app-build",
+                "upstream_skills": ["owner-persona"],
+                "upstream_owned_paths": [".claude/agents/", "CARIK-CHARTER.md"],
+            }),
+        )
+        before_bp = snapshot(broad_prior)
+        for apply in (False, True):
+            r = update_carik.run_update(broad_prior, src, False, None, apply)
+            self.assertEqual(r["status"], "rejected", r)
+        self.assertEqual(before_bp, snapshot(broad_prior))
+
+        # 2. Multiply-linked (hardlinked) owned native agent rejected before in-place truncation
+        hl_tgt = self.root / "wave2-hardlink-tgt"
+        write(hl_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(hl_tgt / "AGENTS.md", "# HL\n")
+        res_init = update_carik.run_update(hl_tgt, src, False, None, True)
+        self.assertEqual(res_init["status"], "applied", res_init)
+        hl_alias = self.root / "external-hardlink-alias.md"
+        os.link(hl_tgt / ".claude/agents/carik-brain-read.md", hl_alias)
+        # Modify source so an update is planned
+        src_v2 = self._make_wave2_app_build_source("wave2-r2-src-v2")
+        write(src_v2 / ".claude/agents/carik-brain-read.md", (src / ".claude/agents/carik-brain-read.md").read_text(encoding="utf-8") + "\n# v2\n")
+        before_hl = snapshot(hl_tgt)
+        for apply in (False, True):
+            r = update_carik.run_update(hl_tgt, src_v2, False, None, apply)
+            self.assertEqual(r["status"], "rejected", r)
+        self.assertEqual(before_hl, snapshot(hl_tgt))
+        hl_alias.unlink()
+
+        # 3. Present-but-incompatible protected files rejected before backup or mutation (HIGH 3)
+        live_guard_text = (src / ".agents/hooks/brain-lease-guard.py").read_text(encoding="utf-8")
+        guard_without_main = live_guard_text.split('if __name__ == "__main__":', 1)[0]
+        live_settings_data = json.loads((src / ".claude/settings.json").read_text(encoding="utf-8"))
+
+        bad_type_settings = json.loads(json.dumps(live_settings_data))
+        for g in bad_type_settings["hooks"]["PreToolUse"]:
+            if g.get("matcher") == update_carik.WAVE2_CLAUDE_LEASE_MATCHER:
+                g["hooks"][0]["type"] = "prompt"
+
+        async_settings = json.loads(json.dumps(live_settings_data))
+        for g in async_settings["hooks"]["PreToolUse"]:
+            if g.get("matcher") == update_carik.WAVE2_CLAUDE_LEASE_MATCHER:
+                g["hooks"][0]["async"] = True
+
+        incompat_cases = (
+            (
+                ".claude/settings.json",
+                json.dumps({
+                    "hooks": {
+                        "PreToolUse": [
+                            {
+                                "matcher": "Read",
+                                "hooks": [{"type": "command", "command": "python3 brain-lease-guard.py"}],
+                            }
+                        ]
+                    }
+                }),
+            ),
+            (
+                ".claude/settings.json",
+                json.dumps(bad_type_settings, indent=2) + "\n",
+            ),
+            (
+                ".claude/settings.json",
+                json.dumps(async_settings, indent=2) + "\n",
+            ),
+            (
+                ".claude/agents/carik-brain-read.md",
+                "---\nname: carik-brain-read\ntools: [Read, Bash]\n---\n# bad\n",
+            ),
+            (
+                ".agents/hooks/brain-lease-guard.py",
+                "# stub incompatible\npass\n",
+            ),
+            (
+                ".agents/hooks/brain-lease-guard.py",
+                guard_without_main,
+            ),
+            (
+                ".agents/hooks/parity-exemptions.json",
+                json.dumps({"hooks": {}}),
+            ),
+        )
+        for idx, (comp, bad_content) in enumerate(incompat_cases):
+            with self.subTest(incompatible_protected=f"{idx}:{comp}"):
+                t_inc = self.root / f"wave2-incompat-{idx}"
+                write(t_inc / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+                write(t_inc / "AGENTS.md", "# Incompat\n")
+                write(t_inc / comp, bad_content)
+                write(t_inc / ".agents/update-protect.txt", f"{comp}\n")
+                before_inc = snapshot(t_inc)
+                for apply in (False, True):
+                    r = update_carik.run_update(t_inc, src, False, None, apply)
+                    self.assertEqual(r["status"], "rejected", r)
+                    self.assertFalse((t_inc / "work" / "archive").exists(), "rejected update must not create backup")
+                self.assertEqual(before_inc, snapshot(t_inc))
+
+        # 4. Legacy-source downgrade (missing Wave 2 source component) rejected before mutation
+        legacy_src = self._make_wave2_app_build_source("wave2-legacy-src")
+        (legacy_src / ".claude/agents/carik-brain-write.md").unlink()
+        t_leg = self.root / "wave2-legacy-tgt"
+        write(t_leg / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(t_leg / "AGENTS.md", "# Legacy\n")
+        before_leg = snapshot(t_leg)
+        for apply in (False, True):
+            r = update_carik.run_update(t_leg, legacy_src, False, None, apply)
+            self.assertEqual(r["status"], "rejected", r)
+        self.assertEqual(before_leg, snapshot(t_leg))
+
+        # 5. Normal Wave 2 upgrade with exact prior ownership succeeds, and rollback restores target on mid-write failure
+        up_tgt = self.root / "wave2-normal-upgrade"
+        write(up_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(up_tgt / "AGENTS.md", "# Upgrade\n")
+        write(up_tgt / ".claude/agents/custom-user.md", "# Keep Me\n")
+        self.assertEqual(update_carik.run_update(up_tgt, src, False, None, True)["status"], "applied")
+        res_up = update_carik.run_update(up_tgt, src_v2, False, None, True)
+        self.assertEqual(res_up["status"], "applied", res_up)
+        self.assertIn("# v2", (up_tgt / ".claude/agents/carik-brain-read.md").read_text(encoding="utf-8"))
+        self.assertEqual((up_tgt / ".claude/agents/custom-user.md").read_text(encoding="utf-8"), "# Keep Me\n")
+
+        # Rollback on mid-write failure (3 modified files so fail_third_target_write triggers)
+        src_v3 = self._make_wave2_app_build_source("wave2-r2-src-v3")
+        write(src_v3 / ".claude/agents/carik-brain-read.md", (src / ".claude/agents/carik-brain-read.md").read_text(encoding="utf-8") + "\n# v3\n")
+        write(src_v3 / ".claude/agents/carik-brain-write.md", (src / ".claude/agents/carik-brain-write.md").read_text(encoding="utf-8") + "\n# v3\n")
+        write(src_v3 / "CARIK-CHARTER.md", "CHARTER v3\n")
+        before_rb = snapshot(up_tgt)
+        with self.fail_third_target_write():
+            res_rb = update_carik.run_update(up_tgt, src_v3, False, None, True)
+        self.assertEqual(res_rb["status"], "rolled_back", res_rb)
+        self.assertEqual(before_rb, snapshot(up_tgt))
 
 
 if __name__ == "__main__":

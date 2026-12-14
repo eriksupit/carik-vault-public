@@ -10,6 +10,7 @@ deterministic software engineering).
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib.util
 import json
 import os
@@ -42,6 +43,361 @@ REQUIRED_OBSIDIAN_FILES = (
     "core-plugins.json",
 )
 STERILE_INCIDENTS_INDEX = "# Incidents\n\n## Active incidents\n\nNo active incidents.\n"
+APP_BUILD_CLAUDE_AGENT_FILES = (
+    ".claude/agents/carik-brain-read.md",
+    ".claude/agents/carik-brain-write.md",
+)
+WAVE2_NON_APP_BUILD_FILTERED_HOOKS = (
+    "brain-lease-guard.py",
+    "test_brain_lease_guard.py",
+)
+WAVE2_CLAUDE_LEASE_MATCHER = "Agent|Task|Write|Edit|NotebookEdit|Bash"
+WAVE2_APPROVED_LAUNCHER_COMMAND = (
+    "command -v python3 >/dev/null 2>&1 || { printf 'brain-lease-guard: python3 unavailable (fail-closed)\\n' >&2; exit 2; }; "
+    '[ -f "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" ] && [ ! -L "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" ] || { printf \'brain-lease-guard: hook unavailable (fail-closed)\\n\' >&2; exit 2; }; '
+    'python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" 2>/dev/null; rc=$?; '
+    '[ "$rc" -eq 0 ] && exit 0; '
+    '[ "$rc" -eq 2 ] && { printf \'brain-lease-guard: denied (fail-closed)\\n\' >&2; exit 2; }; '
+    "printf 'brain-lease-guard: startup or runtime failure (fail-closed)\\n' >&2; exit 2"
+)
+WAVE2_APPROVED_AGENT_TOOLS = {
+    ".claude/agents/carik-brain-read.md": ("carik-brain-read", ("Read", "Grep", "Glob")),
+    ".claude/agents/carik-brain-write.md": ("carik-brain-write", ("Read", "Grep", "Glob", "Write", "Edit")),
+}
+WAVE2_FORBIDDEN_AGENT_KEYS = frozenset({"role", "skills", "write_envelope", "memory", "mcpServers", "permissionMode"})
+_OS_ROOT_SYMLINKS = frozenset({Path("/tmp"), Path("/var"), Path("/etc")})
+
+
+def _parse_agent_frontmatter(raw: bytes) -> tuple[str | None, list[str], set[str]] | None:
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    end_idx = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        return None
+    name: str | None = None
+    tools: list[str] = []
+    keys: set[str] = set()
+    in_tools = False
+    for line in lines[1:end_idx]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if in_tools and stripped.startswith("- "):
+            tools.append(stripped[2:].strip().strip("'\""))
+            continue
+        in_tools = False
+        if ":" not in stripped:
+            return None
+        k, v = stripped.split(":", 1)
+        k, v = k.strip(), v.strip()
+        keys.add(k)
+        if k == "name":
+            name = v.strip("'\"")
+        elif k == "tools":
+            if v.startswith("[") and v.endswith("]"):
+                inner = v[1:-1].strip()
+                tools = [item.strip().strip("'\"") for item in inner.split(",") if item.strip()] if inner else []
+            elif v == "":
+                in_tools = True
+            else:
+                tools = [v.strip("'\"")]
+    return name, tools, keys
+
+
+def _has_main_entrypoint(tree: ast.Module) -> bool:
+    for node in tree.body:
+        if isinstance(node, ast.If):
+            test = node.test
+            if (
+                isinstance(test, ast.Compare)
+                and isinstance(test.left, ast.Name)
+                and test.left.id == "__name__"
+                and len(test.ops) == 1
+                and isinstance(test.ops[0], ast.Eq)
+                and len(test.comparators) == 1
+                and isinstance(test.comparators[0], ast.Constant)
+                and test.comparators[0].value == "__main__"
+            ):
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "main":
+                        return True
+    return False
+
+
+def _validate_raw_target_path(raw_target: Path) -> tuple[Path | None, str | None]:
+    """Reject '..' traversal before normalization, walk raw absolute components via lstat, and return canonical path."""
+    raw_str = str(raw_target)
+    if not raw_str or "\x00" in raw_str:
+        return None, "Invalid empty or NUL target path"
+    raw_obj = Path(raw_str)
+    if ".." in raw_obj.parts:
+        return None, f"Unsafe parent traversal '..' in target path: '{raw_str}'"
+    raw_abs = raw_obj if raw_obj.is_absolute() else (Path(os.getcwd()) / raw_obj)
+    if ".." in raw_abs.parts:
+        return None, f"Unsafe parent traversal '..' in target path: '{raw_abs}'"
+
+    parts = raw_abs.parts
+    cur = Path(parts[0])
+    for part in parts[1:]:
+        if part == ".":
+            continue
+        cur = cur / part
+        if cur in _OS_ROOT_SYMLINKS:
+            continue
+        if os.path.lexists(cur):
+            try:
+                st = os.lstat(cur)
+            except OSError as exc:
+                return None, f"Cannot inspect target ancestor '{cur}': {exc}"
+            if stat.S_ISLNK(st.st_mode):
+                return None, f"Unsafe symlinked target ancestor: '{cur}'"
+            if not stat.S_ISDIR(st.st_mode):
+                return None, f"Unsafe non-directory target ancestor: '{cur}'"
+
+    return raw_abs.resolve(), None
+
+
+def _preflight_claude_assets(
+    raw_target: Path,
+    vault_root: Path,
+    profile: str,
+) -> tuple[Path | None, str | None]:
+    """Validate raw target path, all correlated source files/wiring, destination ancestors/hardlinks, and conflicts before any mkdir/copy."""
+    canonical_target, path_err = _validate_raw_target_path(raw_target)
+    if path_err or canonical_target is None:
+        return None, path_err or "Invalid target path"
+
+    # Validate relevant destination directory ancestors via lstat before any mkdir/copy
+    for rel_anc in (
+        (".claude",),
+        (".claude", "agents"),
+        (".agents",),
+        (".agents", "hooks"),
+    ):
+        cur = canonical_target.joinpath(*rel_anc)
+        try:
+            st = os.lstat(cur)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            return None, f"Cannot inspect destination ancestor '{cur}': {exc}"
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            return None, f"Unsafe destination ancestor '{cur}': symlink or non-directory"
+
+    # Validate relevant destination file outputs for symlinks, non-regular files, and hardlinks (st_nlink > 1)
+    for rel_file in (
+        ".claude/settings.json",
+        ".agents/hooks/parity-exemptions.json",
+        ".agents/hooks/brain-lease-guard.py",
+        ".agents/hooks/test_brain_lease_guard.py",
+        *APP_BUILD_CLAUDE_AGENT_FILES,
+    ):
+        dst_f = canonical_target / rel_file
+        try:
+            st = os.lstat(dst_f)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            return None, f"Cannot inspect destination file '{dst_f}': {exc}"
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+            return None, f"Unsafe destination file '{dst_f}': symlink, non-regular, or multiply-linked (st_nlink={st.st_nlink})"
+
+    if profile != "app-build":
+        # Reject conflicting preexisting Wave 2 files in non-app-build targets without mutating them
+        for rel_conflict in (
+            ".agents/hooks/brain-lease-guard.py",
+            ".agents/hooks/test_brain_lease_guard.py",
+            *APP_BUILD_CLAUDE_AGENT_FILES,
+        ):
+            if os.path.lexists(canonical_target / rel_conflict):
+                return None, f"Conflicting existing target file for non-app-build profile '{profile}': '{rel_conflict}'"
+        return canonical_target, None
+
+    # Validate complete correlated app-build source set, ancestors, content contract, and exact wiring
+    for rel_anc in (".claude", ".claude/agents", ".agents", ".agents/hooks"):
+        src_anc = vault_root / rel_anc
+        try:
+            st = os.lstat(src_anc)
+        except OSError as exc:
+            return None, f"Missing or unreadable source ancestor '{rel_anc}': {exc}"
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            return None, f"Unsafe source ancestor '{rel_anc}': symlink or non-directory"
+
+    required_sources = (
+        *APP_BUILD_CLAUDE_AGENT_FILES,
+        ".claude/settings.json",
+        ".agents/hooks/brain-lease-guard.py",
+        ".agents/hooks/parity-exemptions.json",
+    )
+    for rel in required_sources:
+        src_file = vault_root / rel
+        try:
+            st = os.lstat(src_file)
+        except FileNotFoundError:
+            return None, f"Missing required app-build source: '{rel}'"
+        except OSError as exc:
+            return None, f"Cannot inspect app-build source '{rel}': {exc}"
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_size == 0:
+            return None, f"Unsafe or empty app-build source '{rel}'"
+
+    # Validate approved native agent definitions statically
+    for rel, (expected_name, expected_tools) in WAVE2_APPROVED_AGENT_TOOLS.items():
+        parsed = _parse_agent_frontmatter((vault_root / rel).read_bytes())
+        if parsed is None:
+            return None, f"Invalid frontmatter in app-build agent source '{rel}'"
+        name, tools, keys = parsed
+        if name != expected_name or tuple(tools) != expected_tools or (keys & WAVE2_FORBIDDEN_AGENT_KEYS):
+            return None, f"Incompatible app-build agent source '{rel}': name={name!r}, tools={tools!r}"
+
+    # Validate brain-lease-guard.py via AST (zero execution)
+    try:
+        guard_text = (vault_root / ".agents" / "hooks" / "brain-lease-guard.py").read_text(encoding="utf-8")
+        guard_tree = ast.parse(guard_text)
+        fn_names = {n.name for n in guard_tree.body if isinstance(n, ast.FunctionDef)}
+        if not {"evaluate", "main"}.issubset(fn_names) or not _has_main_entrypoint(guard_tree) or "PreToolUse" not in guard_text:
+            return None, "Incompatible source .agents/hooks/brain-lease-guard.py (missing evaluate/main entrypoint)"
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
+        return None, f"Invalid source .agents/hooks/brain-lease-guard.py: {exc}"
+
+    # Verify exact unique synchronous dedicated launcher handler in source .claude/settings.json
+    try:
+        settings_data = json.loads((vault_root / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        hooks_map = settings_data.get("hooks", {})
+        if not isinstance(hooks_map, dict):
+            return None, "Invalid source .claude/settings.json hooks object"
+        total_lease_handlers = 0
+        valid_dedicated_handlers = 0
+        for event_name, groups in hooks_map.items():
+            if not isinstance(groups, list):
+                continue
+            for g in groups:
+                if not isinstance(g, dict):
+                    continue
+                ghooks = g.get("hooks", [])
+                if not isinstance(ghooks, list):
+                    continue
+                for h in ghooks:
+                    if not isinstance(h, dict):
+                        continue
+                    cmd = str(h.get("command", ""))
+                    if "brain-lease-guard.py" in cmd:
+                        total_lease_handlers += 1
+                        if (
+                            event_name == "PreToolUse"
+                            and g.get("matcher") == WAVE2_CLAUDE_LEASE_MATCHER
+                            and len(ghooks) == 1
+                            and h.get("type") == "command"
+                            and cmd == WAVE2_APPROVED_LAUNCHER_COMMAND
+                            and not h.get("async")
+                        ):
+                            valid_dedicated_handlers += 1
+        if total_lease_handlers != 1 or valid_dedicated_handlers != 1:
+            return None, (
+                "Source .claude/settings.json must declare exactly one synchronous dedicated command handler "
+                f"for brain-lease-guard.py under PreToolUse matcher '{WAVE2_CLAUDE_LEASE_MATCHER}'"
+            )
+    except (OSError, ValueError) as exc:
+        return None, f"Unreadable source .claude/settings.json: {exc}"
+
+    try:
+        ex_data = json.loads((vault_root / ".agents" / "hooks" / "parity-exemptions.json").read_text(encoding="utf-8"))
+        ex_entry = ex_data.get("hooks", {}).get("brain-lease-guard.py")
+        if not (
+            isinstance(ex_entry, dict)
+            and ex_entry.get("runtimes") == ["claude"]
+            and bool(str(ex_entry.get("reason") or "").strip())
+        ):
+            return None, "Source .agents/hooks/parity-exemptions.json missing valid brain-lease-guard.py exemption"
+    except (OSError, ValueError) as exc:
+        return None, f"Unreadable source .agents/hooks/parity-exemptions.json: {exc}"
+
+    # Check target collisions (exact and case aliases) before any mkdir/copy
+    dst_agents_dir = canonical_target / ".claude" / "agents"
+    if os.path.lexists(dst_agents_dir):
+        try:
+            existing_names = os.listdir(dst_agents_dir)
+        except OSError as exc:
+            return None, f"Cannot inspect destination '{dst_agents_dir}': {exc}"
+        existing_folded = {n.casefold(): n for n in existing_names}
+        prior_owned: set[str] = set()
+        meta_path = canonical_target / ".agents" / "carik-release.json"
+        if meta_path.is_file() and not meta_path.is_symlink():
+            try:
+                raw_owned = json.loads(meta_path.read_text(encoding="utf-8")).get("upstream_owned_paths", [])
+                if isinstance(raw_owned, list):
+                    prior_owned = {str(p) for p in raw_owned if isinstance(p, str)}
+            except (OSError, ValueError):
+                prior_owned = set()
+        for rel in APP_BUILD_CLAUDE_AGENT_FILES:
+            fname = Path(rel).name
+            if fname.casefold() in existing_folded or os.path.lexists(dst_agents_dir / fname):
+                colliding = existing_folded.get(fname.casefold(), fname)
+                dst_item = dst_agents_dir / colliding
+                try:
+                    st_dst = os.lstat(dst_item)
+                except OSError as exc:
+                    return None, f"Cannot inspect destination '{dst_item}': {exc}"
+                is_owned_regular = (
+                    colliding == fname
+                    and rel in prior_owned
+                    and not stat.S_ISLNK(st_dst.st_mode)
+                    and stat.S_ISREG(st_dst.st_mode)
+                    and st_dst.st_nlink == 1
+                )
+                if not is_owned_regular:
+                    return None, f"Destination collision for '{rel}': existing '.claude/agents/{colliding}'"
+
+    return canonical_target, None
+
+
+def _filter_non_app_build_claude_settings(settings_path: Path) -> None:
+    """Remove brain-lease-guard.py matcher group from .claude/settings.json for non-app-build profiles."""
+    if not settings_path.is_file():
+        return
+    data = json.loads(settings_path.read_text(encoding="utf-8"))
+    hooks = data.get("hooks")
+    if isinstance(hooks, dict) and isinstance(hooks.get("PreToolUse"), list):
+        filtered_groups = []
+        for group in hooks["PreToolUse"]:
+            if not isinstance(group, dict):
+                filtered_groups.append(group)
+                continue
+            group_hooks = group.get("hooks", [])
+            if isinstance(group_hooks, list):
+                kept_hooks = [
+                    h
+                    for h in group_hooks
+                    if not (isinstance(h, dict) and "brain-lease-guard.py" in str(h.get("command", "")))
+                ]
+                if not kept_hooks:
+                    continue
+                new_group = dict(group)
+                new_group["hooks"] = kept_hooks
+                filtered_groups.append(new_group)
+            else:
+                filtered_groups.append(group)
+        hooks["PreToolUse"] = filtered_groups
+    settings_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def _filter_non_app_build_parity_exemptions(exemptions_path: Path) -> None:
+    """Remove brain-lease-guard.py exemption for non-app-build profiles."""
+    if not exemptions_path.is_file():
+        return
+    data = json.loads(exemptions_path.read_text(encoding="utf-8"))
+    hooks = data.get("hooks")
+    if isinstance(hooks, dict) and "brain-lease-guard.py" in hooks:
+        del hooks["brain-lease-guard.py"]
+        exemptions_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 def validate_target(
@@ -207,21 +563,29 @@ def spawn_vault(
     profile: str = "app-build",
 ) -> tuple[bool, str]:
     """Generate a clean, self-contained derived vault for the selected profile."""
+    raw_target = target_dir
     vault_root = (vault_source or Path(__file__).resolve().parent.parent).resolve()
-    target_dir = target_dir.resolve()
     today_str = today or date.today().isoformat()
 
-    # 1. Validation
+    # 1. Raw-path preflight BEFORE any resolve/mkdir/copy
+    templates_dir = vault_root / "templates" / "clean"
+    profile_data, profile_dir, prof_err = load_profile(vault_root, profile)
+    if prof_err or profile_data is None:
+        return False, prof_err or f"Failed to load profile '{profile}'"
+
+    validated_target, preflight_err = _preflight_claude_assets(raw_target, vault_root, profile)
+    if preflight_err or validated_target is None:
+        return False, preflight_err or "Target preflight failed"
+
+    target_dir = raw_target.resolve()
+    if target_dir != validated_target:
+        return False, f"Validated canonical target '{validated_target}' does not match resolved target '{target_dir}'"
+
     if archive_zip_path and (archive_err := archive_target_error(target_dir)):
         return False, archive_err
     is_valid, err = validate_target(target_dir, vault_root, allow_existing=allow_existing)
     if not is_valid:
         return False, err or "Invalid target"
-
-    templates_dir = vault_root / "templates" / "clean"
-    profile_data, profile_dir, prof_err = load_profile(vault_root, profile)
-    if prof_err or profile_data is None:
-        return False, prof_err or f"Failed to load profile '{profile}'"
 
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -465,7 +829,15 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
     for subdir in ("skills", "commands", "hooks"):
         src_sub = vault_root / ".agents" / subdir
         if src_sub.is_dir():
-            shutil.copytree(src_sub, agents_dir / subdir, dirs_exist_ok=True, ignore=COPY_IGNORE)
+            if subdir == "hooks" and profile != "app-build":
+                def _hooks_ignore(directory: str, names: list[str]) -> set[str]:
+                    ignored = COPY_IGNORE(directory, names)
+                    if Path(directory).resolve() == src_sub.resolve():
+                        ignored.update(n for n in names if n in WAVE2_NON_APP_BUILD_FILTERED_HOOKS)
+                    return ignored
+                shutil.copytree(src_sub, agents_dir / subdir, dirs_exist_ok=True, ignore=_hooks_ignore)
+            else:
+                shutil.copytree(src_sub, agents_dir / subdir, dirs_exist_ok=True, ignore=COPY_IGNORE)
 
     # Configurations (with profile-specific .agents/policy.json override if present)
     for conf in (".agents/policy.json", ".agents/skills.json", ".agents/hooks.json", ".codex/hooks.json"):
@@ -484,6 +856,18 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         dst_cs = target_dir / ".claude" / "settings.json"
         dst_cs.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(claude_settings, dst_cs)
+        if profile != "app-build":
+            _filter_non_app_build_claude_settings(dst_cs)
+
+    if profile == "app-build":
+        for rel in APP_BUILD_CLAUDE_AGENT_FILES:
+            src_agent = vault_root / rel
+            dst_agent = target_dir / rel
+            dst_agent.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_agent, dst_agent)
+    else:
+        _filter_non_app_build_parity_exemptions(agents_dir / "hooks" / "parity-exemptions.json")
+
     for obsolete_claude_dir in ("commands", "skills"):
         obs_path = target_dir / ".claude" / obsolete_claude_dir
         if obs_path.is_dir():
@@ -513,6 +897,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             ".agents/skills/README.md",
             ".agents/skills/manifest.json",
             ".claude/settings.json",
+            *(APP_BUILD_CLAUDE_AGENT_FILES if profile == "app-build" else ()),
             ".codex/hooks.json",
             "profiles/",
             "scripts/",
@@ -663,7 +1048,12 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    target_dir = args.target.resolve()
+    raw_target = args.target
+    validated_target, raw_err = _validate_raw_target_path(raw_target)
+    if raw_err or validated_target is None:
+        print(f"[!] Rejected: {raw_err}", file=sys.stderr)
+        return 1
+    target_dir = validated_target
     project_name = args.project_name or target_dir.name
     vault_source = args.source or Path(__file__).resolve().parent.parent
     source_root = vault_source.resolve()
@@ -710,7 +1100,7 @@ def main() -> int:
     else:
         print(f"[*] Initializing vault '{project_name}' (profile: {args.profile}) at: {target_dir}...")
         success, msg = spawn_vault(
-            target_dir=target_dir,
+            target_dir=raw_target,
             project_name=project_name,
             vault_source=vault_source,
             archive_zip_path=zip_path,
