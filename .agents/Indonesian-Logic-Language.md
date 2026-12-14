@@ -12,7 +12,7 @@ tags:
 
 # Indonesian Logic and Language Governance Record
 
-This file is the living record of Indonesian reasoning, meaning, syntax, reference, and translationese findings for this vault. `indonesian-logic-growth` appends new findings here; `anti-translationese` and `konversi-bahasa-logis` consult it before writing Indonesian prose.
+This file is the living record of Indonesian reasoning, meaning, syntax, reference, and translationese findings for this vault. `session-log` appends new durable prose findings here; `id-prose` consults it before auditing or writing Indonesian prose.
 
 Entries are dated, appended, and never overwritten. The harness ships this file empty of project findings; a generated vault accumulates its own.
 
@@ -36,7 +36,7 @@ Cacat ini tidak terasa salah dari dalam karena terasa seperti menulis dengan cer
 
 **Mengapa salah.** `ia` memang baku dan memang boleh dipakai untuk manusia, jadi cacatnya bukan tata bahasa melainkan ragam. `ia` hidup di ragam tulis sastra dan terjemahan; orang yang bercerita dengan suara sendiri mengucapkan `dia`. Uji baca nyaring memisahkan keduanya dalam sekali dengar. Menukar kata gantinya saja tidak cukup: begitu `ia` menjadi `dia`, paragraf yang tadinya menumpuk `Ia ... Ia ... Ia` berubah menjadi `Dia ... Dia ... Dia`, dan `check_sentences.py` menandainya sebagai `repeat-opener`. Perbaikannya menuntut pembukaan kalimat yang berganti-ganti — inversi P-S, topik-komen, atau subjek berupa nama — bukan penggantian kata per kata.
 
-**Pemeriksaan.** Cari `ia` sebagai kata berdiri sendiri di seluruh prosa naratif dan ekspositori. Ganti menjadi `dia` bila anteseden­nya manusia; bila antesedennya bukan manusia, buang kata gantinya dan ulangi nomina­nya. Sesudah penggantian, jalankan `check_sentences.py` lagi dan periksa `repeat-opener:dia`; setiap paragraf yang tertandai harus diberi variasi pembuka kalimat, bukan sekadar dikembalikan ke `ia`. Catatan: aturan bawaan `anti-translationese` menyuruh mempertahankan `ia` untuk subjek manusia; catatan ini mengesampingkannya untuk vault ini.
+**Pemeriksaan.** Cari `ia` sebagai kata berdiri sendiri di seluruh prosa naratif dan ekspositori. Ganti menjadi `dia` bila anteseden­nya manusia; bila antesedennya bukan manusia, buang kata gantinya dan ulangi nomina­nya. Sesudah penggantian, jalankan `.agents/skills/id-prose/scripts/check_sentences.py` lagi dan periksa `repeat-opener:dia`; setiap paragraf yang tertandai harus diberi variasi pembuka kalimat, bukan sekadar dikembalikan ke `ia`. Catatan historis: aturan bawaan skill `anti-translationese` (kini dipensiunkan dan dikonsolidasikan ke `id-prose`) dulu menyuruh mempertahankan `ia` untuk subjek manusia; catatan ini mengesampingkannya untuk vault ini.
 
 **Ranah.** `umum`
 

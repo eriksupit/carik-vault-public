@@ -55,7 +55,7 @@ natural-language replies by regex (Class A) are amputated, not kept as advisorie
 | `incident-gate.py` | C on PreToolUse, B on Stop; factory only | PreToolUse, Stop | deny a tool call matching an active incident in `.agents/incidents/`; at turn end a matched `stop_token` only warns on stderr and exits 0 |
 | `discussion-intake-gate.py` | C | PreToolUse (Write/Edit) | deny downstream drafting before the stage's entry artifacts are active |
 | `artifact-research-gate.py` | C | PreToolUse (Write/Edit) | deny a `work/` artifact that names no registered source |
-| `prose-language-gate.py` | B, advisory | PreToolUse (Write/Edit) | warn on stderr when a prose write lands before `anti-translationese` ran this session; always exits 0 |
+| `prose-language-gate.py` | B, advisory | PreToolUse (Write/Edit) | warn on stderr when a prose write lands before `id-prose` ran this session; always exits 0 |
 | `skill-usage-recorder.py` | B | PreToolUse (Skill) | record every skill invocation; never blocks |
 | `frontmatter-reminder.py` | B | PostToolUse (Write/Edit) | nudge the frontmatter contract |
 | `artifact-preview-gate.py` | B | PostToolUse (Write/Edit) | compile a local HTML preview of the written Markdown or Canvas |

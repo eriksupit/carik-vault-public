@@ -1559,6 +1559,72 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIn(".agents/Debt.md", res_opt["skipped_protected"])
         self.assertFalse((t_optout / ".agents/Debt.md").exists())
 
+    def test_app_build_anti_translationese_retirement_conflict_and_recovery(self) -> None:
+        # Simulate an app-build child vault that still has active .agents/skills/anti-translationese/
+        src = self.make_app_build_source("retire-anti-trans-src")
+        write(
+            src / ".agents/skills/id-prose/SKILL.md",
+            "---\nname: id-prose\ndescription: Consolidated Indonesian prose skill.\n---\n\n# id-prose\n",
+        )
+        write(
+            src / ".agents/skills/manifest.json",
+            json.dumps(
+                {
+                    "global_only": [],
+                    "harness_owned": {
+                        "id-prose": {"generated": "universal", "live_data": [], "publish_user": False},
+                        "update-carik": {"generated": "universal", "live_data": [], "publish_user": False},
+                    },
+                    "retired": ["anti-translationese"],
+                    "schema_version": 1,
+                },
+                indent=2,
+            ) + "\n",
+        )
+
+        tgt = self.root / "retire-anti-trans-app-target"
+        write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
+        write(tgt / "AGENTS.md", "# App Child\n")
+        write(
+            tgt / ".agents/skills/anti-translationese/SKILL.md",
+            "---\nname: anti-translationese\ndescription: Legacy skill.\n---\n\n# anti-translationese\n",
+        )
+        write(
+            tgt / ".agents/skills/manifest.json",
+            json.dumps(
+                {
+                    "global_only": [],
+                    "harness_owned": {
+                        "anti-translationese": {"generated": "universal", "live_data": [], "publish_user": False},
+                        "id-prose": {"generated": "universal", "live_data": [], "publish_user": False},
+                        "update-carik": {"generated": "universal", "live_data": [], "publish_user": False},
+                    },
+                    "retired": [],
+                    "schema_version": 1,
+                },
+                indent=2,
+            ) + "\n",
+        )
+
+        # (a) Fail-closed rejection before any write while .agents/skills/anti-translationese/ exists
+        before = snapshot(tgt)
+        for apply in (False, True):
+            res = update_carik.run_update(tgt, src, False, None, apply)
+            self.assertEqual(res["status"], "rejected", res)
+            self.assertIn("retirement-conflict", res["reason"])
+            self.assertIn(".agents/skills/anti-translationese/", res["retirement_conflicts"])
+        self.assertEqual(before, snapshot(tgt))
+
+        # (b) After owner archives/removes the retired skill directory, update succeeds cleanly
+        (tgt / ".agents/skills/anti-translationese/SKILL.md").unlink()
+        (tgt / ".agents/skills/anti-translationese").rmdir()
+        applied = update_carik.run_update(tgt, src, False, None, True)
+        self.assertEqual(applied["status"], "applied", applied)
+        merged_manifest = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("anti-translationese", merged_manifest["retired"])
+        self.assertNotIn("anti-translationese", merged_manifest["harness_owned"])
+        self.assertIn("id-prose", merged_manifest["harness_owned"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,7 +15,7 @@ tags:
 
 # Panduan Memakai Carik Vault di Harness Populer
 
-Carik Vault dirancang agar satu folder yang sama bisa dibuka di berbagai aplikasi AI tanpa mengubah format catatan Anda. Carik menyediakan aturan kerja (`AGENTS.md`), alur 5 folder, 32 skill (30 tanpa Python), dan 5 perintah singkat. Cara menghubungkan folder, tampilan, dan dukungan hook bergantung pada aplikasi. Informasi tentang aplikasi di bawah mengacu pada keadaan 26 November 2026.
+Carik Vault dirancang agar satu folder yang sama bisa dibuka di berbagai aplikasi AI tanpa mengubah format catatan Anda. Carik menyediakan aturan kerja (`AGENTS.md`), alur 5 folder, 33 skill (31 tanpa Python), dan 5 perintah singkat. Cara menghubungkan folder, tampilan, dan dukungan hook bergantung pada aplikasi. Informasi tentang aplikasi di bawah mengacu pada keadaan 26 November 2026.
 
 Ikuti panduan berbasis kapabilitas di bawah untuk tiga aplikasi GUI populer, lalu pastikan koneksi selalu lewat Tes Koneksi 10 Detik.
 

@@ -6,11 +6,6 @@
       "live_data": [],
       "publish_user": false
     },
-    "anti-translationese": {
-      "generated": "universal",
-      "live_data": [],
-      "publish_user": false
-    },
     "architect": {
       "generated": "profile",
       "live_data": [],
@@ -236,7 +231,8 @@
     "film-agentic-init",
     "obsidian-bases",
     "obsidian-cli",
-    "obsidian-vault"
+    "obsidian-vault",
+    "anti-translationese"
   ],
   "schema_version": 1
 }

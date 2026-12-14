@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Anti-translationese checker v3 — deterministic signals and advisory telemetry.
+"""Indonesian prose sentence checker v3 — deterministic signals and advisory telemetry for id-prose.
 
 Genre-aware length + redundancy + pronoun + discourse/syntax diagnostics for the
 2-stage rewrite loop. It VERIFIES text; it does not generate. Harness-agnostic
@@ -24,7 +24,7 @@ apposition / sehingga / sedangkan, zero L2-calque markers) AND splitting would
 manufacture a worse artifact. Default remedy stays: split at a relational boundary.
 
 Usage:
-  python3 check_sentences.py <file> [--genre narrative|expository]
+  python3 .agents/skills/id-prose/scripts/check_sentences.py <file> [--genre narrative|expository]
 
 Class B under the Carik Charter: this script ALWAYS exits 0. Every finding is a
 question, never a command. The sentence-length cap, long-sentence dominance,
