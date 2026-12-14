@@ -9,7 +9,7 @@ tags: [roles, progressive-enhancement]
 
 # Carik team roles (Optional `Session Brief` Presets)
 
-`AGENTS.md`, external-write permission, and valid owner rules take precedence. A child vault owns its Soul; `update-carik` seeds it only if absent and never overwrites an existing child-vault `SOUL.md`. The eight roles below are optional `Session Brief` presets/recipes rather than mandatory identity splits; in Herdr CLI multi-pane runs, peer brains are dispatched with explicit `Session Brief` contracts (`write_set`, `write_envelope`, `risk_class`, and `.agents/sessions/runs/<run>/<brain>/` provenance) enforced by the out-of-sandbox Reference Monitor when the standalone CLI/library modules are invoked (automatic daemon-loop orchestration is not yet wired).
+`AGENTS.md`, external-write permission, and valid owner rules take precedence. A child vault owns its Soul; `update-carik` seeds it only if absent and never overwrites an existing child-vault `SOUL.md`. The eight roles below are optional `Session Brief` presets/recipes rather than mandatory identity splits; in Herdr CLI multi-pane runs (factory and `app-build` profile), peer brains are dispatched with explicit `Session Brief` contracts (`write_set`, `write_envelope`, `risk_class`, and `.agents/sessions/runs/<run>/<brain>/` provenance) enforced by the out-of-sandbox Reference Monitor daemon loop (`monitor-daemon.py`, or standalone CLI/library modules). In vaults without `pane-management` (such as participant ZIP installs), peer-brain orchestration degrades honestly to `advisory` (`enforcement_achieved = harness-allowlist | honor`).
 
 ## Activation and routing
 
