@@ -1,24 +1,27 @@
 ---
 harness: chatgpt-desktop
 surface: desktop-app
-verified_date: 2026-12-05
+verified_date: 2026-12-14
 official_docs:
   - https://help.openai.com/en/articles/9275200-using-the-chatgpt-macos-app
   - https://help.openai.com/en/articles/10003026-windows-app-release-notes
 ---
 
-# Harness Card — ChatGPT Desktop App (macOS & Windows)
+# Harness Card — ChatGPT Desktop App & ChatGPT Work (macOS & Windows)
 
 ## Detection Signals
-- **Surface:** ChatGPT Desktop GUI (macOS or Windows) connected to a local folder / local project. Note: ChatGPT web and mobile apps CANNOT open local disk folders directly.
-- **Tool surface:** Local folder read/write inside the owner-permitted directory; no local hook runner and no arbitrary Python/terminal execution guaranteed.
+- **Surface:** ChatGPT Desktop GUI (macOS or Windows) connected to a local folder / local project, or **ChatGPT Work** when the live `collaboration` tool surface is exposed. Note: ChatGPT web and mobile apps CANNOT open local disk folders directly; do not conflate ChatGPT Work with Codex CLI (`references/codex-cli.md`).
+- **Tool surface:**
+  - **Standard ChatGPT Desktop:** Local folder read/write inside the owner-permitted directory; no local hook runner, no guaranteed terminal/Python execution, and no `collaboration` subagent surface.
+  - **ChatGPT Work (`collaboration` surface):** Exposes `spawn_agent`, `list_agents`, `send_message`, `followup_task`, `wait_agent`, and `interrupt_agent`; still has no local hook runner and no inferred write-tool or per-path controls.
 
 ## Official Capabilities & Carik Parity
 - **Local folder access:** Supported only in the Desktop app after owner folder permission; web/mobile require manual uploads or cloud connectors.
-- **Hooks:** **None.** All Carik safety boundaries (anti-prompt-injection, external-write permission, `PERSONA-PEMILIK.md`, `/incident`) operate strictly at the **Markdown text layer**.
+- **Hooks:** **None** in either standard ChatGPT Desktop or ChatGPT Work. All Carik safety boundaries (anti-prompt-injection, external-write permission, `PERSONA-PEMILIK.md`, `/incident`) operate strictly at the **Markdown text layer**.
 - **Python / PDF tools:** Not guaranteed; 31 Carik text/memory skills run 100% Python-free.
-- **Native subagents:** Not assumed available in standard Desktop chats.
+- **Native subagents:** Unavailable in standard ChatGPT Desktop chats. Available in ChatGPT Work **only** when the full `collaboration` surface is verified live (`write_envelope = advisory`, `enforcement_achieved = honor`, single active writer on shared state).
 - **Locally verified status:** Not yet device-verified in full (verify via 10-second connection test in `MULAI-DARI-SINI.md`).
 
 ## `.agents/SOUL.md` Routing
-- Use **Python-free sequential role-switching** in one thread. Never claim hook blocking or native subagent delegation.
+- **Standard ChatGPT Desktop (or missing `collaboration` surface):** Use **Python-free sequential role-switching** in one thread (`enforcement_achieved = honor`). Never claim hook blocking or native subagent delegation.
+- **ChatGPT Work (live `collaboration` surface verified):** Execute small tasks Solo; route to Tier 2 native subagents only when the owner explicitly requests a team and the project's local skill catalog and `SKILL.md` file provide an installed Tier 2 workflow (`write_envelope = advisory`, `enforcement_achieved = honor`). Otherwise stay Solo or degrade honestly to Tier 3 sequential role-switching.

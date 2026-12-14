@@ -1,7 +1,7 @@
 ---
 title: Carik team roles
 date: 2026-12-05
-updated: 2026-12-11
+updated: 2026-12-14
 type: governance-soul
 status: active
 tags: [roles, progressive-enhancement]
@@ -13,7 +13,7 @@ tags: [roles, progressive-enhancement]
 
 ## Activation and routing
 
-Use `harness-aware` to identify the active host (CLI vs. Desktop App/ADE) and load its single reference card before choosing a delegation mode. Use Solo for a small lookup, edit, or question. For multi-step or substantive work, Standard uses coordinator, worker, writer, and reviewer; add integrator only for commits or delivery. Full adds the remaining roles for high-risk, cross-domain, or greenfield projects. Under Herdr with macOS `sandbox-exec`, use `pane-management`: at most four workers per tab and two tabs, with disjoint OS-enforced writes. In an environment with native subagents (Tier 2), `write_envelope` and expansions are `advisory`, owner-confirmed in chat, and recorded with `enforcement_achieved = harness-allowlist` (no SBPL respawn). In a lay-user GUI without subagents (Tier 3), switch roles sequentially in the same conversation without Python (`enforcement_achieved = honor`, `advisory` label, `new chat` session boundaries); never claim independent agent review or OS enforcement for Tier 2/Tier 3.
+Use `harness-aware` to identify the active host (CLI vs. Desktop App/ADE) and load its single reference card before choosing a delegation mode. Use Solo for a small lookup, edit, or question. For multi-step or substantive work, Standard uses coordinator, worker, writer, and reviewer; add integrator only for commits or delivery. Full adds the remaining roles for high-risk, cross-domain, or greenfield projects. Under Herdr with macOS `sandbox-exec`, use `pane-management`: at most four workers per tab and two tabs, with disjoint OS-enforced writes. Outside Herdr, route to Tier 2 native subagents only when the owner explicitly requests a team or parallel subagents, the active host exposes verified full lifecycle operations, and the project's local skill catalog and `SKILL.md` file provide an installed Tier 2 workflow: `write_envelope` and expansions are `advisory`, owner-confirmed in chat, and recorded with `enforcement_achieved = harness-allowlist` only where observed host tool/workspace isolation applies (otherwise `honor`, with no OS sandbox, no separate Reference Monitor, no SBPL respawn, and no standalone Gate 5 approval). In a lay-user GUI without subagents (or without an installed Tier 2 workflow, Tier 3), switch roles sequentially in the same conversation without Python (`enforcement_achieved = honor`, `advisory` label, `new chat` session boundaries); never claim independent agent review, standalone Gate 5 approval, or OS enforcement for Tier 2/Tier 3.
 
 ## Eight optional `Session Brief` role presets
 
