@@ -29,20 +29,58 @@ Use Markdown and YAML as the authoritative record. Give each concept a stable id
 
 ```mermaid
 graph TD
-    A[Carik Core Ontology] --> B[Governance Ontology]
-    A --> C[Harness Ontology]
+    A[Carik Core Ontology] --> C[Harness Ontology]
+    A --> S[Skills Ontology]
+    A --> B[Governance Ontology]
+    A --> M[Memory Ontology]
     A --> D[Project Ontology]
-    A --> E[Knowledge Ontology]
-    B --> B1[Rules, Decisions, Incidents]
-    C --> C1[Apps, CLI, Capabilities]
-    D --> D1[Tasks, Debt, Artifacts]
-    E --> E1[Memory, Facts, Sources]
-    C1 --> F[Harness Awareness]
+    A --> R[Research Ontology]
+    A --> O[Owner Ontology]
+    A --> K[Domain Knowledge Ontology]
+    C --> F[Harness Awareness]
     F --> G[Harness Fit]
     G --> H[Adapted Execution]
 ```
 
 The domains share identifiers and evidence rules, not a mandatory vocabulary for every project. For example, a governance rule can `require` a skill, a decision can `supersede` another decision, and a research claim can be `supported_by` evidence. Preserve conflicting claims until a source resolves them. Keep superseded records available for historical questions. When following links, visit each identifier once to avoid cycles.
+
+### Eight domains and rollout order
+
+Start with host compatibility, then identify which skills can actually run. Evaluate each domain against questions with known answers and source citations before expanding. A workspace need not use every domain.
+
+| Stage | Domain | Scope | Example question |
+|---|---|---|---|
+| 1 | Harness | Hosts, interfaces, versions, operations and test evidence | Which operations survive a move from CLI to desktop? |
+| 2 | Skills | Triggers, inputs, outputs, prerequisites, conflicts and replacements | Which skill needs an unavailable operation? |
+| 3 | Governance | Rules, authority, approvals, decisions and incidents | Who can approve this action, and under which rule? |
+| 4 | Memory | Facts, events, corrections, lessons and validity | Which fact superseded an earlier one? |
+| 5 | Project | Goals, scope, tasks, dependencies, handoffs, artifacts and verification | What work awaits a decision? |
+| 6 | Research | Sources, claims, supporting and conflicting evidence | Which claims remain untested? |
+| 7 | Owner | Explicit preferences, writing style and delegation boundaries | Does this preference apply here, and is permission still required? |
+| 8 | Domain Knowledge | Field-specific concepts and relationships | Which scenes feature a given character? |
+
+### Ownership and updates
+
+**Carik System Knowledge** covers release-managed host cards, built-in skills and default governance rules. **User Workspace Knowledge** covers the other five domains plus local test evidence, custom skills and local policies. Domain labels describe subject matter, not update rights.
+
+Preview and back up changes before updating release-owned files for the matching profile. Preserve local content. Report identifier collisions and broken references instead of overwriting custom records or silently changing dependencies. Rebuild affected index entries from source after updates.
+
+Keep Owner records private to their originating workspace. Record only permitted information. Do not distribute or inherit it in another workspace. Exclude it from indexing unless explicitly authorized. A preference is not permission to act, and a link does not grant access to its target.
+
+### Cross-domain reasoning
+
+```mermaid
+graph LR
+    P[Project] -->|requires| S[Skills]
+    S -->|requires| H[Harness]
+    G[Governance] -->|constrains| S
+    M[Memory] -->|records| P
+    R[Research] -->|supports or disputes| D[Domain Knowledge]
+    P -->|uses| D
+    O[Owner] -->|sets preferences for| P
+```
+
+A project task can match a skill's trigger even when the host lacks a required operation. Report missing capabilities separately from missing approvals. In the Skills pilot, test a runnable dependency chain, a cycle, conflicting skills, and an unapproved replacement. Cite each dependency and stop the affected route rather than silently substituting another skill.
 
 ### First domain: host compatibility
 
@@ -93,6 +131,8 @@ Keep the index private to the workspace and user, outside shared folders, versio
 
 Use a single writer. Replace changed passages and their search rows in one transaction. Handle a rename as removal plus insertion. Recheck the source snapshot before publishing results. When rebuilding, create a separate database, check integrity, passage correspondence and source hashes, then replace the old index atomically. If the source changes mid-build, the index is stale or corrupt, or FTS5 is unavailable, read the files directly. Never restore source files from the index.
 
+Keep the four passage tables sufficient for unannotated documents. If cross-domain queries justify additional indexing, derive `entities` (scoped ID, domain, source passage) and `relationships` (source ID, predicate, target ID, evidence passage). Represent claims, decisions and capabilities as entities and dependencies as relationships before adding specialized tables. Scope IDs by system or workspace origin. Apply access limits before traversal, ranking, counts or snippets so even a title or result count cannot disclose a restricted record.
+
 ## Alternatives and trade-offs
 
 Plain text search alone is simpler but cannot distinguish a requirement from a mention without interpreting the surrounding text each time. Making SQLite authoritative would require database tools for ordinary editing. An optional derived index preserves portability at the cost of duplicate sensitive text, synchronization work, and time spent checking freshness. Removing it must not lose knowledge or change permissions.
@@ -109,6 +149,8 @@ Test the same questions against the same source content in four configurations: 
 | Two decisions conflict or a source disappears | Cite the conflict or missing evidence rather than inventing a resolution. |
 | Edit without changing timestamps, rename, delete, or revoke access | Return only current, permitted passages. |
 | Interrupt a rebuild or remove FTS5 | Preserve text access and recover equivalent results after rebuilding from source. |
+| Two workspaces share a local ID, or permission to index Owner records is withdrawn | Keep results isolated and omit restricted records from counts, links and snippets. |
+| Update a built-in skill alongside a custom skill | Preserve local content and flag affected dependencies for review. |
 
 Measure correct answers, required citations found and missed, unsupported claims, tool calls, input tokens, and elapsed search time including freshness checks. Report index construction separately. If token counts are unavailable, say so. Reject savings that depend on skipping required evidence or access checks.
 
