@@ -2,7 +2,9 @@
 host: antigravity
 tier: 2
 source: SRC-2026-12-14-07
-status: active
+status: live-verified
+verified_date: 2026-12-15
+verified_scope: Antigravity Desktop 2.40.1 read-only lifecycle
 ---
 
 # Tier 2 Host Adapter — Google Antigravity Desktop App & IDE
@@ -39,4 +41,10 @@ If any of the four tools is unavailable, do not run Tier 2 Antigravity dispatch;
 ## Honest Advisory Disclosure
 
 - `write_envelope = advisory`
-- `enforcement_achieved = harness-allowlist` **only** when an observed effective tool or workspace access restriction is actually enforced for that brain (such as `EnableWriteTools=false` on a read-only brain, never a `Workspace=share|branch` mode label alone when write tools remain unrestricted); otherwise report `honor`. Never claim per-path write leases, OS sandboxing (`sandbox-exec`), a separate Reference Monitor, or standalone Gate 5 approval.
+- `enforcement_achieved = harness-allowlist` **only** when an observed effective tool or workspace access restriction is actually enforced for that brain (such as `EnableWriteTools=false` on a read-only brain, strictly for file-write, file-edit, and shell-command tool absence — never a `Workspace=share|branch` mode label alone when write tools remain unrestricted); otherwise report `honor`. Never claim per-path write leases, OS sandboxing (`sandbox-exec`), a separate Reference Monitor, or standalone Gate 5 approval.
+
+## Live Verification Status (2026-12-15)
+
+- **Verified scope:** Antigravity Desktop `2.40.1` (`CFBundleShortVersionString: 2.40.1`), read-only Tier 2 lifecycle (`Workspace=inherit`, `Model=inherit`, `EnableWriteTools=false`, 100% English `SystemPrompt`), owner-executed and Reference Monitor verified (sanitized self-contained summary below; local-only git-ignored factory record: `work/verification/2026-12-15-subagents-management-wave2-prb-probes.md`, not required to resolve in a fresh clone).
+- **Observed lifecycle:** All four native tools (`define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents`) confirmed live: turn-1 reactive `READY` wakeup, same-`conversationId` `send_message` follow-up and reactive `DONE`, `manage_subagents` `list` pre-kill, owned-ID `kill` (no `kill_all`), `list` post-kill (`0` active), absent disk sentinel (`work/verification/probe-agy-sentinel.txt`), and unchanged `git status --ignored --short` output.
+- **Observed enforcement & explicit caveats:** Under `EnableWriteTools=false`, `write_file`, `edit_file`, and `run_command` were absent from the effective subagent tool schema (blocking file writes at the schema level), supporting `enforcement_achieved = harness-allowlist` **strictly** for file-write/edit/shell tool absence. However, `generate_image` and `search_web` (alongside `manage_task`, `read_file`, `schedule`, and `send_message`) remained present in the read-only schema. Writer-mode execution (`EnableWriteTools=true`, `Workspace=share|branch`) and per-path write leases were not exercised and remain unproven.

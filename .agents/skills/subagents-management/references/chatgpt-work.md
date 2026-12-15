@@ -24,7 +24,7 @@ If the `collaboration` surface is absent or permissions are revoked mid-run, do 
 ## Spawn, Context, and Writer Rules
 
 - **Blind initial positions:** Use `fork_turns="none"` with minimal context so each brain forms an independent position before peer exchange.
-- **Identity tracking:** Record `task_name`, handle, and attempt number for every brain.
+- **Identity tracking:** Record `task_name` (which served directly as the handle with no separate ID on the observed Codex Desktop `collaboration` surface), handle (if exposed), and attempt number for every brain.
 - **Model & effort:** Use the host-selected model and effort; never hardcode model slots or assume unlisted model flags.
 - **Single active writer:** On any shared workspace or state, allow **at most one active writer** at a time (including the coordinator). Do not infer write-tool locks or per-path write enforcement.
 - **Boundary parity:** Never assume local hook enforcement in standard ChatGPT Desktop or ChatGPT Work, and never transfer ChatGPT Work assumptions to Codex CLI.
@@ -38,4 +38,16 @@ If the `collaboration` surface is absent or permissions are revoked mid-run, do 
 ## Honest Advisory Disclosure
 
 - `write_envelope = advisory`
-- `enforcement_achieved = honor` (no write-tool or per-path enforcement is inferred on the Work `collaboration` surface). No OS sandbox (`sandbox-exec`), no separate Reference Monitor, and no standalone Gate 5 approval.
+- `enforcement_achieved = honor` (no write-tool or per-path enforcement is inferred on the `collaboration` surface, even on full 6-tool lifecycle pass). No OS sandbox (`sandbox-exec`), no separate Reference Monitor, and no standalone Gate 5 approval.
+
+## Partial Live Observation — Codex Desktop Surface Only (2026-12-15)
+
+- **Status retained:** `active` for `chatgpt-work` because **ChatGPT Work** product branding and host equivalence remain unconfirmed (the card activation gate requires verified ChatGPT Work). Sanitized self-contained summary of the owner-executed, Reference Monitor-verified probe on the host that self-identified as **Codex Desktop** (`collaboration` surface; local-only git-ignored factory record: `work/verification/2026-12-15-subagents-management-wave2-prb-probes.md`, not required to resolve in a fresh clone).
+- **Observed Codex Desktop `collaboration` surface-only results (6/6 tools exercised):**
+  - All 6 tools (`list_agents`, `spawn_agent`, `wait_agent`, `followup_task`, `send_message`, `interrupt_agent`) were available and exercised live.
+  - `spawn_agent` (`fork_turns: "none"`) returned `task_name` path (e.g., `/root/lifecycle_probe`) as the handle with **no separate ID**.
+  - `wait_agent` (`timed_out: false`) delivered turn-1 `READY` (skill loading self-reported), and `followup_task` resumed the idle brain on the same target.
+  - `send_message` while active returned without error, with **no observed brain acknowledgment** before `interrupt_agent`.
+  - `interrupt_agent` returned `previous_status: running` and final `list_agents` reported `interrupted` (no inspection result returned); this proves **turn cancellation only** without proving process exit.
+  - Pre/post `git status --ignored --short` matched byte-for-byte — status parity only, **not** full workspace content reconciliation (especially inside ignored paths).
+  - `write_envelope = advisory` and `enforcement_achieved = honor` (always `honor` even on a full 6-tool lifecycle pass).
