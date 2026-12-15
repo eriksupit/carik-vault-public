@@ -1353,6 +1353,13 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual(res["status"], "applied", res)
         merged = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(merged["retired"], [])
+        self.assertIn("alpha", merged["harness_owned"])
+        self.assertNotIn("orca-bots", merged["harness_owned"])
+        self.assertTrue((tgt / ".agents/skills/alpha/SKILL.md").is_file())
+        self.assertFalse((tgt / ".agents/skills/orca-bots").exists())
+        rel_meta = json.loads((tgt / ".agents/carik-release.json").read_text(encoding="utf-8"))
+        self.assertIn("alpha", rel_meta["upstream_skills"])
+        self.assertNotIn("orca-bots", rel_meta["upstream_skills"])
 
         # Verify live repository public manifest remains isolated with retired: [] and 33 skills
         repo_root = Path(__file__).resolve().parents[4]
@@ -1362,6 +1369,7 @@ class UpdateCarikTest(unittest.TestCase):
             self.assertEqual(pub_data.get("retired"), [])
             self.assertEqual(len(pub_data.get("harness_owned", {})), 33)
             self.assertNotIn("subagents-management", pub_data.get("harness_owned", {}))
+            self.assertNotIn("orca-bots", pub_data.get("harness_owned", {}))
 
     def test_contradictory_source_manifest_rejected_with_absent_and_existing_dst(self) -> None:
         for has_dst_manifest in (False, True):
@@ -1667,6 +1675,7 @@ class UpdateCarikTest(unittest.TestCase):
         src = self.make_app_build_source("subagents-delivery-src")
         write(src / ".agents/SOUL.md", "FACTORY DEFAULT SOUL v2\n")
         write(src / ".agents/skills/subagents-management/SKILL.md", "---\nname: subagents-management\ndescription: Tier 2 skill.\n---\n\n# subagents-management\n")
+        write(src / ".agents/skills/orca-bots/SKILL.md", "---\nname: orca-bots\ndescription: Persistent Orca bot governance.\n---\n\n# orca-bots\n")
         host_cards = ("antigravity.md", "chatgpt-work.md", "claude-code.md", "orca-desktop.md")
         for card in host_cards:
             write(src / f".agents/skills/subagents-management/references/{card}", f"# {card}\n")
@@ -1674,6 +1683,12 @@ class UpdateCarikTest(unittest.TestCase):
         write(src / ".agents/skills/harness-aware/references/claude-code.md", "# Claude Code v2 (CLI & Code Tab)\n")
         manifest = json.loads((src / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
         manifest["harness_owned"]["subagents-management"] = {
+            "generated": "profile",
+            "live_data": [],
+            "profiles": ["app-build"],
+            "publish_user": False,
+        }
+        manifest["harness_owned"]["orca-bots"] = {
             "generated": "profile",
             "live_data": [],
             "profiles": ["app-build"],
@@ -1695,6 +1710,7 @@ class UpdateCarikTest(unittest.TestCase):
         applied = update_carik.run_update(tgt, src, False, None, True)
         self.assertEqual(applied["status"], "applied", applied)
         self.assertTrue((tgt / ".agents/skills/subagents-management/SKILL.md").is_file())
+        self.assertTrue((tgt / ".agents/skills/orca-bots/SKILL.md").is_file())
         for card in host_cards:
             self.assertTrue((tgt / f".agents/skills/subagents-management/references/{card}").is_file())
         self.assertEqual(
@@ -1705,8 +1721,10 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual((tgt / ".agents/SOUL.md").read_text(encoding="utf-8"), "# Owner Custom SOUL\n")
         merged_manifest = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
         self.assertIn("subagents-management", merged_manifest["harness_owned"])
+        self.assertIn("orca-bots", merged_manifest["harness_owned"])
         rel_meta = json.loads((tgt / ".agents/carik-release.json").read_text(encoding="utf-8"))
         self.assertIn("subagents-management", rel_meta["upstream_skills"])
+        self.assertIn("orca-bots", rel_meta["upstream_skills"])
 
     def _make_wave2_app_build_source(self, name: str) -> Path:
         src = self.make_app_build_source(name)
