@@ -678,6 +678,7 @@ class TestAssembleCarik(unittest.TestCase):
         manifest = json.loads((ROOT / "work" / "build" / "carik-manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(len(manifest["skills"]), 33)
         self.assertNotIn("subagents-management", manifest["skills"])
+        self.assertNotIn("orca-bots", manifest["skills"])
         overrides = manifest.get("skill_overrides", [])
         expected_override = {
             "src": "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py",

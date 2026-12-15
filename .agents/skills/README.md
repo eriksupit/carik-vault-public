@@ -1,7 +1,7 @@
 ---
 title: Portable Skill Store
 date: 2026-07-24
-updated: 2026-12-14
+updated: 2026-12-15
 type: documentation
 status: active
 tags:
@@ -63,9 +63,9 @@ python3 scripts/sync-skills.py --update-vault /absolute/vault/path --apply
 
 All local skills in this directory must conform to **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FORMAT.md)** as the sole Carik skill authoring standard: pure 2-field YAML frontmatter (`name` and `description <= 400` chars), `# <skill-name>` title, exactly 4 uniform sections (`## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`) in clear, concise English, native Python-free primary procedures (*Progressive Enhancement*), `0` `agents/openai.yaml` files, and `0` global dependencies.
 
-## Bundled Set (42 Active Local Skills)
+## Bundled Set (43 Active Local Skills)
 
-Summary of the 42 active local skills in `.agents/skills/`:
+Summary of the 43 active local skills in `.agents/skills/`:
 
 - **Daily Lay-User Workflows (11):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
@@ -74,7 +74,7 @@ Summary of the 42 active local skills in `.agents/skills/`:
 - **Indonesian Language & Open Formats (3):** `id-prose` (Indonesian prose audit and reconstruction), `markdown`, `canvas`. Permanent prose rules live in `writing-style/prose-writing-style.md` and the sole hard language gate is `fact_diff.py`.
 - **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
 - **Software Engineering (`app-build`, 4):** `architect`, `grill-with-docs`, `to-prd`, `extract-taste`.
-- **Factory Operations (4):** `pane-management`, `subagents-management` (`app-build` profile; read `.agents/skills/subagents-management/SKILL.md` directly when a host skill loader does not scan `.agents/skills/`), `deepseek-runner`, `branch-scope`.
+- **Factory Operations (5):** `pane-management`, `subagents-management` (`app-build` profile; read `.agents/skills/subagents-management/SKILL.md` directly when a host skill loader does not scan `.agents/skills/`), `orca-bots` (`app-build` profile; persistent cross-session Orca Desktop bot governance with strict report-only handback separate from Tier 1/Tier 2 Peer-Brains), `deepseek-runner`, `branch-scope`.
 - **Active commands (`../commands/`, 6 files):** `bootstrap.md`, `buat-vault.md`, `incident.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`.
 
 Domain — declared per profile in `profiles/<name>/profile.json` `bundled_skills`; both shipped profiles currently declare `[]`.

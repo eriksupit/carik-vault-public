@@ -31,7 +31,7 @@ Load this card only when `harness-aware` confirms an enclosing Orca Desktop sess
 ## Fault Handling & `orca bot` Boundary
 
 - **`EPERM` discipline:** `EPERM` on Orca runtime access is not proof of a dead Orca runtime. Never bypass permissions or restart Orca. Use a read-only engine-native fallback only if proven and authorized within the chosen flow; otherwise fall back to Solo/Tier 3 or stop and report `BLOCKED` if Orca Orchestration was explicitly required.
-- **`orca bot` exclusion (`SRC-2026-12-14-10`):** `orca bot` is cross-session external automation, never a Tier 2 run worker. Zero bot skills, bot dispatch, connectors, or bot probing are permitted in Wave 1.
+- **`orca bot` boundary (`SRC-2026-12-14-10`):** `orca bot` is persistent cross-session external automation governed by `orca-bots`, never a Tier 2 run worker (`worker-start`). Bot dispatch, connectors, and bot probing are out of scope for `subagents-management`.
 
 ## Honest Advisory Disclosure
 

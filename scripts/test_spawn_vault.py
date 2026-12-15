@@ -334,14 +334,16 @@ class TestSpawnVault(unittest.TestCase):
         policy_data = json.loads((target / ".agents" / "policy.json").read_text(encoding="utf-8"))
         self.assertEqual(policy_data.get("evidence_bearing"), [])
 
-        # 4. AGENTS.md is self-contained with 42 local skills and 5 operational invariants
+        # 4. AGENTS.md is self-contained with 43 local skills and 5 operational invariants
         agents_text = (target / "AGENTS.md").read_text(encoding="utf-8")
         for leaked in ("CORE_GOVERNANCE", "hatta", "vault-orientation", "summary-first-gate.py", "skill-gate.py"):
             self.assertNotIn(leaked.lower(), agents_text.lower(), f"AGENTS.md leaked forbidden string: {leaked}")
         child_skills = {p.parent.name for p in (target / ".agents" / "skills").glob("*/SKILL.md")}
-        self.assertEqual(42, len(child_skills))
+        self.assertEqual(43, len(child_skills))
         self.assertIn("subagents-management", child_skills)
         self.assertTrue((target / ".agents" / "skills" / "subagents-management" / "SKILL.md").is_file())
+        self.assertIn("orca-bots", child_skills)
+        self.assertTrue((target / ".agents" / "skills" / "orca-bots" / "SKILL.md").is_file())
         for host_card in ("antigravity.md", "chatgpt-work.md", "claude-code.md", "orca-desktop.md"):
             self.assertTrue(
                 (target / ".agents" / "skills" / "subagents-management" / "references" / host_card).is_file(),
@@ -389,7 +391,7 @@ class TestSpawnVault(unittest.TestCase):
 
     def test_agents_skill_parity_across_root_template_and_spawned(self):
         """Root AGENTS.md, app-build template AGENTS.md, and spawned AGENTS.md must match
-        the exact 42 local skills in .agents/skills/ (1:1) and remain free of legacy tokens."""
+        the exact 43 local skills in .agents/skills/ (1:1) and remain free of legacy tokens."""
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
@@ -397,7 +399,7 @@ class TestSpawnVault(unittest.TestCase):
             p.parent.name
             for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
         }
-        self.assertEqual(42, len(actual_skills))
+        self.assertEqual(43, len(actual_skills))
 
         target = self.temp_dir / "parity-vault"
         ok, msg = spawn_vault.spawn_vault(
@@ -436,7 +438,7 @@ class TestSpawnVault(unittest.TestCase):
 
     def test_manifest_skill_parity_source_and_spawned(self):
         """Source and spawned .agents/skills/manifest.json must match actual local
-        skills 1:1 (42 skills) with an empty global_only list."""
+        skills 1:1 (43 skills) with an empty global_only list."""
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
@@ -444,7 +446,7 @@ class TestSpawnVault(unittest.TestCase):
             p.parent.name
             for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
         }
-        self.assertEqual(42, len(actual_skills))
+        self.assertEqual(43, len(actual_skills))
 
         target = self.temp_dir / "manifest-parity-vault"
         ok, msg = spawn_vault.spawn_vault(
@@ -474,6 +476,16 @@ class TestSpawnVault(unittest.TestCase):
                     f"{label}: harness_owned mismatch against disk",
                 )
                 self.assertEqual(data.get("global_only"), [], f"{label}: global_only must be empty")
+                self.assertEqual(
+                    data["harness_owned"].get("orca-bots"),
+                    {
+                        "generated": "profile",
+                        "live_data": [],
+                        "profiles": ["app-build"],
+                        "publish_user": False,
+                    },
+                    f"{label}: orca-bots manifest metadata mismatch",
+                )
 
     def test_spawn_vault_unknown_profile_rejected(self):
         if spawn_vault is None:
@@ -521,7 +533,7 @@ class TestSpawnVault(unittest.TestCase):
 
         root_skills = {p.parent.name for p in (VAULT_ROOT / ".agents/skills").glob("*/SKILL.md")}
         child_skills = {p.parent.name for p in (target / ".agents/skills").glob("*/SKILL.md")}
-        self.assertEqual(42, len(child_skills))
+        self.assertEqual(43, len(child_skills))
         self.assertEqual(root_skills, child_skills)
 
         litter = [str(p.relative_to(target)) for p in target.rglob("*") if p.name in ("__pycache__", ".DS_Store") or p.suffix == ".pyc"]
@@ -602,10 +614,11 @@ class TestSpawnVault(unittest.TestCase):
         self.assertTrue(rel_meta_path.is_file())
         rel_meta = json.loads(rel_meta_path.read_text(encoding="utf-8"))
         self.assertEqual(rel_meta["profile"], "app-build")
-        self.assertEqual(len(rel_meta["upstream_skills"]), 42)
+        self.assertEqual(len(rel_meta["upstream_skills"]), 43)
         self.assertIn("owner-persona", rel_meta["upstream_skills"])
         self.assertIn("debt", rel_meta["upstream_skills"])
         self.assertIn("subagents-management", rel_meta["upstream_skills"])
+        self.assertIn("orca-bots", rel_meta["upstream_skills"])
         for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md", "PERSONA-PEMILIK.md", ".agents/SOUL.md", ".agents/Incidents.md", ".agents/incidents/", ".agents/Debt.md"):
             self.assertIn(protected, rel_meta["protected_user_paths"])
         self.assertNotIn(".agents/Debt.md", rel_meta["upstream_owned_paths"])
