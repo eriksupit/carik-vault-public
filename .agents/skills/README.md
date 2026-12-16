@@ -63,18 +63,13 @@ python3 scripts/sync-skills.py --update-vault /absolute/vault/path --apply
 
 All local skills in this directory must conform to **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FORMAT.md)** as the sole Carik skill authoring standard: pure 2-field YAML frontmatter (`name` and `description <= 400` chars), `# <skill-name>` title, exactly 4 uniform sections (`## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`) in clear, concise English, native Python-free primary procedures (*Progressive Enhancement*), `0` `agents/openai.yaml` files, and `0` global dependencies.
 
-## Bundled Set (43 Active Local Skills)
+## Bundled Set (43 Active Local Skills — 3-Category Taxonomy)
 
-Summary of the 43 active local skills in `.agents/skills/`:
+Every active local skill in `.agents/skills/manifest.json` carries a required `category` (`behavior`, `knowledge-work`, or `software-engineering`) and optional disjoint `secondary_categories`, verified by `python3 scripts/sync-skills.py --check`. Tie-break precedence for spanning skills: `behavior` -> `software-engineering` -> `knowledge-work`. Host/global, custom, retired, and `EPHEMERAL` scratch skills are excluded.
 
-- **Daily Lay-User Workflows (11):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
-- **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
-- **Integrity & Execution (5):** `anti-sycophancy`, `define-goal`, `goal`, `debate`, `incident`.
-- **Python-Free Session Continuity (7):** `bootstrap`, `closing`, `debt` (`app-build` profile), `handoff`, `session-log`, `orient`, `scratchpad`.
-- **Indonesian Language & Open Formats (3):** `id-prose` (Indonesian prose audit and reconstruction), `markdown`, `canvas`. Permanent prose rules live in `writing-style/prose-writing-style.md` and the sole hard language gate is `fact_diff.py`.
-- **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
-- **Software Engineering (`app-build`, 4):** `architect`, `grill-with-docs`, `to-prd`, `extract-taste`.
-- **Factory Operations (5):** `pane-management`, `subagents-management` (`app-build` profile; read `.agents/skills/subagents-management/SKILL.md` directly when a host skill loader does not scan `.agents/skills/`), `orca-bots` (`app-build` profile; persistent cross-session Orca Desktop bot governance with strict report-only handback separate from Tier 1/Tier 2 Peer-Brains), `deepseek-runner`, `branch-scope`.
+- **`behavior` (10 — all in 33-skill public package):** Cross-task epistemic, reasoning, and execution governance — `anti-sycophancy`, `brave`, `clarify`, `confidence`, `debate`, `define-goal`, `goal`, `incident`, `recommend`, `simplify`.
+- **`knowledge-work` (23 — all in 33-skill public package):** Non-coding vault workflows, prose/language, documents, browsing, visual/canvas output, and session continuity — `backup-drive`, `bootstrap`, `browsing`, `canvas`, `carik-guided-goal`, `closing`, `create-carik-skill`, `handoff`, `harness-aware`, `id-prose`, `make-pdf`, `markdown`, `notulen`, `orient`, `owner-persona`, `pdf-ocr`, `pdf-read`, `remember`, `scratchpad`, `session-log`, `show-visual`, `split-task`, `update-carik`.
+- **`software-engineering` (10 — factory & `app-build` only):** Code/architecture design, PRD/taste extraction, Git branch scope, engineering debt, and Tier 1/2/bot orchestration — `architect`, `branch-scope`, `debt`, `deepseek-runner`, `extract-taste`, `grill-with-docs`, `orca-bots`, `pane-management`, `subagents-management`, `to-prd`.
 - **Active commands (`../commands/`, 6 files):** `bootstrap.md`, `buat-vault.md`, `incident.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`.
 
 Domain — declared per profile in `profiles/<name>/profile.json` `bundled_skills`; both shipped profiles currently declare `[]`.

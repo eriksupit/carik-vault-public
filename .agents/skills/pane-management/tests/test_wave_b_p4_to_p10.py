@@ -244,7 +244,7 @@ esac
             )
             (bin_dir / "herdr").chmod(0o700)
 
-            state_dir = root / "records"
+            state_dir = root / ".agents/sessions/runs/wb/state"
             (state_dir / "sandbox").mkdir(parents=True)
             (state_dir / "briefs").mkdir(parents=True)
             (state_dir / "sandbox/wb-scout.sb").write_text("(version 1)\n(allow default)\n", encoding="utf-8")
@@ -260,8 +260,8 @@ esac
                 json.dumps(
                     {
                         "prefix": "wb",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/wb/state",
+                        "monitor": {"write": [".agents/sessions/runs/wb/state/"]},
                         "brains": [
                             {
                                 "id": "scout",
@@ -395,8 +395,8 @@ esac
             # 1. brief-schema validates safe cache_write, rejects protected/.git/monitor, keeps R0
             valid_roster = {
                 "prefix": "wb7",
-                "state_dir": ".agents/memory/wb7",
-                "monitor": {"write": [".agents/memory/wb7/"]},
+                "state_dir": ".agents/sessions/runs/wb7/state",
+                "monitor": {"write": [".agents/sessions/runs/wb7/state/"]},
                 "allowed_global_skills": ["poteto-mode"],
                 "brains": [
                     {
@@ -421,7 +421,7 @@ esac
             self.assertEqual(brief["risk_class"], "R0")
             self.assertEqual(brief["cache_write"], [".pytest_cache", "work/cache"])
 
-            for bad_cw in ([".git/"], [".agents/skills/"], [".agents/memory/wb7/sub/"]):
+            for bad_cw in ([".git/"], [".agents/skills/"], [".agents/sessions/runs/wb7/state/sub/"]):
                 bad_r = json.loads(json.dumps(valid_roster))
                 bad_r["brains"][0]["cache_write"] = bad_cw
                 self.assertTrue(BS.validate_roster_extensions(bad_r), f"expected rejection for cache_write={bad_cw}")
@@ -449,7 +449,7 @@ esac
             self.assertIn(f'(allow file-write* (subpath "{cw_dir.resolve()}"))', sb.stdout)
 
             # 3. audit-writes.sh ignores cache_write files while still catching unleased writes
-            state_dir = root / ".agents/memory/wb7"
+            state_dir = root / ".agents/sessions/runs/wb7/state"
             state_dir.mkdir(parents=True)
             head = subprocess.run(
                 ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
@@ -579,8 +579,8 @@ esac
             for bad_link in ("cachelink", "hooklink"):
                 roster = {
                     "prefix": "wbh2",
-                    "state_dir": ".agents/memory/wbh2",
-                    "monitor": {"write": [".agents/memory/wbh2/"]},
+                    "state_dir": ".agents/sessions/runs/wbh2/state",
+                    "monitor": {"write": [".agents/sessions/runs/wbh2/state/"]},
                     "allowed_global_skills": ["poteto-mode"],
                     "brains": [
                         {
@@ -626,8 +626,8 @@ esac
             # 1. brief-schema rejects cache_write overlapping another brain's write[]
             overlap_roster = {
                 "prefix": "wbm1",
-                "state_dir": ".agents/memory/wbm1",
-                "monitor": {"write": [".agents/memory/wbm1/"]},
+                "state_dir": ".agents/sessions/runs/wbm1/state",
+                "monitor": {"write": [".agents/sessions/runs/wbm1/state/"]},
                 "allowed_global_skills": ["poteto-mode"],
                 "brains": [
                     {"id": "w", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "Write", "write": ["work/a/"]},
@@ -639,8 +639,8 @@ esac
             # 2. brief-schema rejects cache_write matching git-tracked files
             tracked_roster = {
                 "prefix": "wbm1",
-                "state_dir": ".agents/memory/wbm1",
-                "monitor": {"write": [".agents/memory/wbm1/"]},
+                "state_dir": ".agents/sessions/runs/wbm1/state",
+                "monitor": {"write": [".agents/sessions/runs/wbm1/state/"]},
                 "allowed_global_skills": ["poteto-mode"],
                 "brains": [
                     {"id": "r", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "Read", "write": [], "cache_write": ["docs/"]},
@@ -650,7 +650,7 @@ esac
             self.assertTrue(any("git-tracked" in e for e in errs), errs)
 
             # 3. audit-writes.sh NEVER skips a git-tracked file even if listed under cache_write
-            state_dir = root / ".agents/memory/wbm1"
+            state_dir = root / ".agents/sessions/runs/wbm1/state"
             state_dir.mkdir(parents=True)
             head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
             (state_dir / "run.env").write_text(f"CWD={root}\nBASE_HEAD={head}\n", encoding="utf-8")
@@ -693,7 +693,7 @@ esac
                 ),
                 encoding="utf-8",
             )
-            state_dir = root / "records"
+            state_dir = root / ".agents/sessions/runs/wbm/state"
             (state_dir / "sandbox").mkdir(parents=True)
             (state_dir / "briefs").mkdir(parents=True)
             (state_dir / "pane-map.md").write_text(
@@ -706,8 +706,8 @@ esac
             roster = root / "roster.json"
             orig_roster_obj = {
                 "prefix": "wbm",
-                "state_dir": "records",
-                "monitor": {"write": ["records/"]},
+                "state_dir": ".agents/sessions/runs/wbm/state",
+                "monitor": {"write": [".agents/sessions/runs/wbm/state/"]},
                 "brains": [
                     {
                         "id": "scout",
@@ -815,7 +815,7 @@ esac
                 ),
                 encoding="utf-8",
             )
-            state_dir = root / "records"
+            state_dir = root / ".agents/sessions/runs/agf/state"
             (state_dir / "sandbox").mkdir(parents=True)
             (state_dir / "briefs").mkdir(parents=True)
             (state_dir / "sandbox/agf-scout.sb").write_text("(version 1)\n(allow default)\n", encoding="utf-8")
@@ -831,8 +831,8 @@ esac
                 json.dumps(
                     {
                         "prefix": "agf",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/agf/state",
+                        "monitor": {"write": [".agents/sessions/runs/agf/state/"]},
                         "brains": [
                             {
                                 "id": "scout",
@@ -984,8 +984,8 @@ esac
                         json.dumps(
                             {
                                 "prefix": "agf",
-                                "state_dir": "records",
-                                "monitor": {"write": ["records/"]},
+                                "state_dir": ".agents/sessions/runs/agf/state",
+                                "monitor": {"write": [".agents/sessions/runs/agf/state/"]},
                                 "brains": [
                                     {
                                         "id": "scout",

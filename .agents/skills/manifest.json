@@ -2,11 +2,13 @@
   "global_only": [],
   "harness_owned": {
     "anti-sycophancy": {
+      "category": "behavior",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "architect": {
+      "category": "software-engineering",
       "generated": "profile",
       "live_data": [],
       "profiles": [
@@ -15,36 +17,43 @@
       "publish_user": false
     },
     "backup-drive": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "bootstrap": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "branch-scope": {
+      "category": "software-engineering",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "brave": {
+      "category": "behavior",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "browsing": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "canvas": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "carik-guided-goal": {
+      "category": "knowledge-work",
       "generated": "profile",
       "live_data": [],
       "profiles": [
@@ -53,31 +62,37 @@
       "publish_user": false
     },
     "clarify": {
+      "category": "behavior",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "closing": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "confidence": {
+      "category": "behavior",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "create-carik-skill": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "debate": {
+      "category": "behavior",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "debt": {
+      "category": "software-engineering",
       "generated": "profile",
       "live_data": [],
       "profiles": [
@@ -86,16 +101,19 @@
       "publish_user": false
     },
     "deepseek-runner": {
+      "category": "software-engineering",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "define-goal": {
+      "category": "behavior",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "extract-taste": {
+      "category": "software-engineering",
       "generated": "profile",
       "live_data": [],
       "profiles": [
@@ -104,51 +122,61 @@
       "publish_user": false
     },
     "goal": {
+      "category": "behavior",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "grill-with-docs": {
+      "category": "software-engineering",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "handoff": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "harness-aware": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "id-prose": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "incident": {
+      "category": "behavior",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "make-pdf": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "markdown": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "notulen": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "orca-bots": {
+      "category": "software-engineering",
       "generated": "profile",
       "live_data": [],
       "profiles": [
@@ -157,66 +185,79 @@
       "publish_user": false
     },
     "orient": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "owner-persona": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "pane-management": {
+      "category": "software-engineering",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "pdf-ocr": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "pdf-read": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "recommend": {
+      "category": "behavior",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "remember": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "scratchpad": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "session-log": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "show-visual": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "simplify": {
+      "category": "behavior",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "split-task": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false
     },
     "subagents-management": {
+      "category": "software-engineering",
       "generated": "profile",
       "live_data": [],
       "profiles": [
@@ -225,6 +266,7 @@
       "publish_user": false
     },
     "to-prd": {
+      "category": "software-engineering",
       "generated": "profile",
       "live_data": [],
       "profiles": [
@@ -233,6 +275,7 @@
       "publish_user": false
     },
     "update-carik": {
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
       "publish_user": false

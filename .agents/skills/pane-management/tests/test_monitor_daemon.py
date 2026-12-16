@@ -50,7 +50,8 @@ def _sample_contract(run_id: str = "demo") -> dict:
 def _sample_roster(prefix: str = "demo") -> dict:
     return {
         "prefix": prefix,
-        "monitor": {"write": []},
+        "state_dir": f".agents/sessions/runs/{prefix}/state",
+        "monitor": {"write": [f".agents/sessions/runs/{prefix}/state/"]},
         "brains": [
             {"id": "a", "engine": "omp", "skills": ["brave"], "objective": "A", "write": ["work/a/"], "effects": []},
             {"id": "b", "engine": "pi", "skills": ["brave"], "objective": "B", "write": ["work/b/"], "effects": []},
@@ -575,6 +576,68 @@ class TestMonitorDaemon(unittest.TestCase):
                 self.assertEqual(daemon._is_process_exited_fn.__name__, "is_process_exited")
             finally:
                 daemon.close()
+        finally:
+            if old_env is None:
+                os.environ.pop("PM_DENY_HERDR_SOCK", None)
+            else:
+                os.environ["PM_DENY_HERDR_SOCK"] = old_env
+
+    def test_high5_build_cli_daemon_reconciles_pane_map_against_roster_state_dir(self) -> None:
+        roster_path = self.repo / "roster.json"
+        _write_json(roster_path, self.roster)
+        # Stale legacy map under .agents/memory/demo/pane-map.md must NOT bind when roster is canonical
+        legacy_map = self.repo / ".agents" / "memory" / self.run_id / "pane-map.md"
+        legacy_map.parent.mkdir(parents=True)
+        legacy_map.write_text("# stale legacy\n", encoding="utf-8")
+
+        old_env = os.environ.get("PM_DENY_HERDR_SOCK")
+        os.environ["PM_DENY_HERDR_SOCK"] = "1"
+        try:
+            ns_bad = argparse.Namespace(
+                repo_root=self.repo,
+                run_id=self.run_id,
+                roster=roster_path,
+                contract=None,
+                pane_map=legacy_map,
+                post_budget=48,
+                poll_interval=0.5,
+                cache_home=self.cache_home,
+                brains_json=None,
+                max_respawns=1,
+                once=True,
+            )
+            with self.assertRaisesRegex(ValueError, "does not match roster state_dir"):
+                MD.build_cli_daemon(ns_bad, sandbox_check_fn=lambda: False)
+
+            # HIGH 5: Wrong filename in canonical state_dir must be rejected
+            wrong_name = self.repo / ".agents" / "sessions" / "runs" / self.run_id / "state" / "other.md"
+            wrong_name.parent.mkdir(parents=True, exist_ok=True)
+            wrong_name.write_text("# wrong name\n", encoding="utf-8")
+            ns_wrong_name = argparse.Namespace(**{**vars(ns_bad), "pane_map": wrong_name})
+            with self.assertRaisesRegex(ValueError, "does not match roster state_dir"):
+                MD.build_cli_daemon(ns_wrong_name, sandbox_check_fn=lambda: False)
+
+            # HIGH 5: Symlinked ancestor of expected_state_dir must be rejected BEFORE .resolve()
+            hijack_dir = self.repo / ".agents" / "memory" / "hijack-state"
+            hijack_dir.mkdir(parents=True, exist_ok=True)
+            (hijack_dir / "pane-map.md").write_text("# hijacked\n", encoding="utf-8")
+            sym_run = "symdemo"
+            sym_roster = dict(self.roster, prefix=sym_run, state_dir=f".agents/sessions/runs/{sym_run}/state")
+            sym_roster_path = self.repo / "sym-roster.json"
+            _write_json(sym_roster_path, sym_roster)
+            sym_run_dir = self.repo / ".agents" / "sessions" / "runs" / sym_run
+            sym_run_dir.mkdir(parents=True, exist_ok=True)
+            (sym_run_dir / "state").symlink_to(hijack_dir)
+            ns_sym_sd = argparse.Namespace(**{**vars(ns_bad), "run_id": sym_run, "roster": sym_roster_path, "pane_map": None})
+            with self.assertRaisesRegex(ValueError, "symlink component"):
+                MD.build_cli_daemon(ns_sym_sd, sandbox_check_fn=lambda: False)
+
+            # HIGH 5: Per-brain pane_map_path override outside roster state_dir must be rejected
+            brains_bad = self.repo / "brains-bad.json"
+            _write_json(brains_bad, [{"id": "demo-a", "pane_map_path": str(legacy_map)}])
+            ns_per_brain = argparse.Namespace(**{**vars(ns_bad), "pane_map": None, "brains_json": brains_bad})
+            with self.assertRaisesRegex(ValueError, "per-brain pane_map_path"):
+                MD.build_cli_daemon(ns_per_brain, sandbox_check_fn=lambda: False)
         finally:
             if old_env is None:
                 os.environ.pop("PM_DENY_HERDR_SOCK", None)

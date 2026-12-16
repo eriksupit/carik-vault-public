@@ -206,10 +206,43 @@ def _default_herdr_pane_probe(pane_id: str) -> dict[str, Any]:
     return {"agent_status": "unknown", "alive": True}
 
 
+def _assert_no_symlink_components(base_root: pathlib.Path, rel_path: pathlib.PurePosixPath, *, label: str) -> pathlib.Path:
+    """Walk each component of `rel_path` under `base_root` and reject any symlink component BEFORE `.resolve()`."""
+    cur = base_root
+    for part in rel_path.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"{label} contains symlink component: {cur}")
+    return cur
+
+
+def _validate_pane_map_path(
+    candidate: pathlib.Path,
+    expected_state_dir: pathlib.Path,
+    *,
+    label: str = "pane-map",
+) -> pathlib.Path:
+    """Validate that a pane-map path is non-symlink (no symlink ancestors/leaf), exact filename `pane-map.md`, inside `expected_state_dir`."""
+    if ".." in candidate.parts:
+        raise ValueError(f"{label} must not contain parent traversal: {candidate}")
+    if candidate.is_symlink():
+        raise ValueError(f"{label} must not be a symlink: {candidate}")
+    cur_parent = candidate.parent
+    if cur_parent.is_symlink():
+        raise ValueError(f"{label} parent must not be a symlink: {cur_parent}")
+    resolved = candidate.resolve()
+    if resolved.parent != expected_state_dir or resolved.name != "pane-map.md":
+        raise ValueError(
+            f"{label} {candidate} does not match roster state_dir {expected_state_dir / 'pane-map.md'}"
+        )
+    return resolved
+
+
 def _make_herdr_process_exited_fn(
     registered_brains: list[str],
     *,
     pane_map_path: pathlib.Path | None = None,
+    expected_state_dir: pathlib.Path | None = None,
     brains_cfg: list[dict[str, Any]] | None = None,
     pane_get_fn: Callable[[str], dict[str, Any]] | None = None,
     resolve_pane_fn: Callable[[str], str | None] | None = None,
@@ -220,13 +253,29 @@ def _make_herdr_process_exited_fn(
     """
     hh = WD._load_herdr_helpers()
     by_id = {str(b.get("id") or ""): b for b in (brains_cfg or []) if isinstance(b, dict)}
+    if expected_state_dir is not None:
+        for b_cfg in by_id.values():
+            if b_cfg.get("pane_map_path"):
+                _validate_pane_map_path(
+                    pathlib.Path(b_cfg["pane_map_path"]),
+                    expected_state_dir,
+                    label=f"per-brain pane_map_path ({b_cfg.get('id')})",
+                )
     get_pane = pane_get_fn or _default_herdr_pane_probe
 
     def _resolve(brain_id: str) -> str | None:
         if resolve_pane_fn is not None:
             return resolve_pane_fn(brain_id)
         cfg = by_id.get(brain_id, {})
-        pm = pathlib.Path(cfg["pane_map_path"]) if cfg.get("pane_map_path") else pane_map_path
+        if cfg.get("pane_map_path"):
+            pm_raw = pathlib.Path(cfg["pane_map_path"])
+            pm = (
+                _validate_pane_map_path(pm_raw, expected_state_dir, label=f"per-brain pane_map_path ({brain_id})")
+                if expected_state_dir is not None
+                else pm_raw
+            )
+        else:
+            pm = pane_map_path
         return hh.resolve_pane_id(
             brain_id,
             pane_map_path=pm,
@@ -1197,20 +1246,34 @@ def build_cli_daemon(args: argparse.Namespace, *, sandbox_check_fn: Callable[[],
     if args.brains_json is not None:
         repair_brains = json.loads(args.brains_json.read_text(encoding="utf-8"))
 
+    # HIGH 5: Reconcile explicit/default pane-map strictly against roster state_dir (allowing legacy reads only for verified legacy runs)
+    real_repo = args.repo_root.resolve()
+    roster_sd_raw = roster.get("state_dir") if isinstance(roster, dict) else None
+    if not isinstance(roster_sd_raw, str) or not roster_sd_raw.strip():
+        raise ValueError("roster missing non-empty state_dir")
+    roster_sd = pathlib.PurePosixPath(roster_sd_raw.strip().rstrip("/"))
+    if roster_sd.is_absolute() or ".." in roster_sd.parts:
+        raise ValueError(f"unsafe roster state_dir: {roster_sd_raw!r}")
+    sd_posix = roster_sd.as_posix()
+    canonical_sd = f".agents/sessions/runs/{args.run_id}/state"
+    legacy_sd = f".agents/memory/{args.run_id}"
+    if sd_posix.casefold() not in (canonical_sd.casefold(), legacy_sd.casefold()):
+        raise ValueError(f"roster state_dir {sd_posix!r} must match {canonical_sd!r} (or verified legacy {legacy_sd!r})")
+    _assert_no_symlink_components(real_repo, roster_sd, label="roster state_dir")
+    expected_state_dir = (real_repo / sd_posix).resolve()
+    expected_map = expected_state_dir / "pane-map.md"
+
     pane_map_path = args.pane_map
-    if pane_map_path is None:
-        for cand in (
-            args.repo_root.resolve() / ".agents" / "memory" / args.run_id / "pane-map.md",
-            args.repo_root.resolve() / ".agents" / "sessions" / "runs" / args.run_id / "pane-map.md",
-        ):
-            if cand.is_file():
-                pane_map_path = cand
-                break
+    if pane_map_path is not None:
+        pane_map_path = _validate_pane_map_path(pane_map_path, expected_state_dir, label="explicit --pane-map")
+    elif expected_map.is_file() and not expected_map.is_symlink():
+        pane_map_path = _validate_pane_map_path(expected_map, expected_state_dir, label="default pane-map")
 
     registered = _extract_registered_brains(roster)
     is_process_exited_fn = _make_herdr_process_exited_fn(
         registered,
         pane_map_path=pane_map_path,
+        expected_state_dir=expected_state_dir,
         brains_cfg=repair_brains,
     )
 

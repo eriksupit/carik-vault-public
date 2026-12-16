@@ -14,6 +14,7 @@ from pathlib import Path
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_DESCRIPTION_LENGTH = 1024
 IDENTITY_FILES = ("app.json", "appearance.json", "core-plugins.json")
+SKILL_CATEGORIES = frozenset({"behavior", "knowledge-work", "software-engineering"})
 
 
 class SkillValidationError(ValueError):
@@ -210,14 +211,220 @@ def require_harness_role(root: Path) -> None:
         raise SkillValidationError("publication must run from the canonical harness, not a generated snapshot")
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    obj: dict[str, object] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        obj[key] = value
+    return obj
+
+
 def load_manifest(path: Path) -> dict[str, object]:
     try:
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        manifest = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
+    except (OSError, ValueError, json.JSONDecodeError) as error:
         raise SkillValidationError(f"{path}: invalid manifest: {error}") from error
     if manifest.get("schema_version") != 1 or not isinstance(manifest.get("harness_owned"), dict):
         raise SkillValidationError(f"{path}: unsupported manifest structure")
     return manifest
+
+
+def parse_agents_skill_roster(agents_path: Path) -> tuple[set[str], list[str]]:
+    """Extract backticked skill names under `## 3. Active Skill Roster` in AGENTS.md.
+
+    Returns (unique_names, duplicate_names).
+    """
+    if not agents_path.is_file():
+        return set(), []
+    text = agents_path.read_text(encoding="utf-8")
+    m = re.search(r"^##\s+3\.\s+Active Skill Roster\b.*$", text, re.MULTILINE)
+    if not m:
+        return set(), []
+    tail = text[m.end() :]
+    next_h2 = re.search(r"^##\s+", tail, re.MULTILINE)
+    section = tail[: next_h2.start()] if next_h2 else tail
+    seen: set[str] = set()
+    dups: list[str] = []
+    for line in section.splitlines():
+        if not line.lstrip().startswith("- "):
+            continue
+        for token in re.findall(r"`([a-z0-9]+(?:-[a-z0-9]+)*)`", line):
+            if token in seen:
+                dups.append(token)
+            seen.add(token)
+    return seen, dups
+
+
+def validate_skill_categories(
+    root: Path,
+    manifest: dict[str, object],
+    project: list[SkillRecord],
+) -> list[Diagnostic]:
+    """Validate 3-category skill classification and exact-set roster coverage.
+
+    - In canonical harness vaults (`store_role(root) == "harness"`), `category` is required on
+      every `harness_owned` skill and exact-set coverage is enforced across:
+      (1) 43 factory set: `AGENTS.md §3 == installed */SKILL.md == factory manifest.json`;
+      (2) 33 participant set (when `work/build/carik-source/.agents/skills/manifest.json` and
+          `work/build/carik-manifest.json` exist): `carik-source manifest.json == carik-manifest.json`
+          subset of factory with identical categories (whenever participant manifest declares categories).
+    - In older/custom generated vaults where no skill declares `category`, remains backward-compatible;
+      if any skill declares `category` or `secondary_categories`, validates every declared entry strictly.
+    """
+    diagnostics: list[Diagnostic] = []
+    mpath = root / ".agents" / "skills" / "manifest.json"
+    harness_owned = manifest.get("harness_owned", {})
+    if not isinstance(harness_owned, dict):
+        return diagnostics
+    retired = set(manifest.get("retired", []))
+    is_harness = store_role(root) == "harness"
+
+    def _validate_entry_categories(
+        entry_name: str,
+        rule_obj: object,
+        target_path: Path,
+        *,
+        require_category: bool,
+    ) -> None:
+        if not isinstance(rule_obj, dict):
+            diagnostics.append(
+                Diagnostic("error", "invalid-skill-entry", target_path, f"{entry_name}: manifest entry must be a JSON object")
+            )
+            return
+        cat = rule_obj.get("category")
+        if cat is None:
+            if require_category:
+                diagnostics.append(Diagnostic("error", "missing-skill-category", target_path, f"{entry_name}: missing required category"))
+        elif not isinstance(cat, str) or cat not in SKILL_CATEGORIES:
+            diagnostics.append(
+                Diagnostic(
+                    "error",
+                    "invalid-skill-category",
+                    target_path,
+                    f"{entry_name}: invalid category {cat!r} (must be one of {sorted(SKILL_CATEGORIES)})",
+                )
+            )
+        if "secondary_categories" in rule_obj:
+            sec = rule_obj["secondary_categories"]
+            if not isinstance(sec, list):
+                diagnostics.append(Diagnostic("error", "invalid-secondary-category", target_path, f"{entry_name}: secondary_categories must be a list"))
+            else:
+                seen_sec: set[str] = set()
+                for item in sec:
+                    if not isinstance(item, str) or item not in SKILL_CATEGORIES:
+                        diagnostics.append(
+                            Diagnostic("error", "invalid-secondary-category", target_path, f"{entry_name}: invalid secondary category {item!r}")
+                        )
+                    elif item == cat:
+                        diagnostics.append(
+                            Diagnostic("error", "invalid-secondary-category", target_path, f"{entry_name}: secondary_categories must not repeat primary category {cat!r}")
+                        )
+                    elif item in seen_sec:
+                        diagnostics.append(
+                            Diagnostic("error", "invalid-secondary-category", target_path, f"{entry_name}: duplicate secondary category {item!r}")
+                        )
+                    else:
+                        seen_sec.add(item)
+
+    # In canonical harness vaults, category is required on every skill.
+    # Outside canonical harness (older/custom generated vaults), validate per-entry whenever declared
+    # without forcing uncategorized legacy entries to fail.
+    for name, rule in sorted(harness_owned.items()):
+        _validate_entry_categories(name, rule, mpath, require_category=is_harness)
+
+    # Exact-set coverage check 1: manifest harness_owned == installed active */SKILL.md
+    manifest_names = set(harness_owned.keys())
+    disk_names = {r.name for r in project if r.owner != "retired"}
+    missing_on_disk = sorted(manifest_names - disk_names)
+    extra_on_disk = sorted(disk_names - manifest_names)
+    if missing_on_disk:
+        diagnostics.append(
+            Diagnostic("error", "skill-roster-coverage-mismatch", mpath, f"manifest skills missing on disk: {', '.join(missing_on_disk)}")
+        )
+    if extra_on_disk:
+        diagnostics.append(
+            Diagnostic("error", "skill-roster-coverage-mismatch", mpath, f"disk skills missing from manifest: {', '.join(extra_on_disk)}")
+        )
+
+    if is_harness:
+        agents_path = root / "AGENTS.md"
+        if not agents_path.is_file():
+            diagnostics.append(
+                Diagnostic("error", "missing-canonical-file", agents_path, "canonical harness is missing AGENTS.md")
+            )
+        else:
+            agents_names, agents_dups = parse_agents_skill_roster(agents_path)
+            if agents_dups:
+                diagnostics.append(
+                    Diagnostic("error", "duplicate-roster-skill", agents_path, f"duplicate skill(s) in AGENTS.md §3: {', '.join(sorted(set(agents_dups)))}")
+                )
+            if agents_names != manifest_names:
+                only_agents = sorted(agents_names - manifest_names)
+                only_manifest = sorted(manifest_names - agents_names)
+                detail = []
+                if not agents_names:
+                    detail.append("AGENTS.md §3 Active Skill Roster is empty or missing")
+                if only_agents:
+                    detail.append(f"only in AGENTS.md: {', '.join(only_agents)}")
+                if only_manifest:
+                    detail.append(f"only in manifest.json: {', '.join(only_manifest)}")
+                diagnostics.append(
+                    Diagnostic("error", "skill-roster-coverage-mismatch", agents_path, "; ".join(detail))
+                )
+
+        # Exact-set coverage check 2: participant set parity (fail-closed if canonical build/participant files missing)
+        part_manifest_path = root / "work" / "build" / "carik-source" / ".agents" / "skills" / "manifest.json"
+        carik_manifest_path = root / "work" / "build" / "carik-manifest.json"
+        if not part_manifest_path.is_file():
+            diagnostics.append(
+                Diagnostic("error", "missing-canonical-file", part_manifest_path, "canonical harness is missing participant manifest.json")
+            )
+        if not carik_manifest_path.is_file():
+            diagnostics.append(
+                Diagnostic("error", "missing-canonical-file", carik_manifest_path, "canonical harness is missing work/build/carik-manifest.json")
+            )
+        if part_manifest_path.is_file() and carik_manifest_path.is_file():
+            try:
+                part_manifest = load_manifest(part_manifest_path)
+                carik_cfg = json.loads(carik_manifest_path.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
+            except (SkillValidationError, OSError, ValueError, json.JSONDecodeError) as exc:
+                diagnostics.append(Diagnostic("error", "invalid-participant-manifest", part_manifest_path, str(exc)))
+            else:
+                part_owned = part_manifest.get("harness_owned", {})
+                part_names = set(part_owned.keys()) if isinstance(part_owned, dict) else set()
+                cfg_skills_raw = carik_cfg.get("skills", [])
+                cfg_skills = set(cfg_skills_raw) if isinstance(cfg_skills_raw, list) else set()
+                if len(cfg_skills) != len(cfg_skills_raw):
+                    diagnostics.append(Diagnostic("error", "duplicate-participant-skill", carik_manifest_path, "duplicate skill in carik-manifest.json skills[]"))
+                if part_names != cfg_skills:
+                    diagnostics.append(
+                        Diagnostic(
+                            "error",
+                            "participant-roster-mismatch",
+                            part_manifest_path,
+                            f"carik-source manifest != carik-manifest.json skills[] (diff={sorted(part_names ^ cfg_skills)})",
+                        )
+                    )
+                unknown_in_factory = sorted(part_names - manifest_names)
+                if unknown_in_factory:
+                    diagnostics.append(
+                        Diagnostic("error", "participant-roster-mismatch", part_manifest_path, f"participant skills absent from factory manifest: {', '.join(unknown_in_factory)}")
+                    )
+                for pname, prule in sorted(part_owned.items()):
+                    _validate_entry_categories(pname, prule, part_manifest_path, require_category=True)
+                    pcat = prule.get("category") if isinstance(prule, dict) else None
+                    fcat = harness_owned.get(pname, {}).get("category") if isinstance(harness_owned.get(pname), dict) else None
+                    if pcat in SKILL_CATEGORIES and fcat and pcat != fcat:
+                        diagnostics.append(Diagnostic("error", "participant-category-mismatch", part_manifest_path, f"{pname}: participant category {pcat!r} != factory {fcat!r}"))
+                    elif pcat == "software-engineering":
+                        diagnostics.append(Diagnostic("error", "participant-category-mismatch", part_manifest_path, f"{pname}: software-engineering skill must not ship in public participant set"))
+
+    for rname in sorted(retired):
+        if rname in manifest_names:
+            diagnostics.append(Diagnostic("error", "retired-in-harness-owned", mpath, f"retired skill {rname} must not appear in harness_owned"))
+
+    return diagnostics
 
 
 def _declared_owner(name: str, source_owner: str, manifest: dict[str, object]) -> str:

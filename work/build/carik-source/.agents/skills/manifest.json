@@ -4,167 +4,200 @@
     "anti-sycophancy": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "behavior"
     },
     "backup-drive": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "bootstrap": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "brave": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "behavior"
     },
     "browsing": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "canvas": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "carik-guided-goal": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "clarify": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "behavior"
     },
     "closing": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "confidence": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "behavior"
     },
     "create-carik-skill": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "debate": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "behavior"
     },
     "define-goal": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "behavior"
     },
     "goal": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "behavior"
     },
     "handoff": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "harness-aware": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "id-prose": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "incident": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "behavior"
     },
     "make-pdf": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "markdown": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "notulen": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "orient": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "owner-persona": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "pdf-ocr": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "pdf-read": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "recommend": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "behavior"
     },
     "remember": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "scratchpad": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "session-log": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "show-visual": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "simplify": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "behavior"
     },
     "split-task": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     },
     "update-carik": {
       "generated": "universal",
       "publish_user": false,
-      "live_data": []
+      "live_data": [],
+      "category": "knowledge-work"
     }
   },
   "namespace_patterns": {

@@ -217,7 +217,7 @@ esac
             subprocess.run(["/usr/bin/git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
             base_head = subprocess.check_output(["/usr/bin/git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
 
-            state_dir = repo / ".agents/memory/r1"
+            state_dir = repo / ".agents/sessions/runs/r1/state"
             state_dir.mkdir(parents=True)
             (state_dir / "run.env").write_text(f"CWD={repo}\nBASE_HEAD={base_head}\n", encoding="utf-8")
             (state_dir / "baseline.tsv").write_text("", encoding="utf-8")
@@ -226,8 +226,8 @@ esac
                 json.dumps(
                     {
                         "prefix": "r1",
-                        "state_dir": ".agents/memory/r1",
-                        "monitor": {"write": [".agents/memory/r1/"]},
+                        "state_dir": ".agents/sessions/runs/r1/state",
+                        "monitor": {"write": [".agents/sessions/runs/r1/state/"]},
                         "brains": [
                             {"id": "worker", "engine": "omp", "skills": ["brave"], "objective": "work", "write": ["work/a/"]},
                             {"id": "reviewer", "engine": "omp", "skills": ["brave"], "objective": "review", "write": []},

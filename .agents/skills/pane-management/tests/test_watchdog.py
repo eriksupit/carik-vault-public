@@ -519,7 +519,7 @@ class TestWatchdog(unittest.TestCase):
 class TestWatchdogPaneMapDiscovery(unittest.TestCase):
     def _make_fixture(self, tmp: str, *, run_id: str = "cvp-test"):
         root = pathlib.Path(tmp).resolve()
-        state_dir = root / ".agents" / "memory" / run_id
+        state_dir = root / ".agents" / "sessions" / "runs" / run_id / "state"
         state_dir.mkdir(parents=True)
         for bid in (f"{run_id}-worker", f"{run_id}-scout"):
             (root / ".agents" / "sessions" / "runs" / run_id / bid / "posts").mkdir(parents=True)
@@ -538,7 +538,7 @@ class TestWatchdogPaneMapDiscovery(unittest.TestCase):
             json.dumps(
                 {
                     "prefix": run_id,
-                    "state_dir": f".agents/memory/{run_id}",
+                    "state_dir": f".agents/sessions/runs/{run_id}/state",
                     "brains": [
                         {"id": "worker", "engine": "agy"},
                         {"id": "scout", "engine": "omp"},
@@ -682,12 +682,12 @@ class TestWatchdogPaneMapDiscovery(unittest.TestCase):
             self.assertFalse((bad_root / ".agents" / "sessions" / "runs" / run_id / "monitor").exists())
 
             # Roster engine mismatch rejected
-            bad_roster = root / ".agents" / "memory" / run_id / "bad-roster.json"
+            bad_roster = root / ".agents" / "sessions" / "runs" / run_id / "state" / "bad-roster.json"
             bad_roster.write_text(
                 json.dumps(
                     {
                         "prefix": run_id,
-                        "state_dir": f".agents/memory/{run_id}",
+                        "state_dir": f".agents/sessions/runs/{run_id}/state",
                         "brains": [
                             {"id": "worker", "engine": "omp"},  # mismatch: map has agy
                             {"id": "scout", "engine": "omp"},
@@ -705,7 +705,7 @@ class TestWatchdogPaneMapDiscovery(unittest.TestCase):
                 )
 
             # Zero verified peers rejected
-            none_map = root / ".agents" / "memory" / run_id / "none-map.md"
+            none_map = root / ".agents" / "sessions" / "runs" / run_id / "state" / "none-map.md"
             none_map.write_text(
                 f"# {run_id} pane map\n\n"
                 "| Brain | Pane | Engine | Model | Scoped Skills | Write boundary | Launch check | Handshake |\n"

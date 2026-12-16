@@ -40,7 +40,7 @@
     {"src": "work/build/carik-source/docs/03-KATALOG-SKILL-VAULT.md", "dst": "docs/03-KATALOG-SKILL-VAULT.md"},
     {"src": "work/build/carik-source/.gitignore", "dst": ".gitignore"},
     {"src": ".obsidian/app.json", "dst": ".obsidian/app.json", "validate_json": true},
-    {"src": ".obsidian/appearance.json", "dst": ".obsidian/appearance.json", "validate_json": true},
+    {"src": "work/build/carik-source/obsidian-appearance.json", "dst": ".obsidian/appearance.json", "validate_json": true},
     {"src": ".obsidian/core-plugins.json", "dst": ".obsidian/core-plugins.json", "validate_json": true},
     {"src": "work/build/carik-source/.agents/Memory.md", "dst": ".agents/Memory.md"},
     {"src": "work/build/carik-source/.agents/Context.md", "dst": ".agents/Context.md"},

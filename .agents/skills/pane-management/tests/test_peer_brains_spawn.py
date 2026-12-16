@@ -129,8 +129,8 @@ class TestPeerBrainsSpawn(unittest.TestCase):
                 json.dumps(
                     {
                         "prefix": "pb",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/pb/state",
+                        "monitor": {"write": [".agents/sessions/runs/pb/state/"]},
                         "allowed_global_skills": ["poteto-mode", "ponytail"],
                         "brains": [
                             {
@@ -172,14 +172,15 @@ class TestPeerBrainsSpawn(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
-            brief_md = (root / "records/briefs/pb-brain-a.md").read_text(encoding="utf-8")
+            brief_md = (root / ".agents/sessions/runs/pb/state/briefs/pb-brain-a.md").read_text(encoding="utf-8")
             self.assertIn("# Session Brief: pb-brain-a", brief_md)
             self.assertIn("`poteto-mode`", brief_md)
             self.assertIn("`ponytail`", brief_md)
             self.assertNotIn("Role card", brief_md)
             self.assertNotIn("sub-agent", brief_md)
             self.assertNotIn("Your supervisor is", brief_md)
-            self.assertFalse((root / "records/roles").exists())
+            self.assertFalse((root / ".agents/sessions/runs/pb/state/roles").exists())
+            self.assertFalse((root / ".agents/memory").exists(), "new pane run must write nothing under .agents/memory/")
 
             handshake = (root / "handshake.txt").read_text(encoding="utf-8")
             self.assertIn("Session Brief", handshake)
@@ -187,13 +188,58 @@ class TestPeerBrainsSpawn(unittest.TestCase):
             self.assertNotIn("role card", handshake.lower())
 
             # H6/R4: Project-hardened non-floor profile denies credentials & .config/gh on non-git brains
-            sb_profile = (root / "records/sandbox/pb-brain-a.sb").read_text(encoding="utf-8")
+            sb_profile = (root / ".agents/sessions/runs/pb/state/sandbox/pb-brain-a.sb").read_text(encoding="utf-8")
             self.assertIn(".ssh", sb_profile)
             self.assertIn(".config/gh", sb_profile)
             self.assertIn("Library/LaunchAgents", sb_profile)
             self.assertNotIn(".config/gh/hosts.yml", sb_profile)
 
-            # P5-APPROVAL: one-shot contract consumption rejects replay on second launch
+            # HIGH 5: Stale state_dir (run.env present) must be refused BEFORE contract consumption
+            stale_reuse = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), "--contract", str(contract_path), str(roster_path)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(stale_reuse.returncode, 2, stale_reuse.stderr + stale_reuse.stdout)
+            self.assertIn("stale state_dir", stale_reuse.stderr)
+
+            # P5-APPROVAL: stale pane-map.md alone also refused before contract consumption
+            (root / ".agents/sessions/runs/pb/state/run.env").unlink()
+            (root / ".agents/sessions/runs/pb/state/baseline.tsv").unlink()
+            stale_map_only = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), "--contract", str(contract_path), str(roster_path)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(stale_map_only.returncode, 2, stale_map_only.stderr + stale_map_only.stdout)
+            self.assertIn("pane-map.md", stale_map_only.stderr)
+
+            # P5-APPROVAL: one-shot contract consumption rejects replay on clean state_dir
+            (root / ".agents/sessions/runs/pb/state/pane-map.md").unlink()
+            # HIGH 5: symlinked state/roster.json in stdin mode must be refused before contract consumption
+            outside_target = root / "outside-roster.json"
+            outside_target.write_text("ORIGINAL\n", encoding="utf-8")
+            (root / ".agents/sessions/runs/pb/state/roster.json").symlink_to(outside_target)
+            stdin_linked = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), "--contract", str(contract_path), "-"],
+                input=roster_path.read_text(encoding="utf-8"),
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(stdin_linked.returncode, 2, stdin_linked.stderr + stdin_linked.stdout)
+            self.assertIn("roster.json", stdin_linked.stderr)
+            self.assertEqual(outside_target.read_text(encoding="utf-8"), "ORIGINAL\n")
+            (root / ".agents/sessions/runs/pb/state/roster.json").unlink()
+
             replay = subprocess.run(
                 ["/bin/bash", str(SPAWN_SH), "--contract", str(contract_path), str(roster_path)],
                 cwd=root,
@@ -237,8 +283,8 @@ esac
                 json.dumps(
                     {
                         "prefix": "ag",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/ag/state",
+                        "monitor": {"write": [".agents/sessions/runs/ag/state/"]},
                         "allowed_global_skills": ["poteto-mode"],
                         "brains": [
                             {
@@ -280,7 +326,7 @@ esac
                 check=False,
             )
             self.assertEqual(res_live.returncode, 0, res_live.stdout + res_live.stderr)
-            prof_text = (root / "records/sandbox/ag-brain-a.sb").read_text(encoding="utf-8")
+            prof_text = (root / ".agents/sessions/runs/ag/state/sandbox/ag-brain-a.sb").read_text(encoding="utf-8")
             self.assertIn('(deny file-write* (subpath "/"))', prof_text)
             self.assertIn(f'(allow file-read* (subpath "{home}/Library/Keychains"))', prof_text)
             self.assertIn('(allow mach-lookup (global-name "com.apple.SecurityServer")', prof_text)
@@ -297,6 +343,44 @@ esac
             )
             self.assertEqual(res_bad.returncode, 1)
             self.assertIn("PM_SBPL_FLOOR must be 0 or 1", res_bad.stderr)
+
+    def test_spawn_rejects_memory_state_dir_before_mkdir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            bin_dir = _make_stub_bin(root)
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", TEST_ENGINE="omp", HERDR_ENV="1", HERDR_PANE_ID="p1")
+            rpath = root / "bad-mem-roster.json"
+            rpath.write_text(
+                json.dumps(
+                    {
+                        "prefix": "pb",
+                        "state_dir": ".agents/memory/pb",
+                        "monitor": {"write": [".agents/memory/pb/"]},
+                        "allowed_global_skills": ["poteto-mode"],
+                        "brains": [
+                            {
+                                "id": "brain-a",
+                                "engine": "omp",
+                                "skills": ["brave", "poteto-mode"],
+                                "objective": "Reject memory state_dir",
+                                "write": [],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), str(rpath)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+            self.assertIn(".agents/memory/", res.stderr)
+            self.assertFalse((root / ".agents/memory").exists(), "spawn must reject before mkdir")
 
     def test_run_start_supports_spawn_flag_and_zero_legacy_role_card_text(self) -> None:
         run_start_text = RUN_START_SH.read_text(encoding="utf-8")

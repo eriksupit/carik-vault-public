@@ -80,8 +80,18 @@ errors=$(jq -r '
       (if ($r.prefix | type) != "string" or ($r.prefix | test("^[a-z][a-z0-9]*(-[a-z0-9]+)*$") | not)
         then "prefix must be lowercase kebab-case" else empty end),
       (if ($r.state_dir | pathok) | not then "state_dir must be a relative path inside the project" else empty end),
+      (if ($r.state_dir | type) == "string" and ($r.prefix | type) == "string" then
+         ($r.state_dir | ascii_downcase | sub("^\\./"; "") | sub("/+$"; "")) as $sd
+         | if ($sd == ".agents/memory" or ($sd | startswith(".agents/memory/"))) then
+             "state_dir must not target .agents/memory/ (use .agents/sessions/runs/\($r.prefix)/state)"
+           elif ($sd != (".agents/sessions/runs/" + ($r.prefix | ascii_downcase) + "/state")) then
+             "state_dir must equal .agents/sessions/runs/\($r.prefix)/state (got \($r.state_dir | tojson))"
+           else empty end
+       else empty end),
       (if ($r.monitor.write | type) != "array" or ($r.monitor.write | length) == 0
         then "monitor.write must be a non-empty array" else empty end),
+      (if ([$r.monitor.write[]? | strings | ascii_downcase | sub("^\\./"; "") | sub("/+$"; "")] | any(. == ".agents/memory" or startswith(".agents/memory/")))
+        then "monitor.write must not target .agents/memory/" else empty end),
       (if ($r.brains | type) != "array" or ($r.brains | length) < 1 or ($r.brains | length) > 8
         then "brains must contain 1-8 entries (4 per tab, 2 tabs max)" else empty end),
       (if ([$r.monitor.write[]? | strings | ascii_downcase | sub("^\\./"; "") | sub("/+$"; "")] | any(. == ".git" or startswith(".git/")))
@@ -143,7 +153,21 @@ if [ -z "$errors" ]; then
       fi
     done
   done
-  sd=$(pm_resolve "$(jq -r '.state_dir' "$roster")") inside=0
+  sd_raw=$(jq -r '.state_dir' "$roster")
+  sd_clean=${sd_raw#./}; sd_clean=${sd_clean%/}
+  cur_sd="$cwd" sd_sym=0
+  IFS='/' read -r -a sd_parts <<<"$sd_clean"
+  for part in "${sd_parts[@]}"; do
+    cur_sd="$cur_sd/$part"
+    if [ -L "$cur_sd" ]; then
+      errors+=$'\n'"state_dir contains symlink component: $sd_raw"
+      sd_sym=1; break
+    fi
+  done
+  sd=$(pm_resolve "$sd_raw") inside=0
+  if [ "$sd_sym" -eq 0 ] && [ "$sd" != "$cwd/$sd_clean" ]; then
+    errors+=$'\n'"state_dir resolved path differs from lexical path: $sd_raw"
+  fi
   for ((i = 0; i < ${#paths[@]}; i++)); do
     [ "${owners[$i]}" = monitor ] || continue
     { [ "$sd" = "${paths[$i]}" ] || [ "${sd#"${paths[$i]}"/}" != "$sd" ]; } && inside=1
@@ -259,6 +283,28 @@ if [ -z "$errors" ] && [ -f "$BRIEF_SCHEMA_PY" ]; then
   m1_errs=$(python3 -B "$BRIEF_SCHEMA_PY" --repo-root "$cwd" --validate-roster "$roster" 2>&1) || errors+=$'\n'"$m1_errs"
   errors=$(sed '/^$/d' <<<"$errors")
 fi
+if [ -z "$errors" ] && [ $dry_run -eq 0 ]; then
+  sd_check=$(jq -r '.state_dir' "$roster" | sed 's:^\./::; s:/*$::')
+  for stale_art in run.env baseline.tsv pane-map.md; do
+    if [ -e "$cwd/$sd_check/$stale_art" ] || [ -L "$cwd/$sd_check/$stale_art" ]; then
+      errors+=$'\n'"stale state_dir $sd_check already contains prior run artifact ($stale_art); refuse reuse before contract consumption"
+    fi
+  done
+  if [ -L "$cwd/$sd_check/roster.json" ]; then
+    errors+=$'\n'"state_dir/roster.json must not be a symlink: $cwd/$sd_check/roster.json"
+  elif [ $from_stdin -eq 1 ] && [ -e "$cwd/$sd_check/roster.json" ]; then
+    errors+=$'\n'"stale state_dir $sd_check already contains roster.json; refuse stdin overwrite before contract consumption"
+  fi
+  for sub_d in briefs sandbox; do
+    sub_p="$cwd/$sd_check/$sub_d"
+    if [ -L "$sub_p" ]; then
+      errors+=$'\n'"state_dir/$sub_d must not be a symlink: $sub_p"
+    elif [ -d "$sub_p" ] && find "$sub_p" -type l -print -quit 2>/dev/null | grep -q .; then
+      errors+=$'\n'"state_dir/$sub_d contains symlinked descendant: $sub_p"
+    fi
+  done
+  errors=$(sed '/^$/d' <<<"$errors")
+fi
 if [ -z "$errors" ] && [ -n "$contract_file" ] && [ $dry_run -eq 0 ]; then
   c_errs=$(python3 -B "$MONITOR_PY" --repo-root "$cwd" --run-id "$prefix" --contract "$contract_file" --verify-approved 2>&1) || errors+=$'\n'"$c_errs"
   errors=$(sed '/^$/d' <<<"$errors")
@@ -368,6 +414,30 @@ acquire_spawn_lock() {
 }
 acquire_spawn_lock
 
+# HIGH 5: Revalidate stale artifacts AND linked descendants INSIDE the spawn lock BEFORE consuming approval
+for stale_art in run.env baseline.tsv pane-map.md; do
+  if [ -e "$cwd/$state_dir/$stale_art" ] || [ -L "$cwd/$state_dir/$stale_art" ]; then
+    die "stale state_dir $state_dir already contains $stale_art; refuse reuse before contract consumption"
+  fi
+done
+if [ -L "$cwd/$state_dir/roster.json" ]; then
+  die "state_dir/roster.json must not be a symlink: $cwd/$state_dir/roster.json"
+fi
+if [ $from_stdin -eq 1 ] && [ -e "$cwd/$state_dir/roster.json" ]; then
+  die "stale state_dir $state_dir already contains roster.json; refuse stdin overwrite before contract consumption"
+fi
+for sub_d in briefs sandbox; do
+  sub_p="$cwd/$state_dir/$sub_d"
+  if [ -L "$sub_p" ]; then
+    die "state_dir/$sub_d must not be a symlink: $sub_p"
+  fi
+  if [ -d "$sub_p" ]; then
+    if find "$sub_p" -type l -print -quit 2>/dev/null | grep -q .; then
+      die "state_dir/$sub_d contains symlinked descendant: $sub_p"
+    fi
+  fi
+done
+
 # One-shot contract consumption (P5-APPROVAL): prevent replay of an already-consumed contract on a second launch
 if [ -n "$contract_file" ]; then
   python3 -B "$MONITOR_PY" --repo-root "$cwd" --run-id "$prefix" --contract "$contract_file" --consume-approved >/dev/null ||
@@ -383,8 +453,28 @@ if [ "$PM_DENY_HERDR_SOCK" = "1" ]; then
   mkdir -p "$monitor_dir" && chmod 700 "$monitor_dir" || die "cannot create monitor directory $monitor_dir"
 fi
 if [ $from_stdin -eq 1 ]; then
-  cp "$roster" "$state_dir/roster.json" || die "cannot persist the roster to $state_dir/roster.json"
-  roster="$state_dir/roster.json"
+  python3 -B -c '
+import os, pathlib, secrets, sys
+src = pathlib.Path(sys.argv[1]).read_bytes()
+dst = pathlib.Path(sys.argv[2])
+if dst.is_symlink() or dst.exists():
+    raise SystemExit(f"refusing to overwrite existing/linked {dst}")
+tmp = dst.parent / f".roster.{os.getpid()}.{secrets.token_hex(6)}.tmp"
+flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+fd = os.open(tmp, flags, 0o600)
+try:
+    with os.fdopen(fd, "wb") as f:
+        f.write(src)
+        f.flush()
+        os.fsync(f.fileno())
+    os.link(tmp, dst)
+finally:
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+' "$roster" "$cwd/$state_dir/roster.json" || die "cannot persist the roster no-clobber to $state_dir/roster.json"
+  roster="$cwd/$state_dir/roster.json"
 fi
 
 # Render canonical Session Briefs (.json + .md) via brief-schema.py
