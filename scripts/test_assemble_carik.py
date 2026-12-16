@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -51,6 +52,23 @@ FORBIDDEN_HOST_TOOL_BYTES = (
     b"carik-brain-write",
     b"brain-lease-guard",
 )
+
+
+def sterility_content(member: str, content: bytes) -> bytes:
+    """Exclude only the two exact, non-operative fit disclosures, not whole files."""
+    relative = member.removeprefix('carik-vault/')
+    if relative == '.agents/skills/harness-aware/SKILL.md':
+        content = content.replace(b'Check `orca-bots` only where installed.', b'', 1)
+    elif relative == '.agents/skills/harness-aware/references/subagent-brief-template.md':
+        disclosure = (
+            b'Where the factory Claude adapter is installed, preserve `CANONICAL_AGENT_TYPES = '
+            b'{"carik-brain-read", "carik-brain-write"}`; redteam uses read. Only the corresponding '
+            b'`.claude/agents/carik-brain-read.md` and `.claude/agents/carik-brain-write.md` are eligible '
+            b'for missing-file restoration under the factory/app-build fit policy. '
+            b'Participant vaults require neither file and never create them.'
+        )
+        content = content.replace(disclosure, b'', 1)
+    return content.lower()
 
 
 def is_private_owner_file(name: str) -> bool:
@@ -147,7 +165,7 @@ class TestAssembleCarik(unittest.TestCase):
                     f"Private owner file in committed ZIP: {n}",
                 )
                 if not info.is_dir():
-                    raw_lower = zf.read(info).lower()
+                    raw_lower = sterility_content(n, zf.read(info))
                     for tok in FORBIDDEN_HOST_TOOL_BYTES:
                         self.assertNotIn(
                             tok,
@@ -271,7 +289,7 @@ class TestAssembleCarik(unittest.TestCase):
         for p in sorted(TARGET.rglob("*")):
             if p.is_file():
                 rel = p.relative_to(TARGET).as_posix()
-                raw_lower = p.read_bytes().lower()
+                raw_lower = sterility_content(rel, p.read_bytes())
                 for tok in FORBIDDEN_HOST_TOOL_BYTES:
                     self.assertNotIn(
                         tok,
@@ -281,7 +299,7 @@ class TestAssembleCarik(unittest.TestCase):
         with zipfile.ZipFile(ZIP_OUT, "r") as zf:
             for info in zf.infolist():
                 if not info.is_dir():
-                    raw_lower = zf.read(info).lower()
+                    raw_lower = sterility_content(info.filename, zf.read(info))
                     for tok in FORBIDDEN_HOST_TOOL_BYTES:
                         self.assertNotIn(
                             tok,
@@ -674,7 +692,44 @@ class TestAssembleCarik(unittest.TestCase):
             for leak in leaks:
                 self.assertIn(leak, msg)
 
-    def test_wave2_public_zip_pin_and_exact_baseline_sha256_parity(self) -> None:
+    def test_verify_zip_rejects_harness_even_when_staged(self) -> None:
+        assembler = self._import_assembler()
+        for member in ('.agents/harness/', '.agents/harness/pi.md', '.agents/harness/nested/x.md',
+                       '.agents/HARNESS/host.md', 'nested/.agents/harness/x.md'):
+            with self.subTest(member=member), tempfile.TemporaryDirectory() as tmp:
+                package = Path(tmp) / 'package'
+                path = package / member
+                if member.endswith('/'):
+                    path.mkdir(parents=True)
+                else:
+                    path.parent.mkdir(parents=True)
+                    path.write_text('local evidence')
+                archive = Path(tmp) / 'release.zip'
+                assembler._build_deterministic_zip(package, archive, 'carik-vault', (2026, 1, 1, 0, 0, 0))
+                with self.assertRaisesRegex(ValueError, 'harness'):
+                    assembler._verify_zip(archive, package, 'carik-vault')
+
+    def test_participant_fit_has_no_factory_heal_instructions(self) -> None:
+        self._run_assemble()
+        action = r'\b(?:heal|create|restore|install|wire|add|enable|register|generate)\b'
+        target = r'(?:carik-brain-|brain-lease-guard\.py)'
+        forbidden = re.compile(fr'{action}.*?{target}|{target}.*?{action}', re.I)
+        for unsafe in ('Create .claude/agents/carik-brain-read.md', 'Wire brain-lease-guard.py'):
+            self.assertRegex(unsafe, forbidden)
+        skill = TARGET / '.agents/skills/harness-aware'
+        refs = sorted((skill / 'references').rglob('*.md'))
+        self.assertIn(skill / 'references/subagent-brief-template.md', refs)
+        with zipfile.ZipFile(ZIP_OUT) as archive:
+            for path in [skill / 'SKILL.md', *refs]:
+                member = 'carik-vault/' + path.relative_to(TARGET).as_posix()
+                text = archive.read(member).decode('utf-8')
+                for sentence in re.split(r'(?<=[.!?])\s+|\n\s*[-*] ', text):
+                    sentence = ' '.join(sentence.split())
+                    # Negated actions are prohibitions, not participant setup steps.
+                    self.assertNotRegex(re.sub(rf'\b(?:never|do not|must not) {action}', '',
+                                               sentence, flags=re.I), forbidden, member)
+
+    def test_route_a_member_delta_and_public_updater_pin(self) -> None:
         manifest = json.loads((ROOT / "work" / "build" / "carik-manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(len(manifest["skills"]), 33)
         self.assertNotIn("subagents-management", manifest["skills"])
@@ -688,14 +743,24 @@ class TestAssembleCarik(unittest.TestCase):
         pinned_src = ROOT / expected_override["src"]
         self.assertTrue(pinned_src.is_file(), f"Missing pinned public update_carik.py snapshot: {pinned_src}")
 
-        expected_sha = "2c5fdb78ffb294c2e162d3401d5983fcfed52657fcb2804334ef53fe64937182"
+        # T0 ZIP 2c5fdb78ffb294c2e162d3401d5983fcfed52657fcb2804334ef53fe64937182.
+        # Reverse only the approved delta, then compare the complete sorted name→digest map.
+        # This includes directory entries and works without Git history or a second ZIP.
+        old_hashes = {
+            '.agents/SOUL.md': '9189a277f3aaf68cd9782af6682a3d39e7c15721705fe29d7dd2a69480ffe028',
+            'AGENTS.md': '2758680956b99d1b8ab259da471fc98c360642b6a7b08ae8516da828e97b69dc',
+            '.gitignore': '32eda2bc789e8b12b66fba1eb22662ea8fd400bf5128a0dbc03d4822d46335df',
+            '.agents/skills/harness-aware/SKILL.md': 'ec8e7642b81855b406a5864793d42be76cfae320047145829b73d919e10e487f',
+            '.agents/hooks/git-scope-guard.py': '96086d3e72e557d1660c8a26e04e66201a8d9fb9a3c06590d9ed9a39c0db9090',
+            'docs/03-KATALOG-SKILL-VAULT.md': 'd5014d1f58f445a717309d4043dd9064b468f502e4812f10dcfe9bc42ce920bc',
+            '.agents/skills/harness-aware/references/codex-cli.md': 'b8a4221da35831c42352dbc291f91d410c0a887b5c6c8aef22801f12ccddbe55',
+            '.agents/skills/harness-aware/references/codex-desktop.md': '17af4fcd55720b600cb6459a8381802bda23e5ce565c4b2006594aa086027f08',
+            '.agents/skills/harness-aware/references/antigravity-cli.md': 'f157bb97df46add449d37fc3dfbfe203f3425221bdb4df4c89ffdc3faaa240d4',
+            '.agents/skills/harness-aware/references/omp-pi-and-others.md': '9c48d72e7a15a57c96361fde2449bbe687bb8a8d27c6464f416201b6e9346ca3',
+        }
         self.assertIsNotNone(INITIAL_COMMITTED_ZIP_BYTES, f"Missing committed release ZIP: {ZIP_OUT}")
         assert INITIAL_COMMITTED_ZIP_BYTES is not None
-        self.assertEqual(
-            hashlib.sha256(INITIAL_COMMITTED_ZIP_BYTES).hexdigest(),
-            expected_sha,
-            "Captured INITIAL_COMMITTED_ZIP_BYTES must match exact baseline SHA-256",
-        )
+        expected_sha = hashlib.sha256(INITIAL_COMMITTED_ZIP_BYTES).hexdigest()
         with zipfile.ZipFile(io.BytesIO(INITIAL_COMMITTED_ZIP_BYTES), "r") as zf_init:
             init_names = zf_init.namelist()
             self.assertEqual(len(init_names), len(set(init_names)), "Initial committed ZIP must contain no duplicate entries")
@@ -708,13 +773,29 @@ class TestAssembleCarik(unittest.TestCase):
         rebuilt_sha = self._run_assemble()
         actual_rebuilt_bytes = ZIP_OUT.read_bytes()
         actual_rebuilt_sha = hashlib.sha256(actual_rebuilt_bytes).hexdigest()
-        self.assertEqual(rebuilt_sha, expected_sha, "Assembler-reported SHA-256 must match exact baseline SHA-256")
-        self.assertEqual(actual_rebuilt_sha, expected_sha, "Rebuilt ZIP bytes on disk must match exact baseline SHA-256")
+        self.assertEqual(rebuilt_sha, actual_rebuilt_sha)
+        self.assertEqual(actual_rebuilt_sha, expected_sha, 'Rebuild must match the committed release')
         with zipfile.ZipFile(io.BytesIO(actual_rebuilt_bytes), "r") as zf:
             names = zf.namelist()
             self.assertEqual(len(names), len(set(names)), "Rebuilt ZIP must contain no duplicate entries")
             skill_mds = [n for n in names if n.startswith("carik-vault/.agents/skills/") and n.endswith("/SKILL.md")]
             self.assertEqual(len(skill_mds), 33)
+            self.assertEqual({n.split('/')[3] for n in skill_mds}, set(manifest['skills']))
+            self.assertTrue(all(n.startswith('carik-vault/') for n in names))
+            members = {n.removeprefix('carik-vault/'): hashlib.sha256(zf.read(n)).hexdigest() for n in names}
+            added = '.agents/skills/harness-aware/references/subagent-brief-template.md'
+            self.assertIn(added, members)
+            self.assertEqual(zf.read('carik-vault/' + added), (ROOT / added).read_bytes())
+            del members[added]
+            for name, digest in old_hashes.items():
+                self.assertIn(name, members)
+                self.assertNotEqual(members[name], digest, f'Missing Route A change: {name}')
+                src = ROOT / name if name.startswith('.agents/') else ROOT / 'work/build/carik-source' / name
+                self.assertEqual(zf.read('carik-vault/' + name), src.read_bytes(), name)
+                members[name] = digest
+            self.assertEqual(hashlib.sha256(json.dumps(members, sort_keys=True).encode()).hexdigest(),
+                             'b437e121397f24304d32d677b70a5494dd5f2b9bc4b0289809071bf6aef63dc8',
+                             'Unexpected changed, added or removed member outside Route A')
             self.assertEqual(
                 zf.read("carik-vault/.claude/settings.json"),
                 (ROOT / "work/build/carik-source/.claude/settings.json").read_bytes(),
@@ -740,7 +821,8 @@ class TestSpawnVaultPersonaProtection(unittest.TestCase):
             src.mkdir()
             for name in (*spellings, *allowed):
                 (src / name).write_text("content", encoding="utf-8")
-            ignored = sv.COPY_IGNORE(str(src), list(spellings) + list(allowed))
+            names: list[str] = [*spellings, *allowed]
+            ignored = sv.COPY_IGNORE(str(src), names)
             for spelling in spellings:
                 with self.subTest(spelling=spelling):
                     self.assertIn(spelling, ignored)

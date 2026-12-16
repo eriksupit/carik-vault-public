@@ -79,9 +79,9 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **Batas pengaman:** Pencatatan dan pembacaan aturan tidak memerlukan Python atau terminal. Di aplikasi tanpa hook, agen membaca aturan sebagai teks dan tidak ada pemblokiran otomatis. Di CLI atau editor yang menjalankan hook `PreToolUse` dengan Python, pemblokiran hanya berlaku jika panggilan alat cocok dengan kondisi teknis perintah atau jalur yang telah Anda setujui. Catatan teks biasa tidak memblokir tindakan.
 
 ### 11b. `harness-aware` `[Berkala]`
-- **Fungsi:** Mendeteksi apakah agen sedang berjalan di CLI atau Desktop App/ADE (100% bebas-Python), lalu memuat tepat 1 kartu referensi resmi vendor di `.agents/skills/harness-aware/references/` agar agen mengetahui kapabilitas nyata (hook, *subagent*, akses folder, terminal) dan memilih mode delegasi `.agents/SOUL.md` secara jujur.
-- **Kapan dipakai:** Pada orientasi awal sesi, saat berpindah aplikasi AI, atau ketika ingin memastikan fitur apa saja yang didukung aplikasi aktif.
-- **Contoh kalimat pemicu:** `"Cek harness: aplikasi apa ini dan kapabilitas apa yang aktif?"`
+- **Fungsi:** Agen mengenali aplikasi yang aktif dan membaca satu kartu referensi tanpa mengubah berkas. Mode `harness-aware fit` memeriksa sembilan aspek kecocokan, lalu meminta persetujuanmu untuk setiap perubahan lokal, termasuk catatan di `.agents/harness/<host>.md`. Kedua mode bisa berjalan tanpa Python.
+- **Kapan dipakai:** Saat memulai sesi atau berganti aplikasi. Gunakan `fit` jika ingin memeriksa dan menyesuaikan vault dengan aplikasi itu.
+- **Contoh kalimat pemicu:** `"Cek harness: aplikasi apa ini?"` atau `"Jalankan harness-aware fit dan tunjukkan usulan perubahannya."`
 
 ## Kelompok 2: Tuas Penalaran Inti (5 Skill)
 

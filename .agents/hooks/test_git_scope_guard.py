@@ -10,6 +10,26 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 GUARD = ROOT / ".agents" / "hooks" / "git-scope-guard.py"
 
 class TestGitScopeGuard(unittest.TestCase):
+    def test_private_harness_paths_and_cached_commit(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(['git', 'init', '-q'], cwd=tmp, check=True)
+            record = Path(tmp) / '.agents/harness/x.md'
+            record.parent.mkdir(parents=True)
+            record.write_text('fixture')
+            for command in ('git add -f .agents/harness/x.md', 'git add .agents/HARNESS/x.md',
+                            'cd .agents && git add harness/x.md', 'git add .agents/harness',
+                            'git add nested/.agents/Harness', 'git add nested/.agents/harness/x.md',
+                            'git commit -m fixture'):
+                with self.subTest(command=command):
+                    if command.startswith('git commit'):
+                        subprocess.run(['git', 'add', '-f', '.agents/harness/x.md'], cwd=tmp, check=True)
+                    result = subprocess.run([sys.executable, '-B', str(GUARD)], cwd=tmp,
+                        input=json.dumps({'tool_name': 'Bash', 'tool_input': {'command': command}}),
+                        text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn('private-path release fence', result.stderr)
+
     def test_blocks_broad_add(self):
         commands = [
             "git add .",

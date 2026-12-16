@@ -64,6 +64,7 @@ def _add_worktree(repo: Path, wt_path: Path, branch: str) -> Path:
 class _LeaseFixtureMixin:
     def _make_repo(self) -> Path:
         td = tempfile.TemporaryDirectory()
+        assert isinstance(self, unittest.TestCase)
         self.addCleanup(td.cleanup)
         repo = Path(td.name).resolve() / "repo"
         repo.mkdir()
@@ -455,7 +456,7 @@ class EnvelopeAndIdentityTest(_LeaseFixtureMixin, unittest.TestCase):
             2,
         )
 
-        # Malformed selector -> fail closed
+        # Malformed selector -> managed actor still fails closed
         (sel_dir / "sess-bad.json").write_text("{not-json", encoding="utf-8")
         self.assertEqual(
             self._run_guard(
@@ -463,12 +464,88 @@ class EnvelopeAndIdentityTest(_LeaseFixtureMixin, unittest.TestCase):
                 {
                     "hook_event_name": "PreToolUse",
                     "session_id": "sess-bad",
+                    "agent_id": "a-bad",
+                    "agent_type": "carik-brain-write",
                     "tool_name": "Write",
                     "tool_input": {"file_path": str(repo / "README.md")},
                 },
             ).returncode,
             2,
         )
+
+
+class CoordinatorSurvivalTest(_LeaseFixtureMixin, unittest.TestCase):
+    def setUp(self):
+        self.repo = self._make_repo()
+        self.selector = self._write_selector(self.repo, "sess-1")
+        self.roster, digest = self._write_roster(self.repo)
+        self.amap = self._write_agent_map(self.repo, digest)
+        self.cleanup = f"rm -- {self.selector.relative_to(self.repo)}"
+
+    def check_tool(self, tool, command="git status", **identity):
+        return self._run_guard(self.repo, {
+            "hook_event_name": "PreToolUse", "session_id": "sess-1",
+            "tool_name": tool, "tool_input": {"command": command}, **identity,
+        })
+
+    def check_broken(self):
+        before = self.selector.read_bytes()
+        for tool in ("Bash", "Write", "Edit", "NotebookEdit", "Task", "Agent"):
+            with self.subTest(tool=tool):
+                result = self.check_tool(tool)
+                self.assertEqual(result.returncode, 2 if tool in ("Task", "Agent") else 0)
+                self.assertIn(self.cleanup, result.stderr)
+        for actor in ("carik-brain-read", "carik-brain-write"):
+            with self.subTest(actor=actor):
+                result = self.check_tool("Write", agent_id="a1", agent_type=actor)
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn(self.cleanup, result.stderr)
+        self.assertEqual(before, self.selector.read_bytes())
+
+    def test_missing_roster(self):
+        self.roster.unlink()
+        self.check_broken()
+
+    def test_missing_agent_map(self):
+        self.amap.unlink()
+        self.check_broken()
+
+    def test_malformed_roster(self):
+        self.roster.write_text("{")
+        self.check_broken()
+
+    def test_malformed_agent_map(self):
+        self.amap.write_text("{}")
+        self.check_broken()
+
+    def test_digest_mismatch(self):
+        self._write_agent_map(self.repo, "0" * 64)
+        self.check_broken()
+
+    def test_malformed_selector(self):
+        self.selector.write_text("{")
+        self.check_broken()
+
+    def test_wrong_order_teardown(self):
+        shutil.rmtree(self.roster.parent)
+        for command in ("git status", "git commit", "git push --dry-run"):
+            with self.subTest(command=command):
+                self.assertEqual(self.check_tool("Bash", command).returncode, 0)
+        self.check_broken()
+
+    def test_unsafe_authority_files_never_pass(self):
+        for path in (self.selector, self.roster, self.amap):
+            backup = path.rename(path.with_suffix(".bak"))
+            for create in (lambda: path.symlink_to(backup), lambda: os.link(backup, path),
+                           lambda: os.mkfifo(path)):
+                create()
+                for identity in ({}, {"agent_id": "a1", "agent_type": "carik-brain-write"}):
+                    self.assertEqual(self.check_tool("Bash", **identity).returncode, 2)
+                path.unlink()
+            backup.rename(path)
+        shutil.rmtree(self.selector.parent)
+        self.selector.parent.touch()
+        self.assertEqual(self.check_tool("Bash").returncode, 2)
 
 
 class StateAndLifecycleTest(_LeaseFixtureMixin, unittest.TestCase):

@@ -273,6 +273,25 @@ esac
             self.assertIn("OK .agents/sessions/runs/r1/monitor/ledger.jsonl -> monitor", ok.stdout)
             self.assertIn("OK work/a/out.txt -> worker", ok.stdout)
 
+            # Even an otherwise leased fit record must not be staged or committed.
+            config = json.loads(roster.read_text())
+            config['brains'][0]['write'].append('.agents/harness/')
+            roster.write_text(json.dumps(config))
+            record = repo / '.agents/harness/x.md'
+            record.parent.mkdir(parents=True)
+            record.write_text('fixture')
+            for args, marker in [(['add', '-f', '.agents/harness/x.md'], 'staged private path'),
+                                 (['commit', '-qm', 'fixture'], 'commit')]:
+                with self.subTest(action=args[0]):
+                    subprocess.run(['/usr/bin/git', *args], cwd=repo, check=True)
+                    audit = subprocess.run(['/bin/bash', str(AUDIT_WRITES_SH), str(roster)],
+                                           cwd=repo, env=env, capture_output=True, text=True)
+                    self.assertEqual(audit.returncode, 5, audit.stdout + audit.stderr)
+                    self.assertIn('VIOLATION ' + marker, audit.stdout)
+                    self.assertIn('private path .agents/harness/x.md', audit.stdout)
+            new_head = subprocess.check_output(['/usr/bin/git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+            (state_dir / 'run.env').write_text(f'CWD={repo}\nBASE_HEAD={new_head}\n')
+
             # Unleased / cross-brain write (unknown brain run dir + unleased work/b) -> VIOLATION exit 5
             stray_run = repo / ".agents/sessions/runs/r1/r1-intruder/posts/0001.json"
             stray_run.parent.mkdir(parents=True)

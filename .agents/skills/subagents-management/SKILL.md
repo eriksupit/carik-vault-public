@@ -1,21 +1,30 @@
 ---
 name: subagents-management
 description: >-
-  Coordinate Tier 2 native desktop/IDE subagents (Antigravity, ChatGPT Work, Claude Code, Orca Desktop) through one owner-approved roster, Session Briefs, blind initial positions, and full diff audits with honest advisory bounds. Use when the owner explicitly requests a team or parallel subagents outside Herdr.
+  Coordinate Tier 2 native desktop/IDE subagents (Antigravity, ChatGPT Work, Claude Code, Orca Desktop) through one owner-approved roster, Session Briefs, blind initial positions, and full diff audits with honest advisory bounds. Use to propose delegation outside Herdr and dispatch only after explicit owner consent.
 ---
 
 # subagents-management
 
 ## Purpose
 
-Coordinate Tier 2 native desktop and IDE subagents under Carik's `Session + Skills` paradigm using a single Python-free Markdown governance contract. Apply this skill only when the owner explicitly asks for a team or parallel subagents outside Tier 1 Herdr (`pane-management` + `sandbox-exec`), the active host exposes verified native subagent lifecycle operations, and `.agents/skills/subagents-management/SKILL.md` is installed locally. For small or trivial tasks, execute Solo; when native lifecycle operations are absent, degrade honestly to Tier 3 sequential role-switching (`enforcement_achieved = honor`).
+Coordinate Tier 2 native desktop and IDE subagents under Carik's `Session + Skills` paradigm using a single Python-free Markdown governance contract. Outside verified Tier 1 Herdr, the first agent the owner opens acts as primary brain / Reference Monitor, not a separate enforcement process. Delegate deliverables and edits by default under the five `AGENTS.md` exceptions:
+
+| # | Exception | Objective bound | Tier behavior |
+| --- | --- | --- | --- |
+| 1 | Intake, clarifying questions and read-only lookups | Bounded read/search to frame scope or answer a direct question; zero file mutations | Inline in all tiers |
+| 2 | Trivial Solo threshold | Owner explicitly requests Solo, **or** one file, `<= 5` changed lines, non-logic only (typo, label or copy; never multi-file, design or code logic under this threshold) | Inline; disclose owner-requested Solo |
+| 3 | Tier 3 without subagents | Outside Tier 1, either the full native lifecycle is unverified or a matching Tier 2 workflow is not installed, including in participant vaults | Sequential `role-switching`, `enforcement_achieved = honor`, `new chat` boundaries; never claim delegation or independent review |
+| 4 | Monitor-retained Git integration | Only after peer/subagent closure and teardown: `git status`, `git add -- <paths>`, `git commit`, `git push` | Main agent retains integration under existing permission gates |
+| 5 | Owner-only facts, approval gates and `BLOCKED` recovery | Ask the deciding question, record `REC-n` or Goal Contract approval, or halt and diagnose read-only | Inline in all tiers |
 
 ## Procedure
 
 1. **Gate activation, tier, host match, and hard-isolation prerequisites.**
+   - Verify this workflow is installed locally. Propose delegation even without a team request. Wait for explicit owner consent (standing session consent plus roster/Goal Contract approval, or one combined per-run approval). Never auto-spawn or silently execute required delegation inline. Record and disclose a decline as the owner's Solo override. Report `BLOCKED` if required isolation, independent review or an explicitly required route is unavailable.
    - Run `harness-aware` to identify the active host and verify its live subagent lifecycle operations (spawn, address/follow-up, wait/notify, inspect, and stop/cancel). Never infer capability from spawn-only examples or installed global skills. These central gates override broader host-card defaults and never silently replace an explicit Herdr Tier 1 request.
    - **Hard-isolation block:** If any task phase strictly requires OS-enforced per-path write isolation (`sandbox-exec`), an independent Reference Monitor, or monitor-observed process-exit proof, block Tier 2 native dispatch for that phase and report the verified Tier 1 Herdr prerequisite (`pane-management` + `sandbox-exec`).
-   - **Verified host-adapter match & read-only selection:** Check whether the verified host matches one of the four supported adapters under `references/` (`antigravity.md`, `chatgpt-work.md`, `claude-code.md`, or `orca-desktop.md`). If no adapter matches the active host (e.g., an unsupported desktop app), do not dispatch — fall back honestly to Solo or Tier 3 sequential role-switching (`enforcement_achieved = honor`), or stop and report `BLOCKED` if Tier 2 native dispatch was explicitly required. When a single adapter matches and the owner has requested a team, read **only that one** card (read-only selection to validate host capabilities and draft the roster before requesting approval to dispatch; never load multiple host cards into the same session).
+   - **Verified host-adapter match & read-only selection:** Check whether the verified host matches one of the four supported adapters under `references/` (`antigravity.md`, `chatgpt-work.md`, `claude-code.md`, or `orca-desktop.md`). If the workflow, full lifecycle or matching adapter is absent, do not dispatch — disclose Tier 3 sequential role-switching (`enforcement_achieved = honor`), or stop and report `BLOCKED` if Tier 2 native dispatch was explicitly required. When a single adapter matches, read **only that one** card (read-only selection to validate host capabilities and draft the roster before requesting approval to dispatch; never load multiple host cards into the same session).
 2. **Design a skill-based roster and request one explicit owner approval.**
    - Define every subagent with a neutral unique `id`, a non-empty `skills[]` list verified against `.agents/skills/manifest.json` and live `.agents/skills/<name>/SKILL.md` files (mandatory `"brave"`), an explicit `objective`, advisory `write[]`, and `effects[]`.
    - Reject parent/child write overlap, skill aliases, unknown or path-shaped skill names, and legacy static role schemas (`role`, `supervisor`, `agents`, `# Role card`). Allow no global skill defaults (optional host globals require explicit owner allowlist), no JIT `EPHEMERAL` auto-load, and no nested delegation.

@@ -209,7 +209,8 @@ class ClosureGate:
                     registered = set(self.registered)
                     with os.scandir(run) as entries:
                         registered.update(require_id(entry.name) for entry in entries
-                                          if entry.name != "monitor" and not entry.name.startswith(".")
+                                          if entry.name not in ("monitor", "state", "state-legacy")
+                                          and not entry.name.startswith(".")
                                           and entry.is_dir(follow_symlinks=False))
                     if not registered:
                         raise ClosureError("run has no registered brains or visible brain directories")

@@ -17,9 +17,7 @@ official_docs:
 - **Entry pointer:** All read `AGENTS.md` as the single canonical rule source.
 - **Hooks:** No native Carik hook adapter is wired by default for `omp`, `pi`, Cursor, Windsurf, Kiro, or Zed (DeepSeek hook adapter in factory is advisory only). All safety and `/incident` rules apply via the **Markdown text layer**.
 - **Native subagents:** Available in `omp` (`task`), `pi` (`pi-subagents`), and editors that expose subagent tools; otherwise fall back to sequential role-switching.
-- **Locally verified status:** `omp` and `pi` verified on macOS (including inside Herdr `pane-management`); Cursor, Windsurf, Kiro, Zed, and DeepSeek remain spec-level / not yet device-tested in full.
+- **Local evidence:** This Pi CLI session exposes terminal and agent tools. The local `.pi/taskplane.json` migration and composed prompt identify third-party tooling, not a vault role or an active hook. No new device verification for the other hosts.
 
 ## `.agents/SOUL.md` Routing
-- If `HERDR_ENV=1` (`omp`/`pi`): use `pane-management`.
-- If native subagents exist in the active session: use subagents for Tier 2/3 tasks.
-- Otherwise: use **Python-free sequential role-switching** in one thread.
+- Follow the monitor-first gates in `harness-aware` step 5. Verify Herdr and isolation separately. Tool presence alone does not establish a supported native workflow. Without one outside Tier 1, disclose Python-free sequential role-switching or report `BLOCKED`.

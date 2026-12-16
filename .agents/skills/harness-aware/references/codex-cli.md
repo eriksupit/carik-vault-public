@@ -17,11 +17,10 @@ official_docs:
 
 ## Official Capabilities & Carik Parity
 - **Local folder & terminal:** Full local workspace access with shell/Python and `apply_patch`.
-- **Hooks:** Lifecycle hooks in `.codex/hooks.json` (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `SubagentStart`, `SubagentStop`, `Stop`), manageable via `/hooks`. Carik's `public-pretool.py` / `codex-adapter.py` enforces sensitive-zone hard blocks (`exit 2`); for ordinary external folders, the agent must enforce the conversational owner-permission gate itself.
+- **Hooks (configuration review, not live firing):** Factory `.codex/hooks.json` declares `UserPromptSubmit`, `PreToolUse`, `PostToolUse` and `Stop`; the participant config declares `PreToolUse` only. Neither wires `SessionStart`. Without a live marker leave that event unsupported and text-enforced. Check activation locally and require owner permission for external writes.
 - **Native subagents:** Supported (isolated parallel threads for exploration, tests, and implementation).
 - **Slash commands:** Built-in commands such as `/init` and `/hooks`.
 - **Locally verified status:** Tested on macOS; Linux/WSL partial; Windows native falls back to text layer without `python3`.
 
 ## `.agents/SOUL.md` Routing
-- If `HERDR_ENV=1`: use `pane-management` (`sandbox-exec`).
-- Otherwise: use native Codex subagents for Tier 2/3 tasks; solo for Tier 1.
+- Follow the monitor-first gates in `harness-aware` step 5. A Herdr marker alone does not establish isolation; native threads alone do not establish an approved Tier 2 workflow.

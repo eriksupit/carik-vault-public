@@ -18,11 +18,10 @@ official_docs:
 
 ## Official Capabilities & Carik Parity
 - **Local folder & terminal:** Full local workspace access with sandboxed `run_command` (and `BypassSandbox` approval path when needed).
-- **Hooks:** Runs `.agents/hooks.json` (`PreInvocation`, `PreToolUse`, `PostToolUse`, `Stop`) via `antigravity-adapter.py` (factory) or `public-pretool.py` (public ZIP) when `python3` is present; fails open without Python.
+- **Hooks (configuration review):** Factory `.agents/hooks.json` declares `PreInvocation`, `PreToolUse`, `PostToolUse` and `Stop`; the participant config declares only `PreToolUse`. Verify actual firing on this surface before claiming enforcement. Without Python use the text rules.
 - **Native subagents:** Supported via `invoke_subagent` / `define_subagent`.
-- **Nested sandbox note:** Under macOS `sandbox-exec` (`pane-management`), `spawn-team.sh` launches `agy` with `{"enableTerminalSandbox":false}` because macOS forbids nested `sandbox_apply`.
+- **Nested sandbox note:** The factory Herdr launcher distinguishes its outer macOS sandbox from the CLI terminal sandbox. Do not infer either from the CLI name.
 - **Locally verified status:** Tested on macOS; Linux/WSL partial; Windows native falls back to text layer without Python.
 
 ## `.agents/SOUL.md` Routing
-- If `HERDR_ENV=1`: use `pane-management` (`sandbox-exec`, disjoint write boundaries).
-- Otherwise: use native `invoke_subagent` for Tier 2/3 tasks; solo for Tier 1.
+- Follow `harness-aware` step 5. Neither a Herdr marker nor an invocation tool by itself establishes a verified delegation route.

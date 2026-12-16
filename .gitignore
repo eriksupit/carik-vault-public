@@ -47,6 +47,7 @@ work/build/*.zip.old
 .agents/telemetry/
 .agents/sessions/workers/
 .agents/sessions/runs/
+/.agents/harness/
 .pi/
 
 # Runtime media caches & generated-media binaries (keep .md provenance tracked)

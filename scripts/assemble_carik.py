@@ -140,6 +140,10 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
     with zipfile.ZipFile(zip_file) as zf:
         if zf.testzip() is not None:
             raise ValueError(f"ZIP CRC check failed: {zip_file}")
+        for name in zf.namelist():
+            normalized = name.replace("\\", "/").casefold().strip("/")
+            if "/.agents/harness/" in f"/{normalized}/":
+                raise ValueError(f"Private harness data in release ZIP: {name}")
         actual = {name for name in zf.namelist() if not name.endswith("/")}
         private = sorted(name for name in actual if _is_private_owner_file(name.rsplit("/", 1)[-1]))
         if private:

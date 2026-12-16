@@ -1,4 +1,5 @@
 .DS_Store
+/.agents/harness/
 .agents/sessions/workers/
 PERSONA-PEMILIK.md
 backup-*.zip
