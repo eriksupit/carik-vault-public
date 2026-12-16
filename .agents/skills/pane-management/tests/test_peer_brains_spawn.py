@@ -382,6 +382,75 @@ esac
             self.assertIn(".agents/memory/", res.stderr)
             self.assertFalse((root / ".agents/memory").exists(), "spawn must reject before mkdir")
 
+    def test_dry_run_parses_title_case_and_lowercase_omp_model_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            bin_dir = _make_stub_bin(root, engine="omp")
+            (bin_dir / "omp").write_text(
+                "#!/bin/bash\n"
+                "if [ \"$1\" = models ]; then\n"
+                "  cat <<'EOF'\n"
+                "Anthropic (21)\n"
+                "│ claude-opus-5-5            │    1M │    128K │ medium │ yes    │\n"
+                "OpenAI Codex (9)\n"
+                "│ gpt-6.2-sol                │  500K │    128K │ medium │ yes    │\n"
+                "legacy-provider (1)\n"
+                "│ legacy-model               │  128K │     32K │ low    │ no     │\n"
+                "EOF\n"
+                "fi\n",
+                encoding="utf-8",
+            )
+            (bin_dir / "omp").chmod(0o700)
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", TEST_ENGINE="omp", HERDR_ENV="1", HERDR_PANE_ID="p1")
+            rpath = root / "omp-titlecase-roster.json"
+            rpath.write_text(
+                json.dumps(
+                    {
+                        "prefix": "pb",
+                        "state_dir": ".agents/sessions/runs/pb/state",
+                        "monitor": {"write": [".agents/sessions/runs/pb/state/"]},
+                        "allowed_global_skills": ["poteto-mode"],
+                        "brains": [
+                            {
+                                "id": "a",
+                                "engine": "omp",
+                                "model": "anthropic/claude-opus-5-5:medium",
+                                "skills": ["brave", "poteto-mode"],
+                                "objective": "Title-case single-word provider",
+                                "write": [],
+                            },
+                            {
+                                "id": "b",
+                                "engine": "omp",
+                                "model": "openai-codex/gpt-6.2-sol:medium",
+                                "skills": ["brave", "poteto-mode"],
+                                "objective": "Title-case multi-word provider",
+                                "write": [],
+                            },
+                            {
+                                "id": "c",
+                                "engine": "omp",
+                                "model": "legacy-provider/legacy-model:low",
+                                "skills": ["brave", "poteto-mode"],
+                                "objective": "Legacy lowercase provider",
+                                "write": [],
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res = subprocess.run(
+                ["/bin/bash", str(SPAWN_SH), "--dry-run", str(rpath)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("ROSTER OK (dry-run)", res.stdout)
+
     def test_run_start_supports_spawn_flag_and_zero_legacy_role_card_text(self) -> None:
         run_start_text = RUN_START_SH.read_text(encoding="utf-8")
         self.assertIn("--spawn", run_start_text)
