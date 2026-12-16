@@ -16,12 +16,14 @@ prefix=$(jq -r '.prefix // empty' "$roster") || die "cannot read prefix from $ro
 map="$state_dir/pane-map.md" run="$state_dir/run.env"
 
 mon=""
+monitor=""
 mon_renamed=""
 tab2=""
 if [ -f "$run" ]; then
   tab2=$(sed -n 's/^TAB2=//p' "$run")
   mon=$(sed -n 's/^ANCHOR_PANE=//p' "$run")
-  [ -n "$mon" ] || mon=$(sed -n 's/^MONITOR_PANE=//p' "$run")
+  monitor=$(sed -n 's/^MONITOR_PANE=//p' "$run")
+  [ -n "$mon" ] || mon=$monitor
   mon_renamed=$(sed -n 's/^MONITOR_RENAMED=//p' "$run")
 fi
 
@@ -29,7 +31,7 @@ closed_panes=" "
 close_pane_once() {
   local p=$1
   [ -n "$p" ] || return 0
-  if { [ -n "$mon" ] && [ "$p" = "$mon" ]; } || { [ -n "${HERDR_PANE_ID:-}" ] && [ "$p" = "$HERDR_PANE_ID" ]; }; then
+  if [ "$p" = "$mon" ] || [ "$p" = "$monitor" ] || [ "$p" = "${HERDR_PANE_ID:-}" ]; then
     return 0
   fi
   case "$closed_panes" in *" $p "*) return 0 ;; esac
@@ -42,6 +44,14 @@ close_tab_once() {
   local t=$1
   [ -n "$t" ] || return 0
   case "$closed_tabs" in *" $t "*) return 0 ;; esac
+  herdr pane list | jq -e --arg tab "$t" --arg anchor "$mon" --arg monitor "$monitor" \
+    --arg current "${HERDR_PANE_ID:-}" '
+    .result.panes | type == "array" and all(.[];
+      (.pane_id != $anchor and .pane_id != $monitor and .pane_id != $current)
+      or (.tab_id != null and .tab_id != $tab))' >/dev/null || {
+    echo "keeping protected or unverifiable tab $t" >&2
+    return 0
+  }
   closed_tabs="${closed_tabs}${t} "
   herdr tab close "$t" >/dev/null 2>&1 && echo "closed tab $t" || echo "tab $t already gone"
 }
@@ -73,6 +83,45 @@ while IFS= read -r t; do
 done < <(herdr tab list 2>/dev/null | jq -r --arg exact "${prefix}-team-2" '
   .result.tabs[]? | select((.label // .title // "") == $exact) | .tab_id // empty
 ')
+
+can_remove_lock() {
+  local lock=$1 dir=".agents/sessions/runs/$prefix" ledger panes result rc
+  [[ "$prefix" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ ]] || return 1
+  [ "${state_dir#./}" = "$dir/state" ] && [ ! -L .git ] && [ ! -L "$lock" ] || return 1
+  [ "$(cd "$dir/monitor" && pwd -P)" = "$(pwd -P)/$dir/monitor" ] || return 1
+  ledger="$dir/monitor/closure-ledger.jsonl"
+  [ -f "$dir/monitor/terminal.flag" ] && [ ! -L "$dir/monitor/terminal.flag" ] &&
+    [ -f "$ledger" ] && [ ! -L "$ledger" ] || return 1
+  jq -es --arg run "$prefix" --slurpfile roster "$roster" '
+    [.[] | select(.run_id == $run and .event == "terminal")] as $rows |
+    [$roster[0].brains[].id | "\($run)-\(.)"] as $expected |
+    ($expected | length) > 0 and ($rows | length) > 0 and
+    all($rows[]; (.registered_brains | type == "array") and
+      (.state == "DONE" or .state == "ABANDONED" or .state == "BLOCKED")) and
+    (($expected + [$rows[].registered_brains[]]) - [$rows[].author] | length) == 0
+  ' "$ledger" >/dev/null || return 1
+  panes=$(herdr pane list) || return 1
+  jq -e --argjson labels "$expected_labels_json" --arg ids "$closed_panes" '
+    .result.panes | type == "array" and all(.[];
+      (.pane_id | type == "string") and (.pane_id as $id | $ids | split(" ") | index($id) == null)
+      and (.label as $name | $labels | index($name) == null))' <<<"$panes" >/dev/null || return 1
+  result=$(pgrep -x git 2>&1); rc=$?
+  [ "$rc" = 1 ] && [ -z "$result" ] || return 1
+  command -v lsof >/dev/null || return 1
+  result=$(lsof "$lock" 2>&1); rc=$?
+  [ "$rc" = 1 ] && [ -z "$result" ]
+}
+
+for lock in .git/index.lock .git/HEAD.lock; do
+  [ -e "$lock" ] || [ -L "$lock" ] || continue
+  # Do not unlink a replacement lock acquired while the ownership checks ran.
+  if [ -f "$lock" ] && inode=$(ls -di "$lock" | awk '{print $1}') && [ -n "$inode" ] &&
+     can_remove_lock "$lock" && [ "$inode" = "$(ls -di "$lock" | awk '{print $1}')" ] && rm -- "$lock"; then
+    echo "removed stale $lock"
+  else
+    echo "owner-action: after manually verifying closure and lock ownership, run: rm $lock" >&2
+  fi
+done
 
 if [ -n "$mon" ] && [ "$mon_renamed" != "0" ]; then
   herdr pane rename "$mon" --clear >/dev/null 2>&1

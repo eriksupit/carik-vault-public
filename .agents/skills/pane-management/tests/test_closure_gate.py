@@ -59,6 +59,14 @@ class ClosureGateTest(unittest.TestCase):
     def terminal(self):
         return (self.run / "monitor/terminal.flag").read_text().strip()
 
+    def test_run_state_directories_do_not_prevent_terminal_flag(self):
+        for name in ("state", "state-legacy", ".hidden"):
+            (self.run / name).mkdir()
+        row = self.close_done()
+        self.assertTrue((self.run / "monitor/terminal.flag").is_file())
+        self.assertEqual(self.terminal(), "DONE")
+        self.assertEqual(row["registered_brains"], ["amy"])
+
     def test_idle_pings_are_bounded_across_restarts_and_suppressed_when_inactive_or_held(self):
         self.assertIsNone(self.gate.idle_ping("amy", "file missing", active=False))
         self.assertIsNone(self.gate.idle_ping("amy", "file missing", held=True))

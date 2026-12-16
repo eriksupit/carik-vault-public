@@ -33,6 +33,8 @@ This file is the **single canonical source of truth for working rules** for ever
 
 ## 3. Mandatory Reading Order Before Substantive Work
 
+After host detection, consult .agents/harness/<host>.md if present; live evidence takes precedence.
+
 1. Read `SCOPE.md` to confirm the owner's active goals and boundaries.
 2. Read `WORKFLOW.md` (5-folder spatial flow) and `README.md` if not yet familiar.
 3. Read `.agents/Memory.md`, plus the heading index and newest entries of `.agents/Context.md` and `.agents/Lessons.md`.
@@ -40,7 +42,17 @@ This file is the **single canonical source of truth for working rules** for ever
 5. If resuming a prior session, read the highest-priority active pair in `handoff/` (`INITIAL-PROMPT-*.txt` and `HANDOFF-*.md`).
 6. On first contact (no `Orientation completed` marker in `.agents/Context.md`), run the `orient` skill.
 
-**Peer Brains, Session Briefs & Optional `.agents/SOUL.md` Presets:** Multi-brain work dispatches equal frontier brains via a **Session Brief** (Goal Contract, scoped skills, and disjoint `write_set` / `write_envelope`) rather than rigid role hierarchy. In supported CLI runtimes (Tier 1), out-of-sandbox Reference Monitor daemon-loop tooling (`monitor-daemon.py`) ships in the factory and `app-build` profile to gate phase transitions and track per-brain provenance under `.agents/sessions/runs/<run>/<brain>/`; in participant vaults without `pane-management`, peer-brain enforcement degrades honestly to `advisory` (`enforcement_achieved = harness-allowlist | honor`), and in ADE subagents and lay-user GUIs, the same Session Brief protocol degrades honestly to native subagents or 100% Python-free sequential thinking without requiring Python or a terminal. `.agents/SOUL.md` (and its eight domain-agnostic roles) serves only as optional Session Brief presets—existing child-vault `.agents/SOUL.md` files are preserved across Carik updates and never override `AGENTS.md` or external-write permission gates.
+**Mandatory monitor-first delegation.** The first agent the owner opens is the primary brain / Reference Monitor. Scope, gate approvals, dispatch, monitor, independently verify and synthesize. Delegate deliverable-producing work by default, including edits. Propose delegation and the roster/Goal Contract even without a team request. Wait for explicit owner consent: standing session consent plus roster/Goal Contract approval, or one combined per-run approval. Never auto-spawn or silently execute required delegation inline. If declined, record and disclose the owner's Solo override and use sequential bounds. Report `BLOCKED` if required isolation, independent review or an explicitly required route is unavailable.
+
+| # | Exception | Objective bound | Tier behavior |
+| --- | --- | --- | --- |
+| 1 | Intake, clarifying questions and read-only lookups | Bounded read/search to frame scope or answer a direct question; zero file mutations | Inline in all tiers |
+| 2 | Trivial Solo threshold | Owner explicitly requests Solo, **or** one file, `<= 5` changed lines, non-logic only (typo, label or copy; never multi-file, design or code logic under this threshold) | Inline; disclose owner-requested Solo |
+| 3 | Tier 3 without subagents | Outside Tier 1, either the full native lifecycle is unverified or a matching Tier 2 workflow is not installed, including in participant vaults | Sequential `role-switching`, `enforcement_achieved = honor`, `new chat` boundaries; never claim delegation or independent review |
+| 4 | Monitor-retained Git integration | Only after peer/subagent closure and teardown: `git status`, `git add -- <paths>`, `git commit`, `git push` | Main agent retains integration under existing permission gates |
+| 5 | Owner-only facts, approval gates and `BLOCKED` recovery | Ask the deciding question, record `REC-n` or Goal Contract approval, or halt and diagnose read-only | Inline in all tiers |
+
+**Peer Brains, Session Briefs & Optional `.agents/SOUL.md` Presets:** Use `harness-aware` before routing. Tier 1 requires a verified Herdr CLI with OS sandbox and installed pane workflow. Tier 2 requires verified native spawn, follow-up, wait, inspect and stop operations plus a matching installed workflow. Use a **Session Brief** per peer (Goal Contract, scoped skills, disjoint `write_set` / `write_envelope`). Tier 2 bounds are `advisory`: report `enforcement_achieved = harness-allowlist` only for observed tool or workspace restrictions, otherwise `honor`. Without either route, disclose Tier 3 before work; use sequential roles without Python or a terminal. `.agents/SOUL.md` (and its eight domain-agnostic roles) serves only as optional Session Brief presets—existing child-vault `.agents/SOUL.md` files are preserved across Carik updates and never override `AGENTS.md` or external-write permission gates.
 
 **Child vault local rules:** If the vault root contains `ATURAN-LOKAL.md`, read it before accessing sources, browsing the web, or invoking local skills. If it exists but cannot be read, do not perform those three actions. `ATURAN-LOKAL.md` is owned by the child vault and preserved across Carik updates. Its rules apply alongside these instructions; on conflict, follow the stricter rule and notify the owner.
 

@@ -6,7 +6,7 @@ revision-free claude-roster.json hashed over exact bytes against agent-map.json,
 per-writer workspace assignment, concurrent worktree isolation, reserved control
 path protection, and strict lexical/resolved path containment.
 
-Exit 0 silently on allow; exit 2 on deny or any malformed/unverifiable state.
+Exit 0 on allow, 2 on denial. Stale routing permits coordinator non-spawn tools only.
 Stdlib only.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ import subprocess
 import sys
 import unicodedata
 from pathlib import Path
+from typing import cast
 
 CANONICAL_AGENT_TYPES = frozenset({"carik-brain-read", "carik-brain-write"})
 HARD_DENY_MANAGED_TOOLS = frozenset({"Bash", "NotebookEdit", "Agent", "Task"})
@@ -266,7 +267,7 @@ def _validate_roster(
         raise GuardDeny("roster brains must be non-empty object")
 
     parsed_brains: dict[str, dict[str, object]] = {}
-    all_grants: list[tuple[str, tuple[str, ...]]] = []
+    all_grants: list[tuple[str, tuple[tuple[str, ...], bool]]] = []
 
     for brain_id, spec in raw_brains.items():
         if not _is_safe_path_id(brain_id) or not isinstance(spec, dict):
@@ -274,9 +275,9 @@ def _validate_roster(
         expected_type = spec.get("expected_agent_type")
         isolation = spec.get("isolation")
         raw_write = spec.get("write")
-        if expected_type not in CANONICAL_AGENT_TYPES:
+        if not isinstance(expected_type, str) or expected_type not in CANONICAL_AGENT_TYPES:
             raise GuardDeny("invalid expected_agent_type")
-        if isolation not in VALID_ISOLATIONS:
+        if not isinstance(isolation, str) or isolation not in VALID_ISOLATIONS:
             raise GuardDeny("invalid isolation")
         if not isinstance(raw_write, list):
             raise GuardDeny("write must be a list")
@@ -371,15 +372,15 @@ def _validate_agent_map(
         b_status = b.get("status")
         ws_raw = b.get("workspace_root")
 
-        if bid not in brains:
+        if not isinstance(bid, str) or bid not in brains:
             raise GuardDeny("binding references unknown brain_id")
-        if not _is_int(attempt) or attempt < 1:
+        if not isinstance(attempt, int) or not _is_int(attempt) or attempt < 1:
             raise GuardDeny("invalid binding attempt")
         if b_type != brains[bid]["expected_agent_type"]:
             raise GuardDeny("binding agent_type mismatch")
-        if b_iso != brains[bid]["isolation"]:
+        if not isinstance(b_iso, str) or b_iso != brains[bid]["isolation"]:
             raise GuardDeny("binding isolation mismatch")
-        if b_status not in VALID_STATUSES:
+        if not isinstance(b_status, str) or b_status not in VALID_STATUSES:
             raise GuardDeny("invalid binding status")
 
         ws_resolved: Path | None = None
@@ -534,6 +535,35 @@ def _check_coordinator_spawn(
             raise GuardDeny("coordinator spawn unexpected isolation for none brain")
 
 
+def _active_run(raw: bytes, session_id: str) -> str | None:
+    selector = _parse_json_object(raw)
+    if set(selector) != {"schema_version", "session_id", "run_id", "phase"}:
+        raise GuardDeny("unexpected selector schema")
+    if not (_is_int(selector["schema_version"]) and selector["schema_version"] == 1):
+        raise GuardDeny("invalid selector schema_version")
+    if selector["session_id"] != session_id:
+        raise GuardDeny("selector session_id mismatch")
+    run_id = selector["run_id"]
+    if not isinstance(run_id, str) or not _is_safe_path_id(run_id):
+        raise GuardDeny("invalid selector run_id")
+    if selector["phase"] == "CLOSED":
+        return None
+    if selector["phase"] != "ACTIVE":
+        raise GuardDeny("invalid selector phase")
+    return run_id
+
+
+def _broken_session(actor: str, tool: str, session_id: str) -> int:
+    if actor != "coordinator":
+        raise GuardDeny("unverifiable managed session")
+    message = ("Stale session selector. After confirming all agents have exited, run: "
+               f"rm -- .agents/sessions/runs/.claude-sessions/{session_id}.json")
+    print(message, file=sys.stderr)
+    if tool in COORDINATOR_PASSTHROUGH_TOOLS:
+        return 0
+    raise GuardDeny(message)
+
+
 def evaluate(stdin_text: str) -> int:
     payload = _parse_json_object(stdin_text)
 
@@ -547,7 +577,7 @@ def evaluate(stdin_text: str) -> int:
         raise GuardDeny("tool_input must be an object")
 
     session_id = payload.get("session_id")
-    if not _is_safe_path_id(session_id):
+    if not isinstance(session_id, str) or not _is_safe_path_id(session_id):
         raise GuardDeny("invalid session_id")
 
     has_id = "agent_id" in payload
@@ -559,7 +589,7 @@ def evaluate(stdin_text: str) -> int:
     elif has_id and has_type:
         agent_id = payload["agent_id"]
         agent_type = payload["agent_type"]
-        if not (_is_safe_opaque(agent_id) and _is_safe_opaque(agent_type)):
+        if not isinstance(agent_id, str) or not (_is_safe_opaque(agent_id) and _is_safe_opaque(agent_type)):
             raise GuardDeny("malformed agent_id or agent_type")
         actor = "managed"
     else:
@@ -579,27 +609,18 @@ def evaluate(stdin_text: str) -> int:
             raise GuardDeny("canonical Carik agent outside active managed session")
         return 0
 
-    selector = _parse_json_object(sel_bytes)
-    if set(selector.keys()) != {"schema_version", "session_id", "run_id", "phase"}:
-        raise GuardDeny("unexpected selector schema")
-    if not (_is_int(selector["schema_version"]) and selector["schema_version"] == 1):
-        raise GuardDeny("invalid selector schema_version")
-    if selector["session_id"] != session_id:
-        raise GuardDeny("selector session_id mismatch")
-    run_id = selector["run_id"]
-    if not _is_safe_path_id(run_id):
-        raise GuardDeny("invalid selector run_id")
-    phase = selector["phase"]
-    if phase == "CLOSED":
+    try:
+        run_id = _active_run(sel_bytes, session_id)
+    except GuardDeny:
+        return _broken_session(actor, tool_name, session_id)
+    if run_id is None:
         if actor == "coordinator":
             return 0
         if agent_type in CANONICAL_AGENT_TYPES:
             raise GuardDeny("canonical Carik agent in CLOSED session")
         return 0
-    if phase != "ACTIVE":
-        raise GuardDeny("invalid selector phase")
 
-    # Active managed session: validate immutable roster + atomic agent-map
+    # Keep both physical path checks outside the stale-content recovery boundary.
     roster_bytes = _read_regular_under(
         project_root,
         (".agents", "sessions", "runs", run_id, "claude-roster.json"),
@@ -609,17 +630,20 @@ def evaluate(stdin_text: str) -> int:
         (".agents", "sessions", "runs", run_id, "agent-map.json"),
     )
     if roster_bytes is None or amap_bytes is None:
-        raise GuardDeny("missing claude-roster.json or agent-map.json")
+        return _broken_session(actor, tool_name, session_id)
 
-    roster_sha256, brains = _validate_roster(roster_bytes, run_id, session_id)
-    current_attempts, bindings = _validate_agent_map(
-        amap_bytes,
-        run_id=run_id,
-        session_id=session_id,
-        expected_roster_sha256=roster_sha256,
-        brains=brains,
-        project_root=project_root,
-    )
+    try:
+        roster_sha256, brains = _validate_roster(roster_bytes, run_id, session_id)
+        current_attempts, bindings = _validate_agent_map(
+            amap_bytes,
+            run_id=run_id,
+            session_id=session_id,
+            expected_roster_sha256=roster_sha256,
+            brains=brains,
+            project_root=project_root,
+        )
+    except GuardDeny:
+        return _broken_session(actor, tool_name, session_id)
 
     if actor == "coordinator":
         if tool_name in COORDINATOR_PASSTHROUGH_TOOLS:
@@ -646,7 +670,7 @@ def evaluate(stdin_text: str) -> int:
         raise GuardDeny("binding is not ACTIVE")
     if binding["agent_type"] != agent_type:
         raise GuardDeny("binding agent_type mismatch")
-    brain_id = binding["brain_id"]
+    brain_id = cast(str, binding["brain_id"])
     if binding["attempt"] != current_attempts.get(brain_id):
         raise GuardDeny("stale attempt")
 
@@ -657,7 +681,7 @@ def evaluate(stdin_text: str) -> int:
     _check_write_target(
         tool_input.get("file_path"),
         ws_root,
-        brains[brain_id]["grants"],
+        cast(list[tuple[tuple[str, ...], bool]], brains[brain_id]["grants"]),
     )
     return 0
 

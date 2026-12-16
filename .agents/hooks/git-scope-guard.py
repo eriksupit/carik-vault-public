@@ -8,7 +8,7 @@ Reads the Claude Code hook JSON from stdin. Exits 2 on:
 - mixing `.agents/sessions` with task files in the same `git add`/`git stage`,
 - `git commit` with `-a`/`--all`/`-i`/`--include` (including combined short flags like `-am`),
 - staging or committing denylisted private paths (`.agents/Incidents.md`, `.agents/incidents/**`
-  except `.agents/incidents/.gitkeep`, `.obsidian/appearance.json`),
+  except `.agents/incidents/.gitkeep`, `.agents/harness/**`, `.obsidian/appearance.json`),
 - any raw command matching `\\bgit\\b` and `\\b(commit|push)\\b` when `git diff --cached --name-status`
   contains a denylisted private path (sole exception: deletion-only `D\\t.agents/Incidents.md` for
   the authorized sterile-template untrack).
@@ -39,6 +39,7 @@ DENYLIST_EXACT = frozenset({
     ".agents/incidents.md",
     ".obsidian/appearance.json",
     ".agents/incidents",
+    ".agents/harness",
 })
 # Ancestor directories that cover denylisted private paths (RT-H1)
 DENYLIST_ANCESTORS = frozenset({
@@ -75,7 +76,9 @@ def is_private_path(raw: str) -> bool:
             return True
     if "/.agents/incidents/" in low and not low.endswith("/.agents/incidents/.gitkeep"):
         return True
-    if low.endswith("/.agents/incidents"):
+    if low.startswith(".agents/harness/") or "/.agents/harness/" in low:
+        return True
+    if low.endswith(("/.agents/incidents", "/.agents/harness")):
         return True
     return False
 
@@ -364,7 +367,7 @@ def main() -> int:
     if priv:
         sys.stderr.write(
             f"Blocked: {priv} is prohibited by the private-path release fence.\n"
-            "Never stage or commit `.agents/Incidents.md`, `.agents/incidents/**`, or `.obsidian/appearance.json`.\n"
+            "Never stage or commit `.agents/Incidents.md`, `.agents/incidents/**`, `.agents/harness/**`, or `.obsidian/appearance.json`.\n"
         )
         return 2
 

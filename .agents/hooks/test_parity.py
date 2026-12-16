@@ -25,6 +25,7 @@ WIRING = (
 
 def load(name):
     spec = importlib.util.spec_from_file_location(name, HERE / "lib" / f"{name}.py")
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -37,6 +38,52 @@ def snapshot(**extra):
 
 def live_exemptions():
     return json.loads((HERE / "parity-exemptions.json").read_text(encoding="utf-8"))["hooks"]
+
+
+class FitHookPreservationTest(unittest.TestCase):
+    @staticmethod
+    def entries(config):
+        events = config.get('hooks', config.get('vault-governance'))
+        for event, groups in events.items():
+            if not isinstance(groups, list):
+                continue
+            for group in groups:
+                for hook in group.get('hooks', [group]):
+                    yield (event.encode(), group.get('matcher', '').encode(), hook['command'].encode())
+
+    def assert_preserved(self, before, after):
+        remaining = iter(self.entries(after))
+        for entry in self.entries(before):
+            self.assertIn(entry, remaining)
+
+    def test_additive_fit_preserves_existing_hooks_in_both_profiles(self):
+        for root in (ROOT, ROOT / 'work/build/carik-source'):
+            for name in ('.claude/settings.json', '.codex/hooks.json', '.agents/hooks.json'):
+                with self.subTest(path=root / name):
+                    raw = (root / name).read_bytes()
+                    before, after = json.loads(raw), json.loads(raw)
+                    self.assertTrue(list(self.entries(before)))
+                    events = after.get('hooks', after.get('vault-governance'))
+                    events['PreToolUse'].append({'matcher': 'Read', 'hooks': [
+                        {'type': 'command', 'command': 'fixture-a'},
+                        {'type': 'command', 'command': 'fixture-b'}]})
+                    self.assert_preserved(before, json.loads(json.dumps(after)))
+                    for mutation in ('event', 'matcher', 'command', 'reorder', 'delete'):
+                        changed = json.loads(json.dumps(after))
+                        target = changed.get('hooks', changed.get('vault-governance'))
+                        group = target['PreToolUse'][-1]
+                        if mutation == 'event':
+                            target['Other'] = target.pop('PreToolUse')
+                        elif mutation == 'matcher':
+                            group['matcher'] += ' '
+                        elif mutation == 'command':
+                            group['hooks'][0]['command'] += ' '
+                        elif mutation == 'reorder':
+                            group['hooks'].reverse()
+                        else:
+                            group['hooks'].pop()
+                        with self.assertRaises(AssertionError, msg=mutation):
+                            self.assert_preserved(after, changed)
 
 
 class ParityJudgeTest(unittest.TestCase):

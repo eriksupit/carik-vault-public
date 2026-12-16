@@ -407,12 +407,81 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
             self.assertIn("tab close t-2", herdr_log)
             self.assertFalse((root / ".agents/sessions/runs/p2abort/state" / ".spawn.lock").exists())
 
+    def _closed_run(self, root, panes=(), tabs=()):
+        bin_dir = _make_stub_bin(root, extra_panes_json=json.dumps(panes),
+                                 extra_tabs_json=json.dumps(tabs))
+        run = root / '.agents/sessions/runs/demo'
+        for directory in ('monitor', 'demo-b1', 'demo-b2'):
+            (run / directory).mkdir(parents=True)
+        (root / 'roster.json').write_text(json.dumps({
+            'prefix': 'demo', 'state_dir': '.agents/sessions/runs/demo/state',
+            'brains': [{'id': 'b1'}, {'id': 'b2'}],
+        }))
+        spec = importlib.util.spec_from_file_location('closure_gate', SCRIPTS_DIR / 'closure-gate.py')
+        assert spec and spec.loader
+        gate_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate_module)
+        caches = root / 'Caches'
+        (root / 'proof.txt').touch()
+        gate = gate_module.ClosureGate(root, 'demo', max_rounds=2, cache_home=caches)
+        for brain in ('demo-b1', 'demo-b2'):
+            (caches / 'carik-runs/demo' / brain).mkdir(parents=True)
+            gate.close(brain, {'state': 'DONE', 'dod_paths': ['proof.txt']},
+                       write_set=[], effects=[], process_exited=True)
+        self.assertTrue((run / 'monitor/terminal.flag').is_file())
+        # ClosureGate currently registers every visible directory except monitor.
+        (run / 'state').mkdir()
+        (run / 'state/run.env').write_text('ANCHOR_PANE=a\nMONITOR_PANE=m\nTAB2=t2\n')
+        return self._base_env(root, bin_dir, HERDR_PANE_ID='current')
+
+    def _teardown(self, root, env):
+        return subprocess.run(['/bin/bash', str(TEARDOWN_SH), 'roster.json'], cwd=root,
+                              env=env, text=True, capture_output=True, check=True)
+
+    def test_protected_tabs(self):
+        for pane in ('a', 'm', 'current'):
+            for tab in ('t2', 'fallback'):
+                with self.subTest(pane=pane, tab=tab), tempfile.TemporaryDirectory() as tmp:
+                    root = pathlib.Path(tmp).resolve()
+                    env = self._closed_run(root, [{'pane_id': pane, 'tab_id': tab}],
+                                           [{'tab_id': 'fallback', 'label': 'demo-team-2'}])
+                    self._teardown(root, env)
+                    self.assertNotIn('tab close ' + tab, (root / 'herdr.log').read_text())
+
+    def test_closure_backed_git_locks(self):
+        for case in ('stale', 'held', 'missing-terminal', 'no-lsof', 'no-flag', 'git-live', 'pane-live'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp).resolve()
+                panes = [{'pane_id': 'b', 'label': 'demo-b1'}] if case == 'pane-live' else []
+                env = self._closed_run(root, panes)
+                monitor = root / '.agents/sessions/runs/demo/monitor'
+                if case == 'missing-terminal':
+                    ledger = monitor / 'closure-ledger.jsonl'
+                    ledger.write_text(ledger.read_text().splitlines()[0] + '\n')
+                if case == 'no-flag':
+                    (monitor / 'terminal.flag').unlink()
+                for name, rc in [('pgrep', int(case != 'git-live')),
+                                 ('lsof', 127 if case == 'no-lsof' else int(case != 'held'))]:
+                    stub = root / 'bin' / name
+                    stub.write_text(f'#!/bin/bash\nexit {rc}\n')
+                    stub.chmod(0o700)
+                (root / '.git').mkdir()
+                locks = [root / '.git' / name for name in ('index.lock', 'HEAD.lock')]
+                for lock in locks:
+                    lock.touch()
+                result = self._teardown(root, env)
+                for lock in locks:
+                    self.assertEqual(lock.exists(), case != 'stale')
+                    if case != 'stale':
+                        self.assertIn('owner-action', result.stderr)
+                        self.assertIn(f'rm .git/{lock.name}', result.stderr)
+
     def test_p2_teardown_closes_map_panes_plus_orphan_labeled_panes_and_tabs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp).resolve()
             extra_panes = json.dumps(
                 [
-                    {"pane_id": "p-anchor", "label": "p2td-monitor"},
+                    {"pane_id": "p-anchor", "label": "p2td-monitor", "tab_id": "t-main"},
                     {"pane_id": "p-mapped", "label": "p2td-b1"},
                     {"pane_id": "p-orphan-1", "label": "p2td-orphan"},
                     {"pane_id": "p-unrelated", "label": "other-b1"},
@@ -468,7 +537,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
             root = pathlib.Path(tmp).resolve()
             extra_panes = json.dumps(
                 [
-                    {"pane_id": "p-mon", "label": "cvp-monitor"},
+                    {"pane_id": "p-mon", "label": "cvp-monitor", "tab_id": "t-main"},
                     {"pane_id": "p-a", "label": "cvp-brain-a"},
                     {"pane_id": "p-sibling-worker", "label": "cvp-live-brain-worker"},
                     {"pane_id": "p-sibling-mon", "label": "cvp-live-monitor"},

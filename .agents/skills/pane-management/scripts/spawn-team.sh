@@ -214,7 +214,7 @@ fi
 case "$cwd" in *'"'* | *'\'*) errors+=$'\n'"project path $cwd contains a quote or backslash; the sandbox profile cannot encode it" ;; esac
 model_catalog() { # model_catalog <engine> -> one model id per line ("provider/model" for omp/pi)
   case $1 in
-    omp) omp models 2>/dev/null | awk '/^[a-z0-9-]+ \([0-9]+\)$/ { p = $1 } /^│ / { print p "/" $2 }' ;;
+    omp) omp models 2>/dev/null | awk '/^[A-Za-z0-9][A-Za-z0-9 -]* \([0-9]+\)$/ { p = tolower($0); sub(/ \([0-9]+\)$/, "", p); gsub(/ +/, "-", p) } /^│ / { print p "/" $2 }' ;;
     pi)  pi --list-models 2>/dev/null | awk 'NR > 1 && NF >= 2 { print $1 "/" $2 }' ;;
     agy) agy models 2>/dev/null | awk -F'\t' 'NF >= 2 { print $1 }' ;;
   esac

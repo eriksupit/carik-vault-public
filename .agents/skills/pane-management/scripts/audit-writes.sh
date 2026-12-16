@@ -114,6 +114,7 @@ is_private_rel() {
   low=$(printf '%s' "$(norm "$1")" | tr '[:upper:]' '[:lower:]')
   case "$low" in
     .agents/incidents/.gitkeep) return 1 ;;
+    .agents/harness|.agents/harness/*|*/.agents/harness|*/.agents/harness/*) return 0 ;;
     .agents/incidents.md|.agents/incidents|.agents/incidents/*|.obsidian/appearance.json) return 0 ;;
     *) return 1 ;;
   esac

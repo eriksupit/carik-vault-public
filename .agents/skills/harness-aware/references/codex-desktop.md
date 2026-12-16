@@ -15,9 +15,9 @@ official_docs:
 
 ## Official Capabilities & Carik Parity
 - **Local folder & worktrees:** Direct local project/folder access, parallel workspace threads, and diff review UI.
-- **Hooks:** Supports `.codex/hooks.json` when enabled/trusted in app settings and `python3` is installed; fails open to text layer when disabled or without Python. Enforce external-folder write permission conversationally.
+- **Hooks:** Neither the factory nor participant `.codex/hooks.json` declares `SessionStart`. Classify Desktop by its own live hook observations, not CLI behavior or file presence. Require live marker proof before adding that event. Otherwise use text enforcement for unverified events and ask before external writes.
 - **Native subagents:** Supports parallel agent threads / subagent delegation within the desktop workspace.
 - **Locally verified status:** Documented from official OpenAI Codex specs; verify live hook firing in the active session before claiming mechanical enforcement.
 
 ## `.agents/SOUL.md` Routing
-- Use native Codex desktop subagents / parallel threads for Tier 2/3 tasks; solo for Tier 1.
+- Use `harness-aware` step 5. Parallel threads are not proof of a full lifecycle or consent. Without a verified local route, disclose Tier 3 sequential work or report `BLOCKED`.

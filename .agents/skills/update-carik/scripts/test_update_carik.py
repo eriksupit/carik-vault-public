@@ -86,6 +86,21 @@ class UpdateCarikTest(unittest.TestCase):
             code = update_carik.main(list(args))
         return code, json.loads(buf.getvalue())
 
+    def test_fit_record_custom_skill_soul_and_pointer_survive_update(self) -> None:
+        pointer = 'After host detection, consult .agents/harness/<host>.md if present; live evidence takes precedence.'
+        source = Path(__file__).resolve().parents[4] / 'work/build/carik-source/AGENTS.md'
+        release = self.make_release('fit-release', source.read_text(encoding='utf-8'))
+        write(self.target / 'AGENTS.md', 'previous release\n' + pointer + '\n')
+        paths = ['.agents/harness/codex-desktop.md', '.agents/skills/my-local/SKILL.md', '.agents/SOUL.md']
+        for name in paths:
+            write(self.target / name, f'owner: {name}\n')
+        for _ in range(2):
+            self.run_update(apply=True, release=release)
+            for name in paths:
+                self.assertEqual((self.target / name).read_bytes(), f'owner: {name}\n'.encode())
+            self.assertEqual((self.target / 'AGENTS.md').read_text(), source.read_text())
+            self.assertEqual((self.target / 'AGENTS.md').read_text().splitlines().count(pointer), 1)
+
     def test_seeds_only_when_absent_and_never_protected_paths(self) -> None:
         result = self.run_update(apply=True)
         self.assertEqual(result["status"], "applied")
