@@ -9,9 +9,9 @@ Every peer brain is defined by its neutral `id`, verified `skills[]` (which MUST
 ```json
 {
   "prefix": "cvp-run",
-  "state_dir": ".agents/memory/cvp-run",
+  "state_dir": ".agents/sessions/runs/cvp-run/state",
   "monitor": {
-    "write": [".agents/memory/cvp-run/"]
+    "write": [".agents/sessions/runs/cvp-run/state/"]
   },
   "allowed_global_skills": ["poteto-mode", "ponytail"],
   "write_envelope": ["work/research/**"],
@@ -57,7 +57,7 @@ Every peer brain is defined by its neutral `id`, verified `skills[]` (which MUST
 ### Schema Rules
 
 1. **Skill verification:** Every brain must declare a non-empty `skills[]` list of kebab-case skill names and MUST include `"brave"` (enforced fail-closed by `brief-schema.py`). Each name must exist in `.agents/skills/manifest.json` or in the roster's explicit `allowed_global_skills` list. Path-like strings and `EPHEMERAL` scratch skills are rejected.
-2. **Disjoint writes:** No two brains (or `monitor.write`) may share or nest write paths. `state_dir` must lie inside `monitor.write`.
+2. **Disjoint writes & canonical `state_dir`:** No two brains (or `monitor.write`) may share or nest write paths. `state_dir` MUST equal `.agents/sessions/runs/<prefix>/state` and lie inside `monitor.write`. Never place `state_dir` or `monitor.write` under `.agents/memory/` (reserved strictly for durable fact `.md` files).
 3. **Git capability (`--git-write`):** At most one brain per run may own `.git/`. It must declare `"write": [".git/"]` and `"effects": ["git"]`. `sbpl-profile.sh --git-write 1` allowlists only safe git metadata paths while keeping `.git/config`, `.git/hooks`, `.git/info`, `.git/commondir`, and `.git/modules` OS-denied. Under `PM_SBPL_FLOOR=1`, `agy` and `--git-write 1` opt into `--allow-keychain-read 1`; see the honest macOS Seatbelt Keychain boundary in [pane-management SKILL.md](../SKILL.md) (Mach-service access to `com.apple.SecurityServer`/`securityd`/`secd` is not a per-item read-only ACL policy).
 4. **Layout limits:** 1–8 brains total (`<= 4` per tab, `<= 2` tabs). Each `<prefix>-<id>` must match `^[a-z][a-z0-9_-]{0,31}$`.
 

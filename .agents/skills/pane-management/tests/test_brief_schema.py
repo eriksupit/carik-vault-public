@@ -137,8 +137,8 @@ class TestBriefSchema(unittest.TestCase):
             p = pathlib.Path(tmp) / "roster.json"
             valid_roster = {
                 "prefix": "cvp",
-                "state_dir": ".agents/memory/cvp",
-                "monitor": {"write": [".agents/memory/cvp/"]},
+                "state_dir": ".agents/sessions/runs/cvp/state",
+                "monitor": {"write": [".agents/sessions/runs/cvp/state/"]},
                 "allowed_global_skills": ["poteto-mode", "ponytail"],
                 "write_envelope": ["work/research/**"],
                 "max_expansions": 2,
@@ -180,8 +180,8 @@ class TestBriefSchema(unittest.TestCase):
             )
             self.assertEqual(ok.returncode, 0, ok.stderr)
 
-            # Render Session Briefs and verify no legacy role/supervisor prose
-            out_dir = pathlib.Path(tmp) / "briefs"
+            # Render Session Briefs into validated <repo_root>/<state_dir>/briefs and verify no legacy role/supervisor prose
+            out_dir = fixture_root / ".agents/sessions/runs/cvp/state/briefs"
             render = subprocess.run(
                 [
                     "python3",
@@ -201,6 +201,86 @@ class TestBriefSchema(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(render.returncode, 0, render.stderr)
+
+            # HIGH 5: Mismatched --out-dir must fail closed BEFORE mkdir
+            bad_out = pathlib.Path(tmp) / "mismatched-briefs"
+            bad_render = subprocess.run(
+                [
+                    "python3",
+                    "-B",
+                    str(BRIEF_SCHEMA_PATH),
+                    "--repo-root",
+                    str(fixture_root),
+                    "--render-briefs",
+                    str(p),
+                    "--out-dir",
+                    str(bad_out),
+                    "--cwd",
+                    str(fixture_root),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(bad_render.returncode, 2)
+            self.assertFalse(bad_out.exists(), "mismatched --out-dir must fail before mkdir")
+
+            # HIGH 5: '..' parent traversal in --out-dir must be rejected BEFORE normalization
+            dotdot_out = fixture_root / ".agents/sessions/runs/cvp/state/briefs/../briefs"
+            bad_dotdot = subprocess.run(
+                [
+                    "python3", "-B", str(BRIEF_SCHEMA_PATH),
+                    "--repo-root", str(fixture_root),
+                    "--render-briefs", str(p),
+                    "--out-dir", str(dotdot_out),
+                    "--cwd", str(fixture_root),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(bad_dotdot.returncode, 2)
+            self.assertIn("parent traversal", bad_dotdot.stderr)
+
+            # HIGH 5: Missing state_dir must fail closed
+            no_sd = dict(valid_roster)
+            no_sd.pop("state_dir")
+            p_nosd = pathlib.Path(tmp) / "nosd.json"
+            p_nosd.write_text(json.dumps(no_sd), encoding="utf-8")
+            bad_nosd = subprocess.run(
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(fixture_root), "--validate-roster", str(p_nosd)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(bad_nosd.returncode, 2)
+            self.assertIn("state_dir", bad_nosd.stderr)
+
+            # HIGH 5: Symlinked briefs/ directory must fail closed before writing
+            sym_root = pathlib.Path(tmp) / "sym-repo"
+            (sym_root / ".agents/skills").mkdir(parents=True)
+            (sym_root / ".agents/skills/manifest.json").write_text(
+                (fixture_root / ".agents/skills/manifest.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            mem_target = sym_root / ".agents/memory/hijack"
+            mem_target.mkdir(parents=True)
+            sym_state = sym_root / ".agents/sessions/runs/cvp/state"
+            sym_state.mkdir(parents=True)
+            (sym_state / "briefs").symlink_to(mem_target)
+            bad_sym = subprocess.run(
+                [
+                    "python3", "-B", str(BRIEF_SCHEMA_PATH),
+                    "--repo-root", str(sym_root),
+                    "--render-briefs", str(p),
+                    "--out-dir", str(sym_state / "briefs"),
+                    "--cwd", str(sym_root),
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(bad_sym.returncode, 2)
+            self.assertIn("symlink", bad_sym.stderr)
+            self.assertEqual(list(mem_target.iterdir()), [], "symlinked briefs/ must never be written")
             md = (out_dir / "cvp-brain-a.md").read_text(encoding="utf-8")
             self.assertIn("# Session Brief: cvp-brain-a", md)
             self.assertIn("`brave`", md)
@@ -212,6 +292,20 @@ class TestBriefSchema(unittest.TestCase):
             brief_json = json.loads((out_dir / "cvp-brain-git.json").read_text(encoding="utf-8"))
             self.assertEqual(brief_json["risk_class"], "R3")
             self.assertEqual(brief_json["skills"], ["brave", "branch-scope"])
+
+            # Reject .agents/memory/ as state_dir or monitor.write (DEBT-0009)
+            bad_mem_roster = dict(valid_roster)
+            bad_mem_roster["state_dir"] = ".agents/memory/cvp"
+            bad_mem_roster["monitor"] = {"write": [".agents/memory/cvp/"]}
+            p.write_text(json.dumps(bad_mem_roster), encoding="utf-8")
+            bad_mem = subprocess.run(
+                ["python3", "-B", str(BRIEF_SCHEMA_PATH), "--repo-root", str(fixture_root), "--validate-roster", str(p)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad_mem.returncode, 0)
+            self.assertIn(".agents/memory/", bad_mem.stderr)
 
             # Reject legacy supervisor/agents/role schema
             p.write_text(

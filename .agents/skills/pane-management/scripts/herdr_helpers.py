@@ -233,9 +233,18 @@ def reconcile_roster_with_pane_map(
     sd_path = pathlib.PurePosixPath(state_dir_raw.strip().rstrip("/"))
     if sd_path.is_absolute() or ".." in sd_path.parts or not sd_path.parts:
         raise ValueError(f"unsafe roster state_dir: {state_dir_raw!r}")
-    if sd_path.as_posix() != map_result["map_rel_dir"]:
+    sd_posix = sd_path.as_posix()
+    sd_fold = sd_posix.casefold()
+    canonical_sd = f".agents/sessions/runs/{run_id}/state".casefold()
+    legacy_sd = f".agents/memory/{run_id}".casefold()
+    if sd_fold not in (canonical_sd, legacy_sd):
         raise ValueError(
-            f"roster state_dir {sd_path.as_posix()!r} does not match pane map parent {map_result['map_rel_dir']!r}"
+            f"roster state_dir {sd_posix!r} must equal '.agents/sessions/runs/{run_id}/state' "
+            f"(or constrained legacy '.agents/memory/{run_id}' for existing runs)"
+        )
+    if sd_posix != map_result["map_rel_dir"]:
+        raise ValueError(
+            f"roster state_dir {sd_posix!r} does not match pane map parent {map_result['map_rel_dir']!r}"
         )
 
     brains = roster.get("brains")

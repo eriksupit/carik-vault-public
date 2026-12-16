@@ -174,8 +174,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 json.dumps(
                     {
                         "prefix": "p1warn",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/p1warn/state",
+                        "monitor": {"write": [".agents/sessions/runs/p1warn/state/"]},
                         "allowed_global_skills": ["poteto-mode"],
                         "brains": [
                             {
@@ -223,8 +223,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 json.dumps(
                     {
                         "prefix": "p1deny",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/p1deny/state",
+                        "monitor": {"write": [".agents/sessions/runs/p1deny/state/"]},
                         "allowed_global_skills": ["poteto-mode"],
                         "brains": [
                             {
@@ -265,8 +265,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 json.dumps(
                     {
                         "prefix": "p1ok",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/p1ok/state",
+                        "monitor": {"write": [".agents/sessions/runs/p1ok/state/"]},
                         "allowed_global_skills": ["poteto-mode"],
                         "brains": [
                             {
@@ -306,8 +306,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 json.dumps(
                     {
                         "prefix": "p2lock",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/p2lock/state",
+                        "monitor": {"write": [".agents/sessions/runs/p2lock/state/"]},
                         "allowed_global_skills": ["poteto-mode"],
                         "brains": [
                             {
@@ -322,7 +322,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            lock_dir = root / "records" / ".spawn.lock"
+            lock_dir = root / ".agents/sessions/runs/p2lock/state" / ".spawn.lock"
             lock_dir.mkdir(parents=True)
             # Live PID (current test process) -> MUST reject without creating any panes or removing lock
             (lock_dir / "pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
@@ -375,8 +375,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 json.dumps(
                     {
                         "prefix": "p2abort",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/p2abort/state",
+                        "monitor": {"write": [".agents/sessions/runs/p2abort/state/"]},
                         "allowed_global_skills": ["poteto-mode"],
                         "brains": [
                             {
@@ -405,7 +405,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
             for idx in range(1, 5):
                 self.assertIn(f"pane close p-split-{idx}", herdr_log)
             self.assertIn("tab close t-2", herdr_log)
-            self.assertFalse((root / "records" / ".spawn.lock").exists())
+            self.assertFalse((root / ".agents/sessions/runs/p2abort/state" / ".spawn.lock").exists())
 
     def test_p2_teardown_closes_map_panes_plus_orphan_labeled_panes_and_tabs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -430,8 +430,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 json.dumps(
                     {
                         "prefix": "p2td",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/p2td/state",
+                        "monitor": {"write": [".agents/sessions/runs/p2td/state/"]},
                         "brains": [
                             {"id": "b1", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "b1", "write": []},
                             {"id": "orphan", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "orphan", "write": []},
@@ -440,9 +440,9 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            (root / "records").mkdir()
-            (root / "records" / "run.env").write_text("MONITOR_PANE=p-anchor\nTAB2=t-2\nMONITOR_RENAMED=0\n", encoding="utf-8")
-            (root / "records" / "pane-map.md").write_text(
+            (root / ".agents/sessions/runs/p2td/state").mkdir(parents=True, exist_ok=True)
+            (root / ".agents/sessions/runs/p2td/state" / "run.env").write_text("MONITOR_PANE=p-anchor\nTAB2=t-2\nMONITOR_RENAMED=0\n", encoding="utf-8")
+            (root / ".agents/sessions/runs/p2td/state" / "pane-map.md").write_text(
                 "# p2td pane map\n\nGenerated\n\n| Brain | Pane |\n|---|---|\n| p2td-b1 | p-mapped |\n",
                 encoding="utf-8",
             )
@@ -488,8 +488,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 json.dumps(
                     {
                         "prefix": "cvp",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/cvp/state",
+                        "monitor": {"write": [".agents/sessions/runs/cvp/state/"]},
                         "brains": [
                             {"id": "brain-a", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "a", "write": []},
                         ],
@@ -497,9 +497,9 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            (root / "records").mkdir()
-            (root / "records" / "run.env").write_text("ANCHOR_PANE=p-mon\nMONITOR_PANE=p-mon\nMONITOR_RENAMED=0\n", encoding="utf-8")
-            (root / "records" / "pane-map.md").write_text(
+            (root / ".agents/sessions/runs/cvp/state").mkdir(parents=True, exist_ok=True)
+            (root / ".agents/sessions/runs/cvp/state" / "run.env").write_text("ANCHOR_PANE=p-mon\nMONITOR_PANE=p-mon\nMONITOR_RENAMED=0\n", encoding="utf-8")
+            (root / ".agents/sessions/runs/cvp/state" / "pane-map.md").write_text(
                 "# cvp pane map\n\nGenerated\n\n| Brain | Pane |\n|---|---|\n| cvp-brain-a | p-a |\n",
                 encoding="utf-8",
             )
@@ -541,8 +541,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                     json.dumps(
                         {
                             "prefix": "m1td",
-                            "state_dir": "records",
-                            "monitor": {"write": ["records/"]},
+                            "state_dir": ".agents/sessions/runs/m1td/state",
+                            "monitor": {"write": [".agents/sessions/runs/m1td/state/"]},
                             "brains": [
                                 {"id": "b1", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "b1", "write": []},
                             ],
@@ -550,9 +550,9 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                     ),
                     encoding="utf-8",
                 )
-                (root / "records").mkdir()
-                (root / "records" / "run.env").write_text(run_env_text, encoding="utf-8")
-                (root / "records" / "pane-map.md").write_text(
+                (root / ".agents/sessions/runs/m1td/state").mkdir(parents=True, exist_ok=True)
+                (root / ".agents/sessions/runs/m1td/state" / "run.env").write_text(run_env_text, encoding="utf-8")
+                (root / ".agents/sessions/runs/m1td/state" / "pane-map.md").write_text(
                     "# m1td pane map\n\nGenerated\n\n| Brain | Pane |\n|---|---|\n| m1td-b1 | p-b1 |\n",
                     encoding="utf-8",
                 )
@@ -593,8 +593,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 json.dumps(
                     {
                         "prefix": "p2race",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/p2race/state",
+                        "monitor": {"write": [".agents/sessions/runs/p2race/state/"]},
                         "allowed_global_skills": ["poteto-mode"],
                         "brains": [
                             {"id": "brain-a", "engine": "omp", "skills": ["brave", "poteto-mode"], "objective": "race", "write": []},
@@ -603,7 +603,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            lock_dir = root / "records" / ".spawn.lock"
+            lock_dir = root / ".agents/sessions/runs/p2race/state" / ".spawn.lock"
             lock_dir.mkdir(parents=True)
             (lock_dir / "pid").write_text("999999\n", encoding="utf-8")
 
@@ -705,8 +705,8 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
                 json.dumps(
                     {
                         "prefix": "p3anc",
-                        "state_dir": "records",
-                        "monitor": {"write": ["records/"]},
+                        "state_dir": ".agents/sessions/runs/p3anc/state",
+                        "monitor": {"write": [".agents/sessions/runs/p3anc/state/"]},
                         "allowed_global_skills": ["poteto-mode"],
                         "brains": [
                             {
@@ -735,7 +735,7 @@ class TestWaveAP1P2P3Hardening(unittest.TestCase):
             self.assertNotIn("pane rename p-explicit-anchor", herdr_log)
             self.assertNotIn("agent rename p-explicit-anchor", herdr_log)
             self.assertNotIn("p3anc-monitor", herdr_log)
-            run_env = (root / "records" / "run.env").read_text(encoding="utf-8")
+            run_env = (root / ".agents/sessions/runs/p3anc/state" / "run.env").read_text(encoding="utf-8")
             self.assertIn("ANCHOR_PANE=p-explicit-anchor", run_env)
             self.assertIn("MONITOR_RENAMED=0", run_env)
 

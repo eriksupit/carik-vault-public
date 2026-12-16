@@ -54,8 +54,23 @@ fi
 
 cwd=$(pwd -P)
 prefix=$(jq -r '.prefix // empty' "$roster") || die "cannot read prefix from $roster"
-state_dir=$(jq -r '.state_dir // empty' "$roster" | sed 's:/*$::') || die "cannot read state_dir from $roster"
+state_dir=$(jq -r '.state_dir // empty' "$roster" | sed 's:^\./::; s:/*$::') || die "cannot read state_dir from $roster"
 [ -n "$prefix" ] && [ -n "$state_dir" ] || die "roster missing prefix or state_dir"
+sd_lower=$(printf '%s' "$state_dir" | tr '[:upper:]' '[:lower:]')
+case "$sd_lower" in
+  .agents/memory|.agents/memory/*)
+    die "roster state_dir must not target .agents/memory/ (got $state_dir); use .agents/sessions/runs/$prefix/state" ;;
+esac
+expected_sd=".agents/sessions/runs/$prefix/state"
+if [ "$sd_lower" != "$(printf '%s' "$expected_sd" | tr '[:upper:]' '[:lower:]')" ]; then
+  die "roster state_dir must equal $expected_sd (got $state_dir)"
+fi
+cur_sd="$cwd"
+IFS='/' read -r -a sd_parts <<<"$state_dir"
+for part in "${sd_parts[@]}"; do
+  cur_sd="$cur_sd/$part"
+  [ ! -L "$cur_sd" ] || die "roster state_dir contains symlink component: $state_dir"
+done
 
 short_id="$brain_arg"
 case "$brain_arg" in

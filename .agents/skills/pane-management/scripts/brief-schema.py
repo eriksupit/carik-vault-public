@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -465,6 +466,52 @@ def validate_roster_extensions(
     monitor = roster.get("monitor")
     if not isinstance(monitor, dict) or not isinstance(monitor.get("write"), list) or not monitor["write"]:
         errors.append("roster.monitor.write must be a non-empty list")
+    else:
+        for mw in monitor["write"]:
+            if isinstance(mw, str) and mw.strip():
+                mw_fold = _fold(mw)
+                if mw_fold == ".agents/memory" or mw_fold.startswith(".agents/memory/"):
+                    errors.append(f"roster.monitor.write must not target .agents/memory/: {mw!r}")
+
+    prefix_val = roster.get("prefix")
+    state_dir_raw = roster.get("state_dir")
+    if not isinstance(prefix_val, str) or not prefix_val.strip():
+        errors.append("roster.prefix must be a non-empty string")
+    if not isinstance(state_dir_raw, str) or not state_dir_raw.strip():
+        errors.append("roster.state_dir must be a non-empty path equal to .agents/sessions/runs/<prefix>/state")
+    else:
+        if not is_safe_rel_path(state_dir_raw):
+            errors.append(f"roster.state_dir is unsafe: {state_dir_raw!r}")
+        else:
+            sd_norm = normalize_rel_path(state_dir_raw)
+            sd_fold = sd_norm.casefold()
+            if sd_fold == ".agents/memory" or sd_fold.startswith(".agents/memory/"):
+                errors.append(
+                    f"roster.state_dir must not live under .agents/memory/ (got {state_dir_raw!r}); "
+                    f"use .agents/sessions/runs/<prefix>/state"
+                )
+            elif isinstance(prefix_val, str) and prefix_val.strip():
+                expected_sd = f".agents/sessions/runs/{prefix_val}/state"
+                if sd_fold != expected_sd.casefold():
+                    errors.append(
+                        f"roster.state_dir must equal {expected_sd!r} (got {state_dir_raw!r})"
+                    )
+            if repo_root is not None:
+                real_root = repo_root.resolve()
+                cur = real_root
+                for part in sd_norm.split("/"):
+                    cur = cur / part
+                    if cur.is_symlink():
+                        errors.append(f"roster.state_dir contains symlink component: {cur}")
+                        break
+                else:
+                    try:
+                        res_rel = cur.resolve().relative_to(real_root).as_posix()
+                    except ValueError:
+                        errors.append(f"roster.state_dir escapes repo root: {state_dir_raw!r}")
+                    else:
+                        if res_rel.casefold() != sd_fold:
+                            errors.append(f"roster.state_dir resolved path differs from lexical path: {state_dir_raw!r}")
 
     allowed_global_raw = roster.get("allowed_global_skills", [])
     allowed_global: set[str] = set()
@@ -744,6 +791,61 @@ def main(argv: list[str] | None = None) -> int:
             for e in errs:
                 print(e, file=sys.stderr)
             return 2
+        # HIGH 5: Bind --out-dir strictly to unaliased canonical <repo_root>/<state_dir>/briefs
+        # and reject symlinked briefs/ or any symlinked descendant BEFORE resolving/mkdir.
+        raw_root = args.repo_root if args.repo_root is not None else pathlib.Path(args.cwd)
+        raw_root_abs = raw_root if raw_root.is_absolute() else (pathlib.Path.cwd() / raw_root)
+        raw_root_norm = pathlib.Path(os.path.normpath(str(raw_root_abs)))
+        base_root = raw_root.resolve()
+        sd_norm = normalize_rel_path(roster["state_dir"])
+        expected_rel = f"{sd_norm}/briefs"
+        expected_briefs = base_root / expected_rel
+        # Check every component from base_root through expected_briefs for symlinks
+        cur = base_root
+        for part in expected_rel.split("/"):
+            cur = cur / part
+            if cur.is_symlink():
+                print(f"canonical briefs path contains symlink component: {cur}", file=sys.stderr)
+                return 2
+        if expected_briefs.is_dir():
+            for child in expected_briefs.rglob("*"):
+                if child.is_symlink():
+                    print(f"canonical briefs directory contains symlink descendant: {child}", file=sys.stderr)
+                    return 2
+        # Check requested --out-dir: reject '..' parent traversal BEFORE normalization
+        if ".." in args.out_dir.parts:
+            print(f"--out-dir must not contain parent traversal ('..'): {args.out_dir}", file=sys.stderr)
+            return 2
+        req_out = args.out_dir if args.out_dir.is_absolute() else (pathlib.Path.cwd() / args.out_dir)
+        req_norm = pathlib.Path(os.path.normpath(str(req_out)))
+        if req_norm.is_symlink():
+            print(f"--out-dir must not be a symlink: {args.out_dir}", file=sys.stderr)
+            return 2
+        try:
+            req_rel = req_norm.relative_to(base_root)
+        except ValueError:
+            try:
+                # Allow host-level ancestor alias above repo_root (e.g. macOS /var -> /private/var)
+                # while still checking every component strictly inside repo_root for symlinks below.
+                req_rel = req_norm.relative_to(raw_root_norm)
+            except ValueError:
+                print(
+                    f"--out-dir {args.out_dir} must match canonical unaliased briefs directory {expected_briefs}",
+                    file=sys.stderr,
+                )
+                return 2
+        cur_req = base_root
+        for part in req_rel.parts:
+            cur_req = cur_req / part
+            if cur_req.is_symlink():
+                print(f"--out-dir contains symlink component: {cur_req}", file=sys.stderr)
+                return 2
+        if req_rel.as_posix().casefold() != expected_rel.casefold():
+            print(
+                f"--out-dir {args.out_dir} must match validated briefs directory {expected_briefs}",
+                file=sys.stderr,
+            )
+            return 2
         contract = json.loads(args.contract.read_text(encoding="utf-8")) if args.contract else None
         if contract is not None:
             cerrs = validate_goal_contract(contract)
@@ -753,7 +855,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
         render_roster_briefs(
             roster,
-            out_dir=args.out_dir,
+            out_dir=expected_briefs,
             cwd=args.cwd,
             contract=contract,
             deny_herdr_sock=(args.deny_herdr_sock == "1"),

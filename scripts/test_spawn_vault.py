@@ -479,6 +479,7 @@ class TestSpawnVault(unittest.TestCase):
                 self.assertEqual(
                     data["harness_owned"].get("orca-bots"),
                     {
+                        "category": "software-engineering",
                         "generated": "profile",
                         "live_data": [],
                         "profiles": ["app-build"],

@@ -75,7 +75,7 @@ esac
         self.env.update(PATH=f"{bin_dir}:{os.environ['PATH']}", TEST_ENGINE=engine)
         roster = self.root / "input.json"
         roster.write_text(json.dumps({
-            "prefix": "test", "state_dir": "records", "monitor": {"write": ["records/"]},
+            "prefix": "test", "state_dir": ".agents/sessions/runs/test/state", "monitor": {"write": [".agents/sessions/runs/test/state/"]},
             "allowed_global_skills": ["poteto-mode"],
             "brains": [{"id": "brain-a", "engine": engine, "skills": ["brave", "poteto-mode"], "objective": "Inspect evidence", "write": []}],
         }))

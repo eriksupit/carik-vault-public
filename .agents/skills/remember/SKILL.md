@@ -52,6 +52,7 @@ Save one durable sourced fact, decision, term, or preference to `.agents/memory/
 - Never fabricate or guess facts during memory lookup.
 - `supersedes` must use inline YAML list syntax (`[]` or `[old-id]`), never a multi-line block list.
 - Never delete superseded fact files; preserve full lineage.
+- `.agents/memory/` holds **only** durable fact `.md` files (and `.gitkeep`); never place pane-run `state_dir` folders, rosters, briefs, or ephemeral run artifacts under `.agents/memory/`.
 
 ## Output & Verification
 

@@ -688,7 +688,7 @@ class TestAssembleCarik(unittest.TestCase):
         pinned_src = ROOT / expected_override["src"]
         self.assertTrue(pinned_src.is_file(), f"Missing pinned public update_carik.py snapshot: {pinned_src}")
 
-        expected_sha = "7ba72c305fd13acbc1a2967d182e0652d8c5edf715bd8628577f35692fdbbf1c"
+        expected_sha = "2c5fdb78ffb294c2e162d3401d5983fcfed52657fcb2804334ef53fe64937182"
         self.assertIsNotNone(INITIAL_COMMITTED_ZIP_BYTES, f"Missing committed release ZIP: {ZIP_OUT}")
         assert INITIAL_COMMITTED_ZIP_BYTES is not None
         self.assertEqual(
@@ -699,6 +699,11 @@ class TestAssembleCarik(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(INITIAL_COMMITTED_ZIP_BYTES), "r") as zf_init:
             init_names = zf_init.namelist()
             self.assertEqual(len(init_names), len(set(init_names)), "Initial committed ZIP must contain no duplicate entries")
+            self.assertEqual(
+                zf_init.read("carik-vault/.obsidian/appearance.json"),
+                b"{}",
+                "Release ZIP must ship sterile tracked appearance.json ({}), never dirty local state",
+            )
 
         rebuilt_sha = self._run_assemble()
         actual_rebuilt_bytes = ZIP_OUT.read_bytes()

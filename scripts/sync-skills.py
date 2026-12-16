@@ -15,6 +15,7 @@ from skill_store import (
     load_manifest,
     publish_directory,
     scan_store,
+    validate_skill_categories,
     validate_vault_target,
     require_harness_role,
 )
@@ -229,7 +230,11 @@ def check(
     except SkillValidationError as error:
         print(f"ERROR invalid-skill: {error}")
         return 1
-    diagnostics = canonical_diagnostics + classify_merged(project, [*user, *claude], comparison_manifest)
+    diagnostics = (
+        canonical_diagnostics
+        + validate_skill_categories(root, manifest, project)
+        + classify_merged(project, [*user, *claude], comparison_manifest)
+    )
     errors = print_diagnostics(diagnostics)
     errors += description_budget_errors(root)
     canonical_suffix = f" canonical={canonical}" if canonical is not None else ""
