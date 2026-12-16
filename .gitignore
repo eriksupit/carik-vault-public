@@ -72,6 +72,9 @@ notes/
 .agents/Context.md
 .agents/Lessons.md
 .agents/Memory.md
+.agents/Debt.md
+.agents/archive/
+.agents/.governance.lock
 handoff/*
 !handoff/README.md
 raw-kb/*
