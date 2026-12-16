@@ -1,7 +1,7 @@
 ---
 title: Carik product law
 date: 2026-11-17
-updated: 2026-12-11
+updated: 2026-12-16
 type: creative-law
 status: active
 tags: [governance, product]
@@ -9,7 +9,7 @@ tags: [governance, product]
 
 # Carik product law
 
-The owner sets goals, approves key decisions, and judges outputs. Apply the Carik Charter's challenge doors with evidence once, then respect the owner's substantive decision without overriding physical guards. The factory assembles a separate participant ZIP from `work/build/carik-source/`; exclude profiles, factory work, and private files. Keep a main work zone, reference zone, and optional technical tools. Twelve environments are targets, not a claim of runtime verification: ChatGPT Work, Claude Cowork, Antigravity App, DeepSeek Harness, Claude Code, Codex, OhMyPi/Pi, Antigravity CLI, Cursor, Windsurf, Kiro, and Zed. Use canonical `AGENTS.md` and thin entry pointers.
+The owner sets goals, approves key decisions, and judges outputs. Apply the Carik Charter's challenge doors with evidence once, then respect the owner's substantive decision without overriding physical guards. The factory assembles a separate participant ZIP from `work/build/carik-source/`; exclude profiles, factory work, and private files. Carik serves two functions, Knowledge Work and Software Engineering, defined in `AGENTS.md`: the participant ZIP serves Knowledge Work and `app-build` vaults serve Software Engineering. Keep a main work zone, reference zone, and optional technical tools. Twelve environments are targets, not a claim of runtime verification: ChatGPT Work, Claude Cowork, Antigravity App, DeepSeek Harness, Claude Code, Codex, OhMyPi/Pi, Antigravity CLI, Cursor, Windsurf, Kiro, and Zed. Use canonical `AGENTS.md` and thin entry pointers.
 
 ## Product invariants
 

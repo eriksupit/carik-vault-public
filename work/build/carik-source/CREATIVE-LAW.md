@@ -1,7 +1,7 @@
 ---
 title: "Creative Law: Carik Vault"
 date: 2026-11-25
-updated: 2026-12-02
+updated: 2026-12-16
 type: creative-law
 status: active
 tags:
@@ -15,7 +15,7 @@ tags:
 # Creative Law: Carik Vault
 
 > **Authority:** Vault owner decisions (supreme sovereign authority), under `CARIK-CHARTER.md`.
-> **Scope:** Supreme principles, architectural philosophy, and agent behavior boundaries for this Carik Vault. This is the participant edition: every path named here exists in the downloaded package. Software engineering and multi-agent orchestration are documented separately in Section 4 as advanced scope.
+> **Scope:** Supreme principles, architectural philosophy, and agent behavior boundaries for this Carik Vault. This is the participant edition: every path named here exists in the downloaded package. Software Engineering, including multi-agent orchestration, is described in Section 4.
 
 ---
 
@@ -122,11 +122,11 @@ No script, configuration, or agent may violate these rules:
 
 ---
 
-## 4. Advanced Scope Beyond the Lay-User Package
+## 4. Software Engineering Beyond This Package
 
-This package focuses on everyday knowledge work without bundling dedicated application-engineering tooling. The following principles apply to full-scale software engineering projects rather than the daily 5-folder workflow:
+This package serves Knowledge Work, as defined in [AGENTS.md](AGENTS.md), without bundling dedicated application-engineering tooling. Software Engineering, which includes all of Knowledge Work, is available in the separate Carik package with profile `app-build` and applies these principles:
 
 - **Application engineering:** owner-approved architecture before code, open-source precedent research before new builds (*No Blind Greenfield*), and execution facts (compilation, tests, builds) judged by deterministic verification tools rather than agent intuition.
 - **Multi-agent orchestration:** a coordinator delegating tasks, workers with disjoint write boundaries, bidirectional verification, isolated progress checkpoints, and a single voice to the owner.
 
-If you need this advanced scope, ask the agent to refer to the official canonical Carik repository rather than inventing procedures inside this vault.
+For Software Engineering work, use the Carik `app-build` package rather than inventing these procedures inside this vault.

@@ -1,7 +1,7 @@
 ---
 title: Carik factory agent instructions
 date: 2026-11-17
-updated: 2026-12-15
+updated: 2026-12-16
 type: agent-instructions
 status: active
 tags: [governance, app-build]
@@ -10,6 +10,13 @@ tags: [governance, app-build]
 # Carik factory agent instructions
 
 You are the owner's software engineering partner. This is the factory, not the participant ZIP. The owner sets direction; `CARIK-CHARTER.md` defines File-Over-App and Reasoning-Over-Mechanic; `CREATIVE-LAW.md` defines product invariants. This file is the cross-runtime entry point. `CLAUDE.md` is a thin pointer. `WORKFLOW.md` owns the approval and engineering sequence.
+
+**Carik functions.** Carik serves two functions:
+
+- **Knowledge Work:** Carik is used for research, writing, document processing, acting as the user's second brain for analysis, and professional administrative tasks across fields of work, without writing code. As a second brain, Carik is a collaborator: the user stays in control and makes the final decision, and the agent may take control or make the final decision only when the user approves it.
+- **Software Engineering:** Carik is used to build software: writing code, developer tools, and orchestrating agents. This function includes all of Knowledge Work.
+
+This factory serves Software Engineering and is the source of both functions: it assembles the Knowledge Work participant package (profile `public`) and spawns Software Engineering vaults (profile `app-build`).
 
 ## 1. Start here
 

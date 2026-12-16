@@ -1,7 +1,7 @@
 ---
 title: Portable Skill Store
 date: 2026-07-24
-updated: 2026-12-15
+updated: 2026-12-16
 type: documentation
 status: active
 tags:
@@ -64,6 +64,8 @@ python3 scripts/sync-skills.py --update-vault /absolute/vault/path --apply
 All local skills in this directory must conform to **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FORMAT.md)** as the sole Carik skill authoring standard: pure 2-field YAML frontmatter (`name` and `description <= 400` chars), `# <skill-name>` title, exactly 4 uniform sections (`## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`) in clear, concise English, native Python-free primary procedures (*Progressive Enhancement*), `0` `agents/openai.yaml` files, and `0` global dependencies.
 
 ## Bundled Set (43 Active Local Skills — 3-Category Taxonomy)
+
+The `knowledge-work` and `software-engineering` categories match Carik's two functions, Knowledge Work and Software Engineering, defined in [AGENTS.md](../../AGENTS.md): the Knowledge Work package carries `behavior` and `knowledge-work` skills, and Software Engineering carries all three categories.
 
 Every active local skill in `.agents/skills/manifest.json` carries a required `category` (`behavior`, `knowledge-work`, or `software-engineering`) and optional disjoint `secondary_categories`, verified by `python3 scripts/sync-skills.py --check`. Tie-break precedence for spanning skills: `behavior` -> `software-engineering` -> `knowledge-work`. Host/global, custom, retired, and `EPHEMERAL` scratch skills are excluded.
 

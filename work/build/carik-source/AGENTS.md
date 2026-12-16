@@ -1,7 +1,7 @@
 ---
 title: Carik Vault — Cross-Harness Agent Instructions
 date: 2026-11-23
-updated: 2026-12-11
+updated: 2026-12-16
 type: agent-instructions
 status: active
 tags:
@@ -14,6 +14,13 @@ tags:
 # Carik Vault — Cross-Harness Agent Instructions
 
 This file is the **single canonical source of truth for working rules** for every AI agent opening this vault (across 4 lay-user GUI apps and 8 CLI/ADE environments). Thin pointer files such as `CLAUDE.md` simply direct the agent to read this file.
+
+**Carik functions.** Carik serves two functions:
+
+- **Knowledge Work:** Carik is used for research, writing, document processing, acting as the user's second brain for analysis, and professional administrative tasks across fields of work, without writing code. As a second brain, Carik is a collaborator: the user stays in control and makes the final decision, and the agent may take control or make the final decision only when the user approves it.
+- **Software Engineering:** Carik is used to build software: writing code, developer tools, and orchestrating agents. This function includes all of Knowledge Work.
+
+This vault serves Knowledge Work (profile `public`). Software Engineering is available in the separate Carik package with profile `app-build`.
 
 ## 1. Core Philosophy: File-Over-App & Progressive Enhancement
 

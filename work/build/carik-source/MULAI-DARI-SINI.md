@@ -1,7 +1,7 @@
 ---
 title: Mulai dari Sini - Panduan Cepat Carik Vault
 date: 2026-11-23
-updated: 2026-12-01
+updated: 2026-12-16
 type: guide
 status: active
 tags:
@@ -13,6 +13,13 @@ tags:
 # Mulai dari Sini
 
 Selamat datang di **Carik Vault**. Folder ini menyimpan bahan, catatan, konsep, dan hasil kerja Anda dalam format teks terbuka supaya tetap rapi, tahan lama, dan dapat dibaca oleh berbagai aplikasi AI.
+
+**Fungsi Carik.** Carik punya dua fungsi:
+
+- **Knowledge Work:** Carik dipakai untuk riset, menulis, mengolah dokumen, menjadi otak kedua (*second brain*) pengguna untuk menganalisis, dan tugas administratif profesional lintas bidang pekerjaan, tanpa menulis kode. Sebagai otak kedua, Carik adalah kolaborator: pengguna tetap memegang kendali dan keputusan akhir, dan agen boleh mengambil kendali atau keputusan akhir hanya jika pengguna merestuinya.
+- **Software Engineering:** Carik dipakai untuk membangun perangkat lunak: menulis kode, alat pengembang, dan mengatur agen. Fungsi ini mencakup seluruh Knowledge Work.
+
+Paket ini menjalankan fungsi Knowledge Work (profil `public`). Software Engineering tersedia dalam paket Carik terpisah berprofil `app-build`.
 
 ## Langkah 0: Siapkan Folder Vault di Komputer Anda
 

@@ -1,7 +1,7 @@
 ---
 title: Carik Vault - Gambaran Paket & Kompatibilitas Lintas Harness
 date: 2026-11-23
-updated: 2026-12-11
+updated: 2026-12-16
 type: documentation
 status: active
 tags:
@@ -13,6 +13,13 @@ tags:
 # Carik Vault
 
 **Carik Vault** adalah templat ruang kerja pengetahuan berbasis berkas teks terbuka (*File-Over-App*) dengan prinsip **Progressive Enhancement**. Sebanyak 31 skill teks dan ingatan berjalan penuh lewat berkas Markdown di aplikasi GUI tanpa Python maupun terminal. Dua skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) serta pengaman fisik batas folder vault membutuhkan `python3` dan alat lokal pada lingkungan yang mendukungnya.
+
+**Fungsi Carik.** Carik punya dua fungsi:
+
+- **Knowledge Work:** Carik dipakai untuk riset, menulis, mengolah dokumen, menjadi otak kedua (*second brain*) pengguna untuk menganalisis, dan tugas administratif profesional lintas bidang pekerjaan, tanpa menulis kode. Sebagai otak kedua, Carik adalah kolaborator: pengguna tetap memegang kendali dan keputusan akhir, dan agen boleh mengambil kendali atau keputusan akhir hanya jika pengguna merestuinya.
+- **Software Engineering:** Carik dipakai untuk membangun perangkat lunak: menulis kode, alat pengembang, dan mengatur agen. Fungsi ini mencakup seluruh Knowledge Work.
+
+Paket ini menjalankan fungsi Knowledge Work (profil `public`). Software Engineering tersedia dalam paket Carik terpisah berprofil `app-build`.
 
 Untuk panduan cepat penggunaan harian, buka [MULAI-DARI-SINI.md](MULAI-DARI-SINI.md). Untuk aturan kerja agen lintas aplikasi, lihat [AGENTS.md](AGENTS.md).
 

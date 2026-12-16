@@ -757,6 +757,9 @@ class TestAssembleCarik(unittest.TestCase):
             '.agents/skills/harness-aware/references/codex-desktop.md': '17af4fcd55720b600cb6459a8381802bda23e5ce565c4b2006594aa086027f08',
             '.agents/skills/harness-aware/references/antigravity-cli.md': 'f157bb97df46add449d37fc3dfbfe203f3425221bdb4df4c89ffdc3faaa240d4',
             '.agents/skills/harness-aware/references/omp-pi-and-others.md': '9c48d72e7a15a57c96361fde2449bbe687bb8a8d27c6464f416201b6e9346ca3',
+            'README.md': 'c3b3e3dba07dbecba399749e19a29c3eed85154c9bc63cb827f3e97d678f6522',
+            'MULAI-DARI-SINI.md': '9cc5db22224e9521853aac5fd4d072eec098df7b13a019879a5933dbd530058c',
+            'CREATIVE-LAW.md': '20306827c75dd98295f5282e4b3ab1d670dd4dd533bec441d6e66808d770fb15',
         }
         self.assertIsNotNone(INITIAL_COMMITTED_ZIP_BYTES, f"Missing committed release ZIP: {ZIP_OUT}")
         assert INITIAL_COMMITTED_ZIP_BYTES is not None
