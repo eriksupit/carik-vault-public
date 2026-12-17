@@ -840,6 +840,10 @@ def run_update(
 
         upstream_skills = set(release_meta.get("upstream_skills", []))
         upstream_owned_paths = list(release_meta.get("upstream_owned_paths", []))
+        for rule in upstream_owned_paths:
+            path = str(rule).replace('\\', '/').casefold().rstrip('/')
+            if path == '.claude' or (path + '/').startswith('.claude/skills/'):
+                raise ValueError('Claude skill projections are local, not upstream-owned')
         default_protected = (
             APP_BUILD_PROTECTED_USER_PATHS if release_profile == "app-build" else DEFAULT_PROTECTED_USER_PATHS
         )
@@ -1069,6 +1073,9 @@ def run_update(
 
         return {
             "status": "applied" if apply else "dry-run",
+            **({'cowork_notice': 'Cowork: rebuild the plugin and verify its displayed version after owner upload.'} if apply else {}),
+            **({'projection_notice': 'Run harness-aware fit to review and refresh Claude Code skills.'}
+               if apply and (target_root / '.claude/skills/.carik-projection.json').is_file() else {}),
             "profile": release_profile,
             "source": source_label,
             "release_built_date": release_meta.get("built_date"),

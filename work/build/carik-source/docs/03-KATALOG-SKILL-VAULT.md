@@ -12,6 +12,8 @@ tags:
 
 # Katalog Lengkap 33 Skill Carik Vault dan Cara Pakainya
 
+Cara memanggil skill bergantung pada aplikasi. Di Codex Desktop, ketik `$carik-guided-goal` dan pilih **Project**. Di Claude Code Desktop, minta `harness-aware fit`, setujui salinan lokal setelah memeriksanya, lalu coba `/carik-guided-goal` di sesi baru. Di Claude Cowork, pemilik dapat mengunggah ZIP plugin lewat **Plugins → Add → Upload plugin**. Di ChatGPT Work, gunakan Codex Desktop atau minta AI membaca `.agents/skills/carik-guided-goal/SKILL.md` secara langsung. Lihat panduan aplikasi untuk langkah lengkap.
+
 Seluruh 33 skill di dalam `.agents/skills/` adalah panduan kerja terstruktur yang dibaca agen AI hanya saat relevan dengan permintaan Anda. Sebanyak 31 skill teks dan ingatan berjalan penuh tanpa Python maupun terminal, sedangkan 2 skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal. Anda tidak perlu menghafal nama teknis skill. Cukup tulis kebutuhan Anda dalam Bahasa Indonesia sehari-hari, lalu agen memilih dan menjalankan prosedur skill yang sesuai.
 
 Setiap skill di bawah diberi satu dari tiga label tingkat pakai:

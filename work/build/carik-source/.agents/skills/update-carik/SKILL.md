@@ -46,6 +46,8 @@ Safely update your Carik Vault from the official public release `eriksupit/carik
 
 ## Output & Verification
 
+After applying an update, never overwrite or claim `.claude/skills/`. Only when `.claude/skills/.carik-projection.json` exists, recommend `harness-aware fit` to review and refresh the projection, including manual copies. For Cowork, remind the owner to rebuild the plugin, review its contents and compare the displayed version after owner-only upload. Team/Enterprise uploads may share skills across the organization.
+
 1. Approved upstream Carik files are updated, and replaced copies are preserved in `work/archive/update-backup-YYYY-MM-DD-HHMMSS[-N]/` alongside `added.txt`.
 2. Verify directly that `SCOPE.md`, `notes/`, `work/`, `raw-kb/`, `.agents/Memory.md`, `.agents/Context.md`, `.agents/Lessons.md`, `.agents/SOUL.md`, `.agents/sessions/`, `ATURAN-LOKAL.md` (if present), `PERSONA-PEMILIK.md` (if present, unchanged), and custom skills remain intact.
 3. If `python3` is available, run `python3 -B scripts/sync-skills.py --check` and confirm `errors=0`.

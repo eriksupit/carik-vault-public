@@ -30,4 +30,6 @@ To create a new custom skill for your workflow, use the `create-carik-skill` ski
 - **Media & Documents (3):** `pdf-read`, `pdf-ocr`, `make-pdf`.
 - **Quick commands (`../commands/`, 5 files):** `bootstrap.md`, `incident.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`.
 
+Keep this directory canonical. Codex Desktop uses `$carik-guided-goal` (Project). Claude Code uses `/carik-guided-goal` after owner-approved `harness-aware fit` creates regular copies under `.claude/skills/`. Cowork plugin upload is owner-only; ChatGPT Work does not provide the same Project picker.
+
 If your AI app lacks an automatic skill loader, open `.agents/skills/<skill-name>/SKILL.md` directly and follow its `## Procedure`.

@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import os
+import tempfile
+import zipfile
 import re
 import sys
 from pathlib import Path
@@ -140,6 +145,15 @@ def print_diagnostics(diagnostics) -> int:
 DESCRIPTION_BUDGET = 400
 
 
+def skill_description(text: str) -> str:
+    frontmatter = re.match(r'^---\n(.*?)\n---(?:\n|$)', text.replace('\r\n', '\n'), re.S)
+    if not frontmatter:
+        return ''
+    fields = re.findall(r'^description:[ \t]*(.*?)(?=\n[A-Za-z_][A-Za-z0-9_-]*:|\Z)',
+                        frontmatter.group(1), re.S | re.M)
+    return fields[0].strip() if len(fields) == 1 else ''
+
+
 def description_budget_errors(root: Path) -> int:
     """A skill whose frontmatter description exceeds a harness catalog's metadata budget is
     dropped from that catalog silently — the SKILL.md stays on disk, but the skill never
@@ -147,15 +161,8 @@ def description_budget_errors(root: Path) -> int:
     text belongs in the body under `## Trigger reference`, not in the description."""
     errors = 0
     for path in sorted((root / ".agents" / "skills").glob("*/SKILL.md")):
-        frontmatter = re.match(r"^---\n(.*?)\n---\n", path.read_text(encoding="utf-8"), re.S)
-        if not frontmatter:
-            continue
-        field = re.search(
-            r"^description:\s*(.*?)(?=\n[A-Za-z_][A-Za-z0-9_]*:|\Z)", frontmatter.group(1), re.S | re.M
-        )
-        if not field:
-            continue
-        value = re.sub(r"\s+", " ", re.sub(r"^\s*[>|][-+]?\s*", "", field.group(1))).strip()
+        field = skill_description(path.read_text(encoding='utf-8'))
+        value = re.sub(r"\s+", " ", re.sub(r"^\s*[>|][-+]?\s*", "", field)).strip()
         if len(value) > DESCRIPTION_BUDGET:
             print(
                 f"ERROR description-budget: {path}: description is {len(value)} chars, "
@@ -352,54 +359,293 @@ def write_codex(config: Path, paths: list[Path], apply: bool) -> int:
     return 0
 
 
-def wire_project(root: Path, apply: bool) -> int:
-    """Remove obsolete project-local Claude skill and command adapters.
+LEDGER = '.claude/skills/.carik-projection.json'
+HASHED = 'lf-normalized-sha256'
+RESERVED = {'synced', 'anthropic-skills', 'ship', 'steward'}
 
-    Canonical skills and commands live only under `.agents/`. Managed directory
-    symlinks and the older per-entry link directories are removable. Any foreign
-    content is reported and left untouched.
-    """
-    removals: list[tuple[Path, int]] = []
-    conflicts: list[tuple[Path, str]] = []
 
-    for name in ("skills", "commands"):
-        source = root / ".agents" / name
-        adapter = root / ".claude" / name
-        if adapter.is_symlink():
-            if source.is_dir() and adapter.resolve() == source.resolve():
-                removals.append((adapter, 1))
+def digest(raw):
+    if b'\0' not in raw:
+        try:
+            raw.decode('utf-8', errors='strict')
+        except UnicodeDecodeError:
+            pass
+        else:
+            raw = raw.replace(b'\r\n', b'\n')
+    return hashlib.sha256(raw).hexdigest()
+
+
+def local(root, relative):
+    path = root
+    for part in Path(relative).parts:
+        if part == '..' or ':' in part or '/' in part or '\\' in part:
+            raise ValueError(f'unsafe path: {relative}')
+        path /= part
+        if path.is_symlink() or getattr(path, 'is_junction', lambda: False)():
+            raise ValueError(f'linked path: {path}')
+    return path
+
+
+def entries(folder):
+    seen = set()
+    for path in sorted(folder.iterdir()):
+        key = path.name.casefold()
+        if key in seen or path.name.rstrip(' .') != path.name:
+            raise ValueError(f'nonportable or duplicate path: {path}')
+        seen.add(key)
+        yield path
+
+
+def files(folder, *, plugin=False):
+    result = {}
+    def visit(directory, ignored=False):
+        for item in entries(directory):
+            local(directory, item.name)
+            if ignored or item.name in ('__pycache__', '.DS_Store') or item.match('*.pyc') or item.match('test_*.py'):
+                if item.is_dir():
+                    visit(item, ignored=True)
+                continue
+            if plugin and (item.name.startswith('.') or item.name.casefold() in {'private', 'sessions', 'incidents', 'harness', 'openai.yaml'}):
+                continue
+            if item.is_dir():
+                visit(item)
+            elif item.is_file() and item.stat().st_nlink == 1:
+                result[item.relative_to(folder).as_posix()] = item.read_bytes()
             else:
-                conflicts.append((adapter, f"links to {adapter.resolve()} instead of {source}"))
-        elif adapter.is_dir():
-            entries = [path for path in adapter.iterdir() if not path.name.startswith(".")]
-            stray = [
-                path.name
-                for path in entries
-                if not (path.is_symlink() and path.resolve() == (source / path.name).resolve())
-            ]
-            if stray:
-                conflicts.append(
-                    (adapter, "holds entries this script did not create: " + ", ".join(sorted(stray)[:5]))
-                )
-            else:
-                removals.append((adapter, len(entries)))
-        elif adapter.exists():
-            conflicts.append((adapter, "occupied by a file"))
+                raise ValueError(f'unsafe file: {item}')
+    visit(folder)
+    return result
 
-    mode = "APPLY" if apply else "PREVIEW"
-    print(f"{mode} wire-project remove={len(removals)} conflicts={len(conflicts)}")
-    for path, count in removals:
-        print(f"  remove {path} ({count} managed link(s))")
+
+def canonical(root):
+    base = local(root, '.agents/skills')
+    skills = {}
+    for path in entries(base):
+        local(base, path.name)
+        if path.is_dir() and local(path, 'SKILL.md').is_file():
+            if not re.fullmatch('[a-z0-9][a-z0-9-]*', path.name) or path.name in RESERVED:
+                raise ValueError(f'invalid or reserved skill: {path.name}')
+            skills[path.name] = path
+    if not skills:
+        raise ValueError('empty canonical skill store')
+    return skills
+
+
+def release_date(root):
+    release = local(root, '.agents/carik-release.json')
+    if release.is_file():
+        return json.loads(release.read_bytes()).get('built_date')
+    factory = local(root, 'work/build/carik-manifest.json')
+    if factory.is_file():
+        y, m, d = json.loads(factory.read_bytes())['zip_timestamp'][:3]
+        return f'{y:04}-{m:02}-{d:02}'
+    return None
+
+
+def main_projected(root):
+    try:
+        git = root / '.git'
+        if git.is_symlink() or not git.is_file():
+            return False
+        match = re.fullmatch(r'gitdir: ([^\r\n]+)', git.read_text().strip())
+        if not match:
+            return False
+        gitdir = root / match[1]
+        common = (gitdir / 'commondir').read_text().strip()
+        if not common or '\n' in common:
+            return False
+        directory = Path(os.path.abspath(gitdir / common))
+        return directory.name == '.git' and (directory.parent / LEDGER).is_file()
+    except (OSError, ValueError):
+        return False
+
+
+def legacy_links(adapter, source):
+    if adapter.is_symlink():
+        if source.is_dir() and adapter.resolve() == source:
+            return [adapter]
+        raise ValueError(f'foreign link: {adapter}')
+    if not adapter.exists():
+        return []
+    local(adapter.parent, adapter.name)
+    children = list(entries(adapter))
+    if any(p.is_symlink() for p in children):
+        if all(p.is_symlink() and p.resolve() == source / p.name and (source / p.name).exists() for p in children):
+            return children
+        raise ValueError(f'foreign or mixed links: {adapter}')
+    return []
+
+
+def reconcile(root, apply, check_only, exclude, include, clear, notes):
+    base = local(root, '.claude')
+    dst = base / 'skills'
+    ledger = root / LEDGER
+    commands = base / 'commands'
+    skills = canonical(root)
+    links = legacy_links(dst, root / '.agents/skills')
+    obsolete = legacy_links(commands, root / '.agents/commands')
+    if commands.exists() and not obsolete:
+        raise ValueError('obsolete .claude/commands; review owner files')
+    if check_only and (links or obsolete):
+        raise ValueError('legacy Claude links require migration')
+    existing = list(entries(dst)) if not links and dst.exists() else []
+    old = None
+    if not links and local(dst, ledger.name).exists():
+        if not ledger.is_file() or ledger.stat().st_nlink != 1:
+            raise ValueError('unsafe projection manifest')
+        old = json.loads(ledger.read_bytes())
+        if not isinstance(old, dict) or old.get('schema_version') != 1 or old.get('source_root') != '.agents/skills':
+            raise ValueError('invalid projection manifest')
+    manual = old is not None and old['digest_mode'] == 'unverified-manual'
+    owned = old['skills'] if old else {}
+    excluded = old.get('excluded_skills', []) if old else []
+    if (not isinstance(excluded, list) or not isinstance(owned, list if manual else dict)
+            or (old and not manual and old['digest_mode'] != HASHED)
+            or any(not isinstance(n, str) or not re.fullmatch('[a-z0-9][a-z0-9-]*', n) for n in [*owned, *excluded])
+            or len(set(owned) | set(excluded)) != len(owned) + len(excluded)):
+        raise ValueError('invalid projection ownership')
+    if set(exclude) - skills.keys() or set(include) - (skills.keys() | set(excluded)) or set(include) & set(exclude):
+        raise ValueError('unknown or contradictory exclusion')
+    excluded = ((set() if clear else set(excluded)) | set(exclude)) - set(include)
+    actual = {}
+    for path in existing:
+        if path == ledger and path.name == ledger.name:
+            continue
+        if not path.is_dir() or path.name.casefold() == ledger.name:
+            raise ValueError(f'unexpected projection entry: {path}')
+        if path.name not in owned:
+            if path.name.casefold() in skills.keys() | set(owned):
+                raise ValueError(f'unmanaged projection under .claude/skills: {path.name}; run harness-aware fit')
+            for parent, dirs, names in os.walk(path, onerror=lambda e: (_ for _ in ()).throw(e)):
+                for child in dirs + names:
+                    local(Path(parent), child)
+            notes.append(f'INFO unmanaged host skills under .claude/skills: {path.name}')
+            continue
+        actual[path.name] = {n: digest(b) for n, b in files(path).items()}
+    if not old and check_only:
+        if dst.exists() and not notes:
+            notes.append('INFO unmanaged host skills under .claude/skills')
+        return
+    data = {n: files(p) for n, p in skills.items() if n not in excluded or (manual and n in owned)}
+    hashes = {n: {k: digest(v) for k, v in tree.items()} for n, tree in data.items()}
+    if manual:
+        if set(owned) - hashes.keys() or actual != {n: hashes[n] for n in owned}:
+            raise ValueError('manual projection content drift; reconcile owner changes before upgrading')
+        notes.append('WARN: the manifest lacks stored digests; re-run sync-skills.py --wire-project --apply to upgrade')
+    elif actual != owned:
+        raise ValueError('projection content drift; preserve and review local edits')
+    desired = {n: tree for n, tree in hashes.items() if n not in excluded}
+    if check_only:
+        if desired != actual:
+            raise ValueError('projection drift: canonical skills changed or retired')
+        return
+    manifest = dict(schema_version=1, source_root='.agents/skills', built_date=release_date(root),
+                    digest_mode=HASHED, excluded_skills=sorted(excluded), skills=desired)
+    for path in links + obsolete:
+        notes.append(f'unlink legacy {path}')
         if apply:
-            if path.is_symlink():
-                path.unlink()
-            else:
-                for entry in path.iterdir():
-                    entry.unlink()
+            path.unlink()
+    if apply and obsolete and commands.exists():
+        commands.rmdir()
+    for name in sorted(actual.keys() | desired.keys()):
+        before, after = actual.get(name, {}), desired.get(name, {})
+        if before == after:
+            continue
+        notes.append(f'update {name}' if after else f'prune {name}')
+        if not apply:
+            continue
+        for rel in before.keys() - after.keys():
+            path = dst / name / rel
+            path.unlink()
+            while path.parent != dst and not any(path.parent.iterdir()):
+                path = path.parent
                 path.rmdir()
-    for path, why in conflicts:
-        print(f"ERROR wiring-conflict: {path}: {why}")
-    return 1 if conflicts else 0
+        for rel, sha in after.items():
+            if before.get(rel) != sha:
+                path = dst / name / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data[name][rel])
+    if apply and old != manifest:
+        dst.mkdir(parents=True, exist_ok=True)
+        stream = tempfile.NamedTemporaryFile(dir=dst, mode='w', encoding='utf-8', delete=False)
+        try:
+            with stream:
+                json.dump(manifest, stream, indent=2, sort_keys=True)
+                stream.write('\n')
+            os.replace(stream.name, ledger)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
+
+
+def wire_project(root, apply=False, check_only=False, json_output=False, exclude_skills=(), include_skills=(), clear_exclusions=False):
+    notes = []
+    error = False
+    try:
+        reconcile(root, apply, check_only, exclude_skills, include_skills, clear_exclusions, notes)
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+        notes.append(f'ERROR wiring-conflict: {exc}')
+        error = True
+    if json_output:
+        advisory = []
+        if not (root / '.claude').is_symlink():
+            present = not (root / '.claude/skills').is_symlink() and os.path.lexists(root / LEDGER)
+            if present and error:
+                advisory.append('Check Claude skill projection drift')
+            if not present and main_projected(root):
+                advisory.append('Main checkout has projected skills; fit this worktree separately')
+            if os.path.lexists(root / '.claude/commands'):
+                advisory.append('Review obsolete .claude/commands')
+        print(json.dumps(dict(advisory=advisory, messages=notes, ok=not error)))
+    else:
+        for note in notes:
+            print(note)
+    return int(error)
+
+
+def build_plugin(root, output, skill_set):
+    skills = canonical(root)
+    factory = local(root, 'work/build/carik-manifest.json')
+    overrides = []
+    if skill_set == 'public' and factory.is_file():
+        spec = json.loads(factory.read_bytes())
+        skills = {name: skills[name] for name in spec['skills']}
+        overrides = spec['skill_overrides']
+    payload = {f'skills/{name}/{rel}': raw for name, folder in skills.items()
+               for rel, raw in files(folder, plugin=True).items()}
+    for entry in overrides:
+        rel = entry['dst'].removeprefix('.agents/')
+        if rel not in payload or entry['src'] != 'work/build/carik-source/' + entry['dst']:
+            raise ValueError(f'unexpected override: {rel}')
+        payload[rel] = local(root, entry['src']).read_bytes()
+    for name, raw in payload.items():
+        if name.endswith('/SKILL.md'):
+            description = skill_description(raw.decode('utf-8'))
+            if not description:
+                raise ValueError(f'{name}: missing or ambiguous frontmatter description')
+            if re.search(r'<[^>]+>', description):
+                raise ValueError(f'{name}: description cannot contain XML tags')
+    pairs = sorted((name, digest(raw)) for name, raw in payload.items())
+    date = (release_date(root) or '00000000').replace('-', '')
+    version = f'1.0.0-{date}.g{digest(json.dumps(pairs).encode())[:7]}'
+    payload['.claude-plugin/plugin.json'] = json.dumps(dict(name='carik-vault', version=version,
+        description='Portable Carik Vault skills bundle for Claude Cowork.')).encode()
+    parent = (root / output).parent.resolve()
+    resolved_root = root.resolve()
+    output = local(resolved_root, parent.relative_to(resolved_root) / output.name)
+    if output.suffix != '.zip' or output.name == 'carik-vault-release.zip':
+        raise ValueError('choose a separate local plugin .zip')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        archive = Path(tmp) / 'plugin.zip'
+        with zipfile.ZipFile(archive, 'w') as z:
+            for name, raw in sorted(payload.items()):
+                info = zipfile.ZipInfo(name, (2026, 12, 2, 0, 0, 0))
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
+                z.writestr(info, raw, compress_type=zipfile.ZIP_DEFLATED)
+        archive.replace(output)
+    print(f'{output} version={version} sha256={hashlib.sha256(output.read_bytes()).hexdigest()}')
+    return 0
 
 
 def self_test() -> int:
@@ -438,8 +684,16 @@ def parse_args() -> argparse.Namespace:
     action.add_argument(
         "--wire-project",
         action="store_true",
-        help="remove obsolete project-local .claude/skills and .claude/commands adapters",
+        help="preview or apply vault-local Claude skill projection",
     )
+    action.add_argument('--build-claude-plugin', type=Path, nargs='?', const=Path('work/build/carik-claude-plugin.zip'))
+    parser.add_argument('--skill-set', choices=['public', 'all'], default='public')
+    parser.add_argument('--check-only', action='store_true')
+    parser.add_argument('--check-root', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--json', action='store_true')
+    parser.add_argument('--exclude-skill', action='append', default=[])
+    parser.add_argument('--include-skill', action='append', default=[])
+    parser.add_argument('--clear-exclusions', action='store_true')
     parser.add_argument(
         "--skill",
         action="append",
@@ -478,8 +732,22 @@ def main() -> int:
         return 2
     if args.self_test:
         return self_test()
+    if args.check_root:
+        if not args.wire_project or not args.check_only:
+            return 2
+        root = args.check_root.resolve()
+    if args.apply and (args.check_only or args.dry_run):
+        return 2
+    if args.build_claude_plugin:
+        try:
+            return build_plugin(root, args.build_claude_plugin, args.skill_set)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f'ERROR plugin: {exc}')
+            return 1
     if args.wire_project:
-        return wire_project(root, apply=args.apply)
+        return wire_project(root, args.apply, args.check_only, args.json, args.exclude_skill, args.include_skill, args.clear_exclusions)
+    if not (args.publish_user or args.update_vault) and wire_project(root, check_only=True):
+        return 1
     if args.check:
         canonical_root = args.canonical_root.resolve() if args.canonical_root else None
         return check(root, user_store, claude_store, canonical_root=canonical_root)

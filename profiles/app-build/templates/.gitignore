@@ -51,3 +51,5 @@ generated_images/
 **/generated-media/**
 !**/generated-media/**/
 !**/generated-media/**/*.md
+/.claude/skills/
+work/build/carik-claude-plugin.zip

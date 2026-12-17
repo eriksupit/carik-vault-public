@@ -36,6 +36,7 @@ work/build/.carik.old/
 work/build/.carik.promoting*
 work/build/*.zip.tmp
 work/build/*.zip.old
+work/build/carik-claude-plugin.zip
 
 # Temporary inspection cache
 .taste-skill/
@@ -48,6 +49,7 @@ work/build/*.zip.old
 .agents/sessions/workers/
 .agents/sessions/runs/
 /.agents/harness/
+/.claude/skills/
 .pi/
 
 # Runtime media caches & generated-media binaries (keep .md provenance tracked)

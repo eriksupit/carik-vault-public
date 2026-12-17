@@ -22,7 +22,7 @@ through adapters.
 Policy lives in the named hook scripts and nowhere else. A runtime adapter
 translates lifecycle envelopes and tool vocabulary only; it must never restate a
 policy expression, a message, or a decision. `wire-skills.py` stays Claude-specific
-because Codex skill registration is owned by `scripts/sync-skills.py`.
+because Codex discovers `.agents/skills/` directly.
 
 ## The gating principle
 
@@ -61,7 +61,7 @@ natural-language replies by regex (Class A) are amputated, not kept as advisorie
 | `artifact-preview-gate.py` | B | PostToolUse (Write/Edit) | compile a local HTML preview of the written Markdown or Canvas |
 | `governance-reminder.py` | B | UserPromptSubmit | inject the static standing governance rules each turn; never parses the prompt |
 | `interview_session_hook.py` | B | SessionStart, UserPromptSubmit, Stop | interview scratch-pad continuity (not DeepSeek) |
-| `wire-skills.py` | installer | SessionStart | remove obsolete `.claude/skills` and `.claude/commands` adapters |
+| `wire-skills.py` | advisory | SessionStart | read-only stdout JSON on projection drift, missing worktree projection when main has one, or obsolete `.claude/commands`; never installs or deletes skills |
 
 Amputated as Class A: `menu-guard.py`, `skill-gate.py`, `single-preview-guard.py`, and
 `summary-first-gate.py` (with `lib/approval_state.py` and `lib/plan_evidence.py`).

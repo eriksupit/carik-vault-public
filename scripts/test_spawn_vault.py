@@ -273,6 +273,9 @@ class TestSpawnVault(unittest.TestCase):
         user_prov.mkdir(parents=True)
         seed_file = user_prov / "handoff.pdf"
         seed_file.write_bytes(b"PDF-DATA-KEEP")
+        owner_skill = target / '.claude/skills/owner/SKILL.md'
+        owner_skill.parent.mkdir(parents=True)
+        owner_skill.write_text('preserve owner projection')
 
         # Without allow_existing -> rejected
         ok_default, _ = spawn_vault.spawn_vault(
@@ -290,6 +293,7 @@ class TestSpawnVault(unittest.TestCase):
             allow_existing=True,
         )
         self.assertTrue(ok_allow, f"spawn_vault with allow_existing failed: {msg}")
+        self.assertEqual(owner_skill.read_text(), 'preserve owner projection')
         self.assertEqual(seed_file.read_bytes(), b"PDF-DATA-KEEP")
         self.assertTrue((target / "CARIK-CHARTER.md").is_file())
         self.assertTrue((target / "work" / "research").is_dir())
