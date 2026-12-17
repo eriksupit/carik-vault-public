@@ -10,6 +10,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_DESCRIPTION_LENGTH = 1024
@@ -200,10 +201,27 @@ def live_data_digest(directory: Path, live_data: tuple[str, ...]) -> str:
 
 
 def store_role(root: Path) -> str:
-    is_harness = (root / "profiles" / "app-build" / "profile.json").is_file() and (
-        root / "scripts" / "spawn_vault.py"
-    ).is_file()
-    return "harness" if is_harness else "generated"
+    anchors = ("profiles/app-build/profile.json", "scripts/spawn_vault.py",
+               "scripts/assemble_carik.py", "work/build/carik-manifest.json")
+    if not all((root / path).is_file() for path in anchors):
+        return "generated"
+    release = root / ".agents/carik-release.json"
+    if release.is_file():
+        try:
+            if json.loads(release.read_text(encoding="utf-8")).get("profile"):
+                return "generated"
+        except (OSError, ValueError, AttributeError):
+            return "generated"
+    return "harness"
+
+
+def filter_profile_skills(manifest: dict, profile: str) -> dict:
+    selected = {
+        name: rule for name, rule in manifest["harness_owned"].items()
+        if rule.get("generated") == "universal"
+        or (rule.get("generated") == "profile" and profile in rule.get("profiles", []))
+    }
+    return {**manifest, "harness_owned": selected}
 
 
 def require_harness_role(root: Path) -> None:
@@ -220,7 +238,7 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, ob
     return obj
 
 
-def load_manifest(path: Path) -> dict[str, object]:
+def load_manifest(path: Path) -> dict[str, Any]:
     try:
         manifest = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
     except (OSError, ValueError, json.JSONDecodeError) as error:
@@ -258,15 +276,15 @@ def parse_agents_skill_roster(agents_path: Path) -> tuple[set[str], list[str]]:
 
 def validate_skill_categories(
     root: Path,
-    manifest: dict[str, object],
+    manifest: dict[str, Any],
     project: list[SkillRecord],
 ) -> list[Diagnostic]:
     """Validate 3-category skill classification and exact-set roster coverage.
 
     - In canonical harness vaults (`store_role(root) == "harness"`), `category` is required on
       every `harness_owned` skill and exact-set coverage is enforced across:
-      (1) 43 factory set: `AGENTS.md §3 == installed */SKILL.md == factory manifest.json`;
-      (2) 33 participant set (when `work/build/carik-source/.agents/skills/manifest.json` and
+      (1) 49 factory skills: `AGENTS.md §3 == installed */SKILL.md == factory manifest.json`;
+      (2) 39 participant skills (when `work/build/carik-source/.agents/skills/manifest.json` and
           `work/build/carik-manifest.json` exist): `carik-source manifest.json == carik-manifest.json`
           subset of factory with identical categories (whenever participant manifest declares categories).
     - In older/custom generated vaults where no skill declares `category`, remains backward-compatible;
@@ -279,6 +297,15 @@ def validate_skill_categories(
         return diagnostics
     retired = set(manifest.get("retired", []))
     is_harness = store_role(root) == "harness"
+    profile = None
+    release = root / '.agents/carik-release.json'
+    if not is_harness and release.is_file():
+        try:
+            if release.is_symlink():
+                raise ValueError('Linked release metadata')
+            profile = json.loads(release.read_bytes()).get('profile')
+        except (OSError, ValueError, AttributeError) as exc:
+            diagnostics.append(Diagnostic('error', 'invalid-release-metadata', release, str(exc)))
 
     def _validate_entry_categories(
         entry_name: str,
@@ -332,6 +359,11 @@ def validate_skill_categories(
     # without forcing uncategorized legacy entries to fail.
     for name, rule in sorted(harness_owned.items()):
         _validate_entry_categories(name, rule, mpath, require_category=is_harness)
+        if profile and isinstance(rule, dict) and rule.get('generated') == 'profile':
+            profiles = rule.get('profiles')
+            if not isinstance(profiles, list) or profile not in profiles:
+                diagnostics.append(Diagnostic('error', 'skill-profile-mismatch', mpath,
+                                              f'{name}: not available for release profile {profile}'))
 
     # Exact-set coverage check 1: manifest harness_owned == installed active */SKILL.md
     manifest_names = set(harness_owned.keys())
@@ -427,7 +459,7 @@ def validate_skill_categories(
     return diagnostics
 
 
-def _declared_owner(name: str, source_owner: str, manifest: dict[str, object]) -> str:
+def _declared_owner(name: str, source_owner: str, manifest: dict[str, Any]) -> str:
     harness = manifest.get("harness_owned", {})
     global_only = set(manifest.get("global_only", []))
     retired = set(manifest.get("retired", []))
@@ -444,7 +476,7 @@ def _declared_owner(name: str, source_owner: str, manifest: dict[str, object]) -
     return "global-unmanaged"
 
 
-def scan_store(store: Path, owner: str, manifest: dict[str, object]) -> list[SkillRecord]:
+def scan_store(store: Path, owner: str, manifest: dict[str, Any]) -> list[SkillRecord]:
     records: list[SkillRecord] = []
     try:
         if not store.is_dir():
@@ -480,13 +512,13 @@ def scan_store(store: Path, owner: str, manifest: dict[str, object]) -> list[Ski
     return records
 
 
-def _publishes(name: str, manifest: dict[str, object]) -> bool:
+def _publishes(name: str, manifest: dict[str, Any]) -> bool:
     """Does THIS vault publish `name` into the user-global stores?"""
     rule = manifest.get("harness_owned", {}).get(name, {})
     return isinstance(rule, dict) and rule.get("publish_user") is True
 
 
-def classify_merged(project: list[SkillRecord], user: list[SkillRecord], manifest: dict[str, object]) -> list[Diagnostic]:
+def classify_merged(project: list[SkillRecord], user: list[SkillRecord], manifest: dict[str, Any]) -> list[Diagnostic]:
     diagnostics: list[Diagnostic] = []
     retired = set(manifest.get("retired", []))
     combined: dict[str, list[SkillRecord]] = {}

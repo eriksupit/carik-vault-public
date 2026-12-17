@@ -57,8 +57,51 @@
       "generated": "profile",
       "live_data": [],
       "profiles": [
-        "carik"
+        "carik",
+        "app-build"
       ],
+      "publish_user": false
+    },
+    "catch-up": {
+      "category": "knowledge-work",
+      "generated": "profile",
+      "live_data": [],
+      "profiles": ["carik"],
+      "publish_user": false
+    },
+    "plain-language": {
+      "category": "knowledge-work",
+      "generated": "profile",
+      "live_data": [],
+      "profiles": ["carik"],
+      "publish_user": false
+    },
+    "reframe-problem": {
+      "category": "knowledge-work",
+      "generated": "profile",
+      "live_data": [],
+      "profiles": ["carik"],
+      "publish_user": false
+    },
+    "restate-goal": {
+      "category": "knowledge-work",
+      "generated": "profile",
+      "live_data": [],
+      "profiles": ["carik"],
+      "publish_user": false
+    },
+    "sharpen-brief": {
+      "category": "knowledge-work",
+      "generated": "profile",
+      "live_data": [],
+      "profiles": ["carik"],
+      "publish_user": false
+    },
+    "test-premise": {
+      "category": "knowledge-work",
+      "generated": "profile",
+      "live_data": [],
+      "profiles": ["carik"],
       "publish_user": false
     },
     "clarify": {

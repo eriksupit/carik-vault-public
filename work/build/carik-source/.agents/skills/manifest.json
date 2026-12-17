@@ -43,6 +43,42 @@
       "live_data": [],
       "category": "knowledge-work"
     },
+    "catch-up": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work"
+    },
+    "plain-language": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work"
+    },
+    "reframe-problem": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work"
+    },
+    "restate-goal": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work"
+    },
+    "sharpen-brief": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work"
+    },
+    "test-premise": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work"
+    },
     "clarify": {
       "generated": "universal",
       "publish_user": false,

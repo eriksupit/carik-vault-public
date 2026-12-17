@@ -25,6 +25,11 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .skill_store import filter_profile_skills, implementation_digest
+else:
+    from skill_store import filter_profile_skills, implementation_digest
+
 _BASE_COPY_IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", "backup-*.zip")
 
 
@@ -555,6 +560,36 @@ def _resolve_template_file(
     return None
 
 
+def profile_skills(root: Path, profile: str) -> tuple[dict, dict]:
+    source = root / '.agents/skills/manifest.json'
+    manifest = filter_profile_skills(json.loads(source.read_bytes()), profile)
+    if any(not re.fullmatch('[a-z0-9]+(?:-[a-z0-9]+)*', slug) for slug in manifest['harness_owned']):
+        raise ValueError('Invalid profile skill name')
+    if profile != 'app-build':
+        return manifest, {}
+    vendor = root / 'profiles/app-build/vendor'
+    if vendor.is_symlink() or any(p.is_symlink() for p in vendor.rglob('*')):
+        raise ValueError('Symlink in vendor source')
+    records = json.loads((vendor / 'manifest.json').read_bytes())
+    skills = records['skills']
+    if skills.keys() & manifest['harness_owned'].keys():
+        raise ValueError('Vendor skill collides with Carik skill')
+    digests = {}
+    for name, rule in skills.items():
+        if not re.fullmatch('[a-z0-9]+(?:-[a-z0-9]+)*', name):
+            raise ValueError(f'Invalid vendor skill: {name}')
+        folder = vendor / 'skills' / name
+        digest = implementation_digest(folder)
+        if not (folder / 'SKILL.md').is_file() or digest != rule['post_filter_sha256']:
+            raise ValueError(f'Vendor digest mismatch: {name}')
+        digests[name] = digest
+    manifest['harness_owned'].update(skills)
+    manifest['retired'] = sorted(set(manifest.get('retired', [])) | set(records.get('retired', [])))
+    if set(manifest['retired']) & manifest['harness_owned'].keys():
+        raise ValueError('Retired skill is still active')
+    return manifest, digests
+
+
 def spawn_vault(
     target_dir: Path,
     project_name: str,
@@ -575,6 +610,18 @@ def spawn_vault(
     if prof_err or profile_data is None:
         return False, prof_err or f"Failed to load profile '{profile}'"
 
+    vendor = vault_root / 'profiles/app-build/vendor'
+    release = vault_root / '.agents/carik-release.json'
+    try:
+        if profile == 'app-build' and (
+            not (vendor / 'manifest.json').is_file() or release.is_symlink()
+            or (release.is_file() and json.loads(release.read_bytes()).get('profile'))
+        ):
+            return False, ('app-build child vaults are consumer vaults without profiles/app-build/vendor/; '
+                           'spawn new app-build vaults from the factory repository.')
+        manifest, digests = profile_skills(vault_root, profile)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return False, f'Cannot load profile skills: {exc}'
     validated_target, preflight_err = _preflight_claude_assets(raw_target, vault_root, profile)
     if preflight_err or validated_target is None:
         return False, preflight_err or "Target preflight failed"
@@ -822,7 +869,9 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         shutil.copytree(templates_dir, target_dir / "templates" / "clean", dirs_exist_ok=True, ignore=COPY_IGNORE)
     profiles_src = vault_root / "profiles"
     if profiles_src.is_dir():
-        shutil.copytree(profiles_src, target_dir / "profiles", dirs_exist_ok=True, ignore=COPY_IGNORE)
+        def ignore_vendor(directory, names):
+            return COPY_IGNORE(directory, names) | ({'vendor'} if Path(directory) == vendor.parent else set())
+        shutil.copytree(profiles_src, target_dir / "profiles", dirs_exist_ok=True, ignore=ignore_vendor)
 
     # 6. .agents/ structure
     agents_dir = target_dir / ".agents"
@@ -831,7 +880,21 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
     for subdir in ("skills", "commands", "hooks"):
         src_sub = vault_root / ".agents" / subdir
         if src_sub.is_dir():
-            if subdir == "hooks" and profile != "app-build":
+            if subdir == 'skills':
+                dest = agents_dir / 'skills'
+                dest.mkdir(exist_ok=True)
+                for file in src_sub.iterdir():
+                    if file.is_file() and file.name != 'manifest.json' and file.name not in COPY_IGNORE(str(src_sub), [file.name]):
+                        shutil.copy2(file, dest / file.name)
+                for slug in manifest['harness_owned']:
+                    source = vendor / 'skills' if slug in digests else src_sub
+                    shutil.copytree(source / slug, dest / slug, dirs_exist_ok=True, ignore=COPY_IGNORE)
+                (dest / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+                if profile == 'app-build':
+                    shutil.copytree(vendor / 'agents', agents_dir / 'agent-sources', dirs_exist_ok=True)
+                    (agents_dir / 'licenses').mkdir(exist_ok=True)
+                    shutil.copy2(vendor / 'THIRD-PARTY-NOTICES.md', agents_dir / 'licenses')
+            elif subdir == "hooks" and profile != "app-build":
                 def _hooks_ignore(directory: str, names: list[str]) -> set[str]:
                     ignored = COPY_IGNORE(directory, names)
                     if Path(directory).resolve() == src_sub.resolve():
@@ -878,11 +941,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             shutil.rmtree(obs_path)
 
     # 6b. Profile release metadata for safe child vault updates (.agents/carik-release.json)
-    copied_skills = sorted(
-        d.name
-        for d in (agents_dir / "skills").iterdir()
-        if d.is_dir() and (d / "SKILL.md").is_file()
-    ) if (agents_dir / "skills").is_dir() else []
+    copied_skills = sorted(manifest['harness_owned'])
     release_meta = {
         "schema_version": 1,
         "profile": profile,
@@ -890,6 +949,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         "release_zip_url": "https://github.com/eriksupit/carik-vault-public/archive/refs/heads/main.zip",
         "built_date": today_str,
         "upstream_skills": copied_skills,
+        "vendor_skill_digests": digests,
         "upstream_owned_paths": [
             "CARIK-CHARTER.md",
             ".agents/carik-release.json",
@@ -902,6 +962,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             ".agents/skills/manifest.json",
             ".claude/settings.json",
             *(APP_BUILD_CLAUDE_AGENT_FILES if profile == "app-build" else ()),
+            *(['.agents/agent-sources/', '.agents/licenses/'] if profile == 'app-build' else []),
             ".codex/hooks.json",
             "profiles/",
             "scripts/",

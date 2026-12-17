@@ -45,7 +45,15 @@ FORBIDDEN_TOKENS = (
 
 FORBIDDEN_HOST_TOOL_BYTES = (
     b"pstack",
-    b"poteto-mode",
+    b"pstack:",
+    b"poteto",
+    b"principle-",
+    b"thermo-nuclear",
+    b"thermos",
+    b"interrogate",
+    b"lauren tan",
+    b"michael denyer",
+    b"dietrichgebert",
     b"ponytail",
     b"subagents-management",
     b"orca-bots",
@@ -69,7 +77,7 @@ def sterility_content(member: str, content: bytes) -> bytes:
             b'Participant vaults require neither file and never create them.'
         )
         content = content.replace(disclosure, b'', 1)
-    return content.lower()
+    return member.encode().lower() + b'\n' + content.lower()
 
 
 def is_private_owner_file(name: str) -> bool:
@@ -199,12 +207,12 @@ class TestAssembleCarik(unittest.TestCase):
             for bad in FORBIDDEN_TOKENS:
                 self.assertNotIn(bad, rp, f"Forbidden artifact in work/build/carik/: {rp}")
 
-        # Verify exact 33 skills, 5 commands, 5 hooks, 3 scripts
+        # Verify exact 39 skills, 5 commands, 5 hooks, 3 scripts
         skills = sorted(
             d.name for d in (TARGET / ".agents/skills").iterdir()
             if d.is_dir() and (d / "SKILL.md").is_file()
         )
-        self.assertEqual(len(skills), 33)
+        self.assertEqual(len(skills), 39)
         self.assertIn("harness-aware", skills)
         self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "claude-code.md").is_file())
         self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "chatgpt-desktop.md").is_file())
@@ -285,6 +293,17 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertIn(".agents/skills/owner-persona/SKILL.md", agents_text)
         self.assertNotIn("If you use an online AI service", agents_text)
 
+    def test_public_plugin_sterility(self) -> None:
+        with tempfile.TemporaryDirectory(dir=ZIP_OUT.parent) as tmp:
+            plugin = Path(tmp) / 'plugin.zip'
+            subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--build-claude-plugin',
+                            str(plugin), '--skill-set', 'public'], cwd=ROOT, check=True)
+            with zipfile.ZipFile(plugin) as archive:
+                for info in archive.infolist():
+                    content = sterility_content('.agents/' + info.filename, archive.read(info))
+                    for token in FORBIDDEN_HOST_TOOL_BYTES:
+                        self.assertNotIn(token, content, info.filename)
+
     def test_host_engineering_tool_content_sterility(self) -> None:
         self._run_assemble()
         for p in sorted(TARGET.rglob("*")):
@@ -319,7 +338,7 @@ class TestAssembleCarik(unittest.TestCase):
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("CHECK project=33 ", res.stdout)
+        self.assertIn("CHECK project=39 ", res.stdout)
         self.assertIn("errors=0", res.stdout)
 
     def test_public_pretool_hook_runs_inside_assembled_package(self) -> None:
@@ -732,7 +751,7 @@ class TestAssembleCarik(unittest.TestCase):
 
     def test_route_a_member_delta_and_public_updater_pin(self) -> None:
         manifest = json.loads((ROOT / "work" / "build" / "carik-manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(manifest["skills"]), 33)
+        self.assertEqual(len(manifest["skills"]), 39)
         self.assertNotIn("subagents-management", manifest["skills"])
         self.assertNotIn("orca-bots", manifest["skills"])
         overrides = manifest.get("skill_overrides", [])
@@ -748,6 +767,9 @@ class TestAssembleCarik(unittest.TestCase):
         # Reverse only the approved delta, then compare the complete sorted name→digest map.
         # This includes directory entries and works without Git history or a second ZIP.
         old_hashes = {
+            '.agents/skills/manifest.json': '154ab9f78423ebba4e94b461ffc19217ccb87e426fff23836b04485b33e7a054',
+            'AGENTS.md': '62be6d9c1d01138cadb38f105824e91c8b49db5445618d10d400c83a85905176',
+            'scripts/skill_store.py': '7f1e15408531c67caf77a8dbca4b3d3f781a8887c6e5bd7631b1020332d0f661',
             '.agents/skills/handoff/SKILL.md': '613360b5ea9223c1dddc72276e459b34849fa94760cea7c3c3dc59fc729c376b',
             '.agents/skills/remember/SKILL.md': '494c53eab5ec4a4f7fb482b02ba2333085385041d5f635ec586b62b779722e4c',
             '.agents/skills/scratchpad/SKILL.md': '6cd6725c71b0467628ef1e0e598c3bbb4b49bf574ff15651acc98cdb621e99f3',
@@ -787,7 +809,7 @@ class TestAssembleCarik(unittest.TestCase):
             names = zf.namelist()
             self.assertEqual(len(names), len(set(names)), "Rebuilt ZIP must contain no duplicate entries")
             skill_mds = [n for n in names if n.startswith("carik-vault/.agents/skills/") and n.endswith("/SKILL.md")]
-            self.assertEqual(len(skill_mds), 33)
+            self.assertEqual(len(skill_mds), 39)
             self.assertEqual({n.split('/')[3] for n in skill_mds}, set(manifest['skills']))
             self.assertTrue(all(n.startswith('carik-vault/') for n in names))
             members = {n.removeprefix('carik-vault/'): hashlib.sha256(zf.read(n)).hexdigest() for n in names}
@@ -797,6 +819,17 @@ class TestAssembleCarik(unittest.TestCase):
             for info in zf.infolist():
                 self.assertFalse(stat.S_ISLNK(info.external_attr >> 16), info.filename)
                 self.assertNotIn('/.claude/skills/', info.filename.casefold())
+            new_skills = {'plain-language', 'restate-goal', 'catch-up', 'reframe-problem', 'sharpen-brief', 'test-premise'}
+            for slug in new_skills:
+                folder = f'.agents/skills/{slug}/'
+                self.assertEqual(members.pop(folder), hashlib.sha256(b'').hexdigest())
+                self.assertEqual(members.pop(folder + 'SKILL.md'),
+                                 hashlib.sha256((ROOT / folder / 'SKILL.md').read_bytes()).hexdigest())
+            release = '.agents/carik-release.json'
+            meta = json.loads(zf.read('carik-vault/' + release))
+            self.assertEqual(meta['upstream_skills'], sorted(manifest['skills']))
+            meta['upstream_skills'] = sorted(set(meta['upstream_skills']) - new_skills)
+            members[release] = hashlib.sha256((json.dumps(meta, indent=2) + '\n').encode()).hexdigest()
             for name, digest in old_hashes.items():
                 self.assertIn(name, members)
                 self.assertNotEqual(members[name], digest, f'Missing Route A change: {name}')
