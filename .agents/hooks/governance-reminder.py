@@ -34,7 +34,10 @@ BASE = (
     "(6) in Tier 1 Peer-Brains runs, follow Reference Monitor repair-without-takeover (never silent takeover); "
     "(7) for Indonesian prose, read writing-style/prose-writing-style.md first (gate: fact_diff.py); "
     "(8) after two consecutive mistakes or an owner complaint, convene debate; "
-    "(9) closers must be declarative statements (no interrogative validation questions). "
+    "(9) closers must be declarative statements (no interrogative validation questions); "
+    "(10) mandatory monitor-first delegation — delegate deliverable edits by default "
+    "(propose roster + Goal Contract, wait for consent before spawning/mutating); "
+    "inline Solo only for <=5 non-logic lines in 1 file or explicit Solo override. "
     "Optional host engineering tools (pstack/ponytail): usable in factory/app-build work, "
     "fail open when absent; Carik guards and mandatory rules hold permanent precedence."
 )
