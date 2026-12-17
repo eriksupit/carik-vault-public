@@ -429,7 +429,8 @@ class BrainLeaseGuardWiringTest(unittest.TestCase):
         self.assertIn("brain-lease-guard.py", cmd)
         self.assertIn("command -v python3", cmd)
         self.assertIn("[ ! -L", cmd)
-        self.assertIn("2>/dev/null", cmd)
+        self.assertIn("Stale session selector.", cmd)
+        self.assertIn("brain-lease-guard: denied (fail-closed)", cmd)
         self.assertIn("exit 2", cmd)
 
     def test_parity_exemption_for_brain_lease_guard_is_declared(self):

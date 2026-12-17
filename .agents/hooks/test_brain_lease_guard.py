@@ -311,6 +311,40 @@ class LauncherIntegrationTest(_LeaseFixtureMixin, unittest.TestCase):
         self.assertEqual(ok.stdout, "")
         self.assertEqual(ok.stderr, "")
 
+    def test_launcher_stale_selector_forwards_cleanup_path(self):
+        repo = self._make_repo()
+        hooks_dir = repo / ".agents" / "hooks"
+        hooks_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(GUARD, hooks_dir / "brain-lease-guard.py")
+        sel = self._write_selector(repo, "sess-stale-1", run_id="deleted-run")
+        cleanup = f"rm -- {sel.relative_to(repo)}"
+
+        # Coordinator Bash survives stale selector (rc=0)
+        bash_ok = self._run_launcher(
+            project_dir=repo,
+            stdin_text=json.dumps({
+                "hook_event_name": "PreToolUse",
+                "session_id": "sess-stale-1",
+                "tool_name": "Bash",
+                "tool_input": {"command": "git status"},
+            }),
+        )
+        self.assertEqual(bash_ok.returncode, 0, bash_ok.stdout + bash_ok.stderr)
+
+        # Coordinator Agent denied (rc=2) with exact single-line cleanup path
+        agent_deny = self._run_launcher(
+            project_dir=repo,
+            stdin_text=json.dumps({
+                "hook_event_name": "PreToolUse",
+                "session_id": "sess-stale-1",
+                "tool_name": "Agent",
+                "tool_input": {"subagent_type": "general-purpose", "prompt": "hi"},
+            }),
+        )
+        self.assertEqual(agent_deny.returncode, 2, agent_deny.stdout + agent_deny.stderr)
+        self._assert_safe_stderr(agent_deny.stderr, (str(repo),))
+        self.assertIn(cleanup, agent_deny.stderr)
+
 
 class EnvelopeAndIdentityTest(_LeaseFixtureMixin, unittest.TestCase):
     def test_malformed_and_duplicate_key_stdin_denied_before_classification(self):
