@@ -86,6 +86,23 @@ class UpdateCarikTest(unittest.TestCase):
             code = update_carik.main(list(args))
         return code, json.loads(buf.getvalue())
 
+    def test_local_projection_notice_and_preservation(self):
+        folder = self.target / '.claude/skills'
+        ledger = folder / '.carik-projection.json'
+        write(folder / 'verify/SKILL.md', 'host')
+        for mode in (None, 'lf-normalized-sha256', 'unverified-manual'):
+            with self.subTest(mode=mode):
+                if mode:
+                    write(ledger, json.dumps({'digest_mode': mode}))
+                    write(folder / 'alpha/SKILL.md', 'local projection')
+                before = {p: p.read_bytes() for p in folder.rglob('*') if p.is_file()}
+                result = self.run_update(apply=True)
+                self.assertEqual(result['status'], 'applied', result)
+                self.assertEqual('projection_notice' in result, bool(mode))
+                self.assertIn('version', result['cowork_notice'])
+                self.assertEqual(before, {p: p.read_bytes() for p in folder.rglob('*') if p.is_file()})
+                self.assertEqual((self.target / '.agents/skills/local-skill/SKILL.md').read_text(), 'local skill\n')
+
     def test_fit_record_custom_skill_soul_and_pointer_survive_update(self) -> None:
         pointer = 'After host detection, consult .agents/harness/<host>.md if present; live evidence takes precedence.'
         source = Path(__file__).resolve().parents[4] / 'work/build/carik-source/AGENTS.md'

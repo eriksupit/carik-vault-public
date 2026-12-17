@@ -1,13 +1,15 @@
 ---
 harness: chatgpt-desktop
 surface: desktop-app
-verified_date: 2026-12-14
+verified_date: 2026-12-17
 official_docs:
   - https://help.openai.com/en/articles/9275200-using-the-chatgpt-macos-app
   - https://help.openai.com/en/articles/10003026-windows-app-release-notes
 ---
 
 # Harness Card — ChatGPT Desktop App & ChatGPT Work (macOS & Windows)
+
+ChatGPT Work's observed `$` picker did not show Project skills. Skill Installer can list files but installs beyond this vault (`owner-action` only). Never run it during fit. Open the vault root in Codex Desktop for native `$carik-guided-goal` → Project, or read `.agents/skills/carik-guided-goal/SKILL.md` directly in Work. Neither folder access nor manual reading proves autocomplete.
 
 ## Detection Signals
 - **Surface:** ChatGPT Desktop GUI (macOS or Windows) connected to a local folder / local project, or **ChatGPT Work** when the live `collaboration` tool surface is exposed. Note: ChatGPT web and mobile apps CANNOT open local disk folders directly; do not conflate ChatGPT Work with Codex CLI (`references/codex-cli.md`).

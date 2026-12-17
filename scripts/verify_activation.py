@@ -3,8 +3,8 @@
 
 Checks three silent failure modes:
 
-1. Project implementations and continuity remain exclusively under `.agents/`;
-   obsolete `.claude` adapter paths are absent.
+1. `.agents/skills/` remains canonical. Validate any managed `.claude/skills/`
+   projection against it while rejecting obsolete command and continuity adapters.
 2. Every hook command string in `.claude/settings.json`, `.codex/hooks.json`,
    and `.agents/hooks.json` names a script file that exists, in both the
    `.../hooks/<name>.py` form and the Codex `direct <name>.py` form; so does every
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -30,6 +31,8 @@ def _load_hook_lib(root: Path, name: str):
     if not path.is_file():
         return None
     spec = importlib.util.spec_from_file_location(f"hook_{name}", path)
+    if spec is None or spec.loader is None:
+        return None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -77,9 +80,16 @@ def check(root: Path) -> list[str]:
     findings: list[str] = []
     agents_hooks = root / ".agents" / "hooks"
 
+    result = subprocess.run([sys.executable, '-B', str(Path(__file__).with_name('sync-skills.py')),
+                             '--wire-project', '--check-only', '--check-root', str(root.resolve())],
+                            capture_output=True, text=True)
+    if result.returncode:
+        findings.append(result.stdout.strip() or result.stderr.strip() or 'projection check failed')
+    elif result.stdout:
+        print(result.stdout, end='')
+
     for relative in (
         ".claude/hooks",
-        ".claude/skills",
         ".claude/commands",
         ".claude/CONTEXT.md",
         ".claude/LESSONS.md",

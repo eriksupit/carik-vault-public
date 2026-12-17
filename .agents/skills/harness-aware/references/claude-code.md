@@ -1,8 +1,9 @@
 ---
 harness: claude-code
 surface: cli-and-code-tab
-verified_date: 2026-12-14
+verified_date: 2026-12-17
 official_docs:
+  - https://code.claude.com/docs/en/skills
   - https://code.claude.com/docs/en/hooks
   - https://code.claude.com/docs/en/sub-agents
   - https://code.claude.com/docs/en/settings
@@ -19,7 +20,8 @@ official_docs:
 - **Local folder & terminal:** Full local workspace access with Bash/Python execution on both CLI and Desktop Code tab.
 - **Hooks:** Claude Code supports lifecycle hook events (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`) in `.claude/settings.json`, but active enforcement depends on the wiring observed in the current vault and `python3` availability. Participant ZIP installs wire `PreToolUse` only (`public-pretool.py`, guarded by Python availability, with no `Agent` matcher), surfacing native `ask` prompts for ordinary external folder writes and hard-blocking (`exit 2`) sensitive credential zones; never imply factory hook wiring in participant vaults, and do not assume per-subagent write-lease hooks or custom read-only agent definitions unless explicitly verified in the active workspace.
 - **Native subagents:** Supported on both Code CLI and Desktop Code tab **only** when **both** `Agent` and `SendMessage` are verified live (`write_envelope = advisory`; worktree isolation is a workspace feature, not per-path proof).
-- **MCP & skills:** Supports project skills (`.agents/skills/` / `.claude/`) and MCP servers.
+- **MCP & skills:** Claude Code supports MCP servers. The Code tab and CLI use `.claude/skills/<name>/SKILL.md`, not the canonical `.agents/skills/` store. Request `harness-aware fit` for a reviewed real-copy projection in this checkout. Before approval disclose that project `simplify` can run before commits; offer persistent `--exclude-skill simplify`. Repeat fit per linked worktree to avoid using main checkout skills.
+- **Activation:** Reopen, inspect `/skills` for every projected name and invoke `/carik-guided-goal` or use + → Slash commands. Enterprise overrides Personal, then Project. Record shadowing as `owner-action`; never infer activation from files. The 13 previously observed overlaps (including `simplify` and `bootstrap`) are examples, not a fixed list.
 - **Locally verified status:** Tested on macOS; Linux/WSL partial; Windows native falls back to text layer where `python3` is absent.
 
 ## `.agents/SOUL.md` Routing

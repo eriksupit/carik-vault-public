@@ -15,6 +15,13 @@ tags:
 
 # Panduan Memakai Carik Vault di Harness Populer
 
+## Memanggil skill dari folder vault
+
+- **Codex Desktop:** buka folder utama hasil ekstraksi. Ketik `$carik-guided-goal`, bukan `/carik-guided-goal`, lalu pilih entri **Project**.
+- **Claude Code Desktop:** di tab Code, minta `harness-aware fit`. Periksa rencana penyalinan ke `.claude/skills/` sebelum menyetujuinya. Setelah membuka sesi baru, cek sumber **Project** di `/skills`, lalu jalankan `/carik-guided-goal`.
+- **Claude Cowork:** akses folder tidak otomatis menambahkan skill ke menu. Jika ingin memakai plugin, minta AI membuat `work/build/carik-claude-plugin.zip` dengan `python3 -B scripts/sync-skills.py --build-claude-plugin`. Tinjau isinya, termasuk skill buatan Anda. Hanya pemilik yang boleh mengunggah ZIP lewat **Plugins → Add → Upload plugin**. Di Team atau Enterprise, plugin bisa tersedia bagi seluruh organisasi. Cocokkan versi yang tampil setelah setiap pembaruan.
+- **ChatGPT Work:** untuk pilihan **Project**, buka vault di Codex Desktop. Tanpa memasang apa pun, minta AI membaca `.agents/skills/carik-guided-goal/SKILL.md` dan mengikuti prosedurnya.
+
 Carik Vault dirancang agar satu folder yang sama bisa dibuka di berbagai aplikasi AI tanpa mengubah format catatan Anda. Carik menyediakan aturan kerja (`AGENTS.md`), alur 5 folder, 33 skill (31 tanpa Python), dan 5 perintah singkat. Cara menghubungkan folder, tampilan, dan dukungan hook bergantung pada aplikasi. Informasi tentang aplikasi di bawah mengacu pada keadaan 26 November 2026.
 
 Ikuti panduan berbasis kapabilitas di bawah untuk tiga aplikasi GUI populer, lalu pastikan koneksi selalu lewat Tes Koneksi 10 Detik.
@@ -30,7 +37,7 @@ ChatGPT versi web di browser tidak dapat membuka folder lokal di komputer Anda (
 3. Kirim kalimat pembuka `"Baca AGENTS.md lalu bantu saya memulai pekerjaan hari ini."`
 4. Jalankan **Tes Koneksi 10 Detik** dengan mengirim `"Sebutkan daftar folder yang ada di dalam work/ sekarang."` dan pastikan agen menjawab tepat lima folder (`inbox`, `concept`, `drafts`, `canon`, `archive`).
 
-**Status dan catatan jujur:** Pengujian langsung pada aplikasi ChatGPT Desktop belum dilakukan terpisah. Karena menu antarmuka aplikasi vendor dapat berubah, selalu jadikan keberhasilan Tes Koneksi 10 Detik sebagai bukti bahwa folder vault benar-benar terhubung.
+**Status dan catatan jujur:** Saat diuji pada 17 Desember 2026, menu `$` di ChatGPT Work tidak menampilkan skill dengan label **Project**. Karena menu antarmuka aplikasi vendor dapat berubah, selalu jadikan keberhasilan Tes Koneksi 10 Detik sebagai bukti bahwa folder vault benar-benar terhubung.
 
 ### 1.2 Claude Cowork (Desktop)
 

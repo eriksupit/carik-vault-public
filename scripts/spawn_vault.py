@@ -55,9 +55,11 @@ WAVE2_CLAUDE_LEASE_MATCHER = "Agent|Task|Write|Edit|NotebookEdit|Bash"
 WAVE2_APPROVED_LAUNCHER_COMMAND = (
     "command -v python3 >/dev/null 2>&1 || { printf 'brain-lease-guard: python3 unavailable (fail-closed)\\n' >&2; exit 2; }; "
     '[ -f "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" ] && [ ! -L "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" ] || { printf \'brain-lease-guard: hook unavailable (fail-closed)\\n\' >&2; exit 2; }; '
-    'python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" 2>/dev/null; rc=$?; '
-    '[ "$rc" -eq 0 ] && exit 0; '
-    '[ "$rc" -eq 2 ] && { printf \'brain-lease-guard: denied (fail-closed)\\n\' >&2; exit 2; }; '
+    'err=$(python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" 2>&1 >/dev/null); rc=$?; '
+    '[ "$rc" -eq 0 ] && exit 0; if [ "$rc" -eq 2 ]; then case "$err" in '
+    "'Stale session selector. After confirming all agents have exited, run: rm -- .agents/sessions/runs/.claude-sessions/'*.json) "
+    '[ "$(printf \'%s\\n\' "$err" | wc -l)" -eq 1 ] && { printf \'%s\\n\' "$err" >&2; exit 2; } ;; esac; '
+    "printf 'brain-lease-guard: denied (fail-closed)\\n' >&2; exit 2; fi; "
     "printf 'brain-lease-guard: startup or runtime failure (fail-closed)\\n' >&2; exit 2"
 )
 WAVE2_APPROVED_AGENT_TOOLS = {
@@ -869,6 +871,8 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         _filter_non_app_build_parity_exemptions(agents_dir / "hooks" / "parity-exemptions.json")
 
     for obsolete_claude_dir in ("commands", "skills"):
+        if allow_existing and obsolete_claude_dir == "skills":
+            continue
         obs_path = target_dir / ".claude" / obsolete_claude_dir
         if obs_path.is_dir():
             shutil.rmtree(obs_path)

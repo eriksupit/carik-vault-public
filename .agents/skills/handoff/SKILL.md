@@ -1,7 +1,7 @@
 ---
 name: handoff
 description: >-
-  Write a paired session-transition package (handoff/HANDOFF-<suffix>.md and handoff/INITIAL-PROMPT-<suffix>.txt) with status/priority queue metadata, identical ## Goal blocks, default-mode collision verification, and Python-free fallback. Use when the owner says "buat handoff", "write handoff", or "create initial prompt".
+  Write a paired session-transition package (handoff/HANDOFF-{suffix}.md and handoff/INITIAL-PROMPT-{suffix}.txt) with status/priority queue metadata, identical ## Goal blocks, default-mode collision verification, and Python-free fallback. Use when the owner says "buat handoff", "write handoff", or "create initial prompt".
 ---
 
 # handoff

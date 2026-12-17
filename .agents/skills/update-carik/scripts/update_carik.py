@@ -73,9 +73,11 @@ WAVE2_CLAUDE_LEASE_MATCHER = "Agent|Task|Write|Edit|NotebookEdit|Bash"
 WAVE2_APPROVED_LAUNCHER_COMMAND = (
     "command -v python3 >/dev/null 2>&1 || { printf 'brain-lease-guard: python3 unavailable (fail-closed)\\n' >&2; exit 2; }; "
     '[ -f "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" ] && [ ! -L "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" ] || { printf \'brain-lease-guard: hook unavailable (fail-closed)\\n\' >&2; exit 2; }; '
-    'python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" 2>/dev/null; rc=$?; '
-    '[ "$rc" -eq 0 ] && exit 0; '
-    '[ "$rc" -eq 2 ] && { printf \'brain-lease-guard: denied (fail-closed)\\n\' >&2; exit 2; }; '
+    'err=$(python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/brain-lease-guard.py" 2>&1 >/dev/null); rc=$?; '
+    '[ "$rc" -eq 0 ] && exit 0; if [ "$rc" -eq 2 ]; then case "$err" in '
+    "'Stale session selector. After confirming all agents have exited, run: rm -- .agents/sessions/runs/.claude-sessions/'*.json) "
+    '[ "$(printf \'%s\\n\' "$err" | wc -l)" -eq 1 ] && { printf \'%s\\n\' "$err" >&2; exit 2; } ;; esac; '
+    "printf 'brain-lease-guard: denied (fail-closed)\\n' >&2; exit 2; fi; "
     "printf 'brain-lease-guard: startup or runtime failure (fail-closed)\\n' >&2; exit 2"
 )
 WAVE2_CORRELATED_COMPONENTS = (
@@ -1291,6 +1293,10 @@ def run_update(
 
         upstream_skills = set(release_meta.get("upstream_skills", []))
         upstream_owned_paths = list(release_meta.get("upstream_owned_paths", []))
+        for rule in upstream_owned_paths:
+            path = str(rule).replace('\\', '/').casefold().rstrip('/')
+            if path == '.claude' or (path + '/').startswith('.claude/skills/'):
+                raise ValueError('Claude skill projections are local, not upstream-owned')
         default_protected = (
             APP_BUILD_PROTECTED_USER_PATHS if release_profile == "app-build" else DEFAULT_PROTECTED_USER_PATHS
         )
@@ -1525,6 +1531,9 @@ def run_update(
 
         return {
             "status": "applied" if apply else "dry-run",
+            **({'cowork_notice': 'Cowork: rebuild the plugin and verify its displayed version after owner upload.'} if apply else {}),
+            **({'projection_notice': 'Run harness-aware fit to review and refresh Claude Code skills.'}
+               if apply and (target_root / '.claude/skills/.carik-projection.json').is_file() else {}),
             "profile": release_profile,
             "source": source_label,
             "release_built_date": release_meta.get("built_date"),

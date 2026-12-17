@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import stat
 import io
 import json
 import os
@@ -743,23 +744,27 @@ class TestAssembleCarik(unittest.TestCase):
         pinned_src = ROOT / expected_override["src"]
         self.assertTrue(pinned_src.is_file(), f"Missing pinned public update_carik.py snapshot: {pinned_src}")
 
-        # T0 ZIP 2c5fdb78ffb294c2e162d3401d5983fcfed52657fcb2804334ef53fe64937182.
+        # T0 ZIP c5388a6d003ca1d847c53f31e68a21c4fbb546cd50344b83652a16877917e1d0.
         # Reverse only the approved delta, then compare the complete sorted name→digest map.
         # This includes directory entries and works without Git history or a second ZIP.
         old_hashes = {
-            '.agents/SOUL.md': '9189a277f3aaf68cd9782af6682a3d39e7c15721705fe29d7dd2a69480ffe028',
-            'AGENTS.md': '2758680956b99d1b8ab259da471fc98c360642b6a7b08ae8516da828e97b69dc',
-            '.gitignore': '32eda2bc789e8b12b66fba1eb22662ea8fd400bf5128a0dbc03d4822d46335df',
-            '.agents/skills/harness-aware/SKILL.md': 'ec8e7642b81855b406a5864793d42be76cfae320047145829b73d919e10e487f',
-            '.agents/hooks/git-scope-guard.py': '96086d3e72e557d1660c8a26e04e66201a8d9fb9a3c06590d9ed9a39c0db9090',
-            'docs/03-KATALOG-SKILL-VAULT.md': 'd5014d1f58f445a717309d4043dd9064b468f502e4812f10dcfe9bc42ce920bc',
-            '.agents/skills/harness-aware/references/codex-cli.md': 'b8a4221da35831c42352dbc291f91d410c0a887b5c6c8aef22801f12ccddbe55',
-            '.agents/skills/harness-aware/references/codex-desktop.md': '17af4fcd55720b600cb6459a8381802bda23e5ce565c4b2006594aa086027f08',
-            '.agents/skills/harness-aware/references/antigravity-cli.md': 'f157bb97df46add449d37fc3dfbfe203f3425221bdb4df4c89ffdc3faaa240d4',
-            '.agents/skills/harness-aware/references/omp-pi-and-others.md': '9c48d72e7a15a57c96361fde2449bbe687bb8a8d27c6464f416201b6e9346ca3',
-            'README.md': 'c3b3e3dba07dbecba399749e19a29c3eed85154c9bc63cb827f3e97d678f6522',
-            'MULAI-DARI-SINI.md': '9cc5db22224e9521853aac5fd4d072eec098df7b13a019879a5933dbd530058c',
-            'CREATIVE-LAW.md': '20306827c75dd98295f5282e4b3ab1d670dd4dd533bec441d6e66808d770fb15',
+            '.agents/skills/handoff/SKILL.md': '613360b5ea9223c1dddc72276e459b34849fa94760cea7c3c3dc59fc729c376b',
+            '.agents/skills/remember/SKILL.md': '494c53eab5ec4a4f7fb482b02ba2333085385041d5f635ec586b62b779722e4c',
+            '.agents/skills/scratchpad/SKILL.md': '6cd6725c71b0467628ef1e0e598c3bbb4b49bf574ff15651acc98cdb621e99f3',
+            '.agents/skills/README.md': '20c5d7641d926ae5b28251f9c2b46255e5a9a62156e039d6908263a99f6aaa79',
+            '.agents/skills/harness-aware/SKILL.md': 'c760566f69dfdab6dab35b49a03bebcfed85c0328a3545b2ad39714ef0a651d6',
+            '.agents/skills/harness-aware/references/chatgpt-desktop.md': 'e7c9db57e44b216d10d306fc621213a214c42720eda482e55392174592f12a9f',
+            '.agents/skills/harness-aware/references/claude-code.md': '8a62b9bff13656158378ccd38b2c48e8472c35ae2962881879ad250f3a9daf82',
+            '.agents/skills/harness-aware/references/claude-desktop-cowork.md': 'ca27bc539a9ef0a420fe6434713ff3ce9f00c17f5793a03d05e80c6a25569459',
+            '.agents/skills/harness-aware/references/codex-cli.md': 'c87f0503fa99fbbbbf8951c77662b31847fdb595c772f361e9c8167d36d92ced',
+            '.agents/skills/harness-aware/references/codex-desktop.md': '8320b88216eec625d0fa23c468b29fe5b74b9d7a21e503ff24bf78bf40f638f3',
+            '.agents/skills/update-carik/SKILL.md': '29a56ba46e14bdcb131846afc945b8cab57f63ab876005b15025e5b7c12e7bce',
+            '.agents/skills/update-carik/scripts/update_carik.py': '392ad9312012a133cd59f71cc2b8d696b9efb587703f5ee5bb7a0bd85d87a99e',
+            '.gitignore': 'ea81f4600941b21bd1a1734b084ce779229273bd3bd89c3031de1847c250ccfa',
+            'MULAI-DARI-SINI.md': 'dc1efb1edb554343be28a0d7bdc2f7158cf39a0c1f92f16ccef3a012f862d1af',
+            'docs/02-PANDUAN-HARNESS-POPULER.md': '76be23df00c1e3d50de62bafa55a001e2108747ffecdfa2f7269da3b9e65eabd',
+            'docs/03-KATALOG-SKILL-VAULT.md': 'b770068ed77c6b6e694d13d16af0486a394144ca0958958530917b551f299c79',
+            'scripts/sync-skills.py': 'b58527c4654aa57aa2672519f800f71d8020e17508ff28c2107d266ea48327d6',
         }
         self.assertIsNotNone(INITIAL_COMMITTED_ZIP_BYTES, f"Missing committed release ZIP: {ZIP_OUT}")
         assert INITIAL_COMMITTED_ZIP_BYTES is not None
@@ -789,15 +794,20 @@ class TestAssembleCarik(unittest.TestCase):
             added = '.agents/skills/harness-aware/references/subagent-brief-template.md'
             self.assertIn(added, members)
             self.assertEqual(zf.read('carik-vault/' + added), (ROOT / added).read_bytes())
-            del members[added]
+            for info in zf.infolist():
+                self.assertFalse(stat.S_ISLNK(info.external_attr >> 16), info.filename)
+                self.assertNotIn('/.claude/skills/', info.filename.casefold())
             for name, digest in old_hashes.items():
                 self.assertIn(name, members)
                 self.assertNotEqual(members[name], digest, f'Missing Route A change: {name}')
-                src = ROOT / name if name.startswith('.agents/') else ROOT / 'work/build/carik-source' / name
+                canonical = name.startswith(('.agents/skills/harness-aware/', 'scripts/')) or name in {
+                    '.agents/skills/handoff/SKILL.md', '.agents/skills/remember/SKILL.md',
+                }
+                src = ROOT / name if canonical else ROOT / 'work/build/carik-source' / name
                 self.assertEqual(zf.read('carik-vault/' + name), src.read_bytes(), name)
                 members[name] = digest
             self.assertEqual(hashlib.sha256(json.dumps(members, sort_keys=True).encode()).hexdigest(),
-                             'b437e121397f24304d32d677b70a5494dd5f2b9bc4b0289809071bf6aef63dc8',
+                             '1a0ad7727bcd099336e43a26b9d5cfcf4c10597971650a4bea45145bd2398eb3',
                              'Unexpected changed, added or removed member outside Route A')
             self.assertEqual(
                 zf.read("carik-vault/.claude/settings.json"),

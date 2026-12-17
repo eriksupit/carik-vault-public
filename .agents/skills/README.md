@@ -23,14 +23,8 @@ The harness store is canonical for every harness-owned skill. User-global stores
 
 ## Discovery is per-agent
 
-- **Claude** does not read `.agents/skills/` directly. Project skills therefore remain
-  canonical only in `.agents/skills/`; Claude consumes published user-global copies
-  under `~/.claude/skills/`.
-- **Codex** reads an explicit registry in `~/.codex/config.toml` (`[[skills.config]]`
-  blocks with absolute `path`s). It does **not** folder-scan.
-
-`scripts/sync-skills.py` handles publication and runtime registration. `--wire-project`
-removes obsolete managed `.claude/skills` and `.claude/commands` adapters.
+- **Claude Code:** `harness-aware fit` previews an optional `.claude/skills/` real-copy projection. Check `/skills` source labels after approval. Cowork instead uses an owner-uploaded plugin or direct file reading.
+- **Codex:** open the vault root and select `$carik-guided-goal` from `.agents/skills/` (Project). ChatGPT Work is separate. Fit never publishes globally.
 
 ## Usage
 
@@ -50,10 +44,7 @@ python3 scripts/sync-skills.py --update-vault /absolute/vault/path --apply
 
 - `--check` is read-only and fails on invalid metadata, retired active skills, or divergent same-name directories.
 - A generated vault may add `--canonical-root /absolute/canonical-harness` to compare its immutable skill implementations with the owning harness as well as user-global mirrors. A root-local check without this flag cannot prove that the canonical harness matches.
-- `--wire-project` removes former managed `.claude/skills` and `.claude/commands`
-  symlinks or per-entry link directories, leaving both canonical trees exclusively
-  under `.agents/`. It previews unless `--apply` is passed and refuses paths
-  containing content it did not create.
+- `--wire-project` previews changes. After approval `--apply` migrates managed legacy links to real skill copies, records `.carik-projection.json`, preserves unrelated host skills and refuses owner edits. `.claude/commands/` remains banned. Use `--exclude-skill simplify` to opt out of pre-commit behavior.
 - Publication and vault updates are previews unless `--apply` explicitly authorizes file writes.
 - Repeat `--skill NAME` to constrain an operation to approved skills. Cross-harness updates use `--preserve-target-metadata` so the target keeps its own `README.md` and `manifest.json`; generated-vault updates retain the default metadata replacement. A generated vault keeps the same `.agents`-only project skill layout.
 - When updating a domain-specialized vault that carries custom variants of a skill, never run `--update-vault` with a full sweep; always pass explicit `--skill` selections so universal variants do not overwrite domain-specific ones.

@@ -1,13 +1,16 @@
 ---
 harness: claude-desktop-cowork
 surface: desktop-app
-verified_date: 2026-12-14
+verified_date: 2026-12-17
 official_docs:
-  - https://support.anthropic.com/en/collections/16163169-claude-desktop
+  - https://support.claude.com/en/articles/13837440-use-plugins-in-claude
+  - https://code.claude.com/docs/en/skills
   - https://modelcontextprotocol.io/quickstart/user
 ---
 
 # Harness Card — Claude Desktop & Claude Cowork (Desktop App)
+
+A connected folder grants file access, not project skill discovery. Read `.agents/skills/carik-guided-goal/SKILL.md` directly for zero-install use. With separate approval, build locally via `python3 -B scripts/sync-skills.py --build-claude-plugin --skill-set public`. Review all bundled files, including custom skills in an extracted vault. **Owner-action only:** Plugins → Add → Upload plugin → `work/build/carik-claude-plugin.zip`. “Add a plugin to your workspace” may share the plugin org-wide on Claude Team/Enterprise workspaces. Verify destination before upload. Compare the displayed Plugins version with the build output, reopen and check the actual `/` entry (expected `/carik-vault:carik-guided-goal`) and first question. Rebuild and verify the version after updates; never upload automatically.
 
 ## Detection Signals
 - **Surface:** Standard Claude Desktop / Claude Cowork GUI (macOS/Windows) without `CLAUDECODE` or the Claude Desktop **Code tab**.

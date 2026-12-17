@@ -140,8 +140,13 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
     with zipfile.ZipFile(zip_file) as zf:
         if zf.testzip() is not None:
             raise ValueError(f"ZIP CRC check failed: {zip_file}")
-        for name in zf.namelist():
+        for info in zf.infolist():
+            name = info.filename
+            if stat.S_ISLNK(info.external_attr >> 16):
+                raise ValueError(f"Symlink in release ZIP: {name}")
             normalized = name.replace("\\", "/").casefold().strip("/")
+            if '/.claude/skills/' in f'/{normalized}/':
+                raise ValueError(f'Claude projection in release ZIP: {name}')
             if "/.agents/harness/" in f"/{normalized}/":
                 raise ValueError(f"Private harness data in release ZIP: {name}")
         actual = {name for name in zf.namelist() if not name.endswith("/")}

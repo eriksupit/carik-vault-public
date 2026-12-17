@@ -1,7 +1,7 @@
 ---
 name: scratchpad
 description: >-
-  Maintain a live discussion scratchpad in .agents/sessions/YYYY-MM-DD--<topic>-scratchpad.md triggered semantically or on owner request, without context-window scripts. Use when the owner says "catat di scratchpad", "buat scratchpad", "simpan obrolan ini", or "perbarui scratchpad".
+  Maintain a live discussion scratchpad in .agents/sessions/YYYY-MM-DD--{topic}-scratchpad.md triggered semantically or on owner request, without context-window scripts. Use when the owner says "catat di scratchpad", "buat scratchpad", "simpan obrolan ini", or "perbarui scratchpad".
 ---
 
 # scratchpad

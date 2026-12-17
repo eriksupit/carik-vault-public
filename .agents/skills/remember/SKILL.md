@@ -1,7 +1,7 @@
 ---
 name: remember
 description: >-
-  Save one durable sourced fact to .agents/memory/<fact>.md and refresh .agents/Memory.md with native file edits (optional Python check), or look up saved facts honestly. Use when the owner says "ingat ini", "tolong catat bahwa", "simpan sebagai fakta", or "kamu ingat soal X?".
+  Save one durable sourced fact to .agents/memory/{fact}.md and refresh .agents/Memory.md with native file edits (optional Python check), or look up saved facts honestly. Use when the owner says "ingat ini", "tolong catat bahwa", "simpan sebagai fakta", or "kamu ingat soal X?".
 ---
 
 # remember

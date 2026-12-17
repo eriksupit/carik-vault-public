@@ -55,6 +55,8 @@ Safely update a child Carik vault — either a **public lay-user ZIP vault** (`p
 
 ## Output & Verification
 
+After applying an update, never overwrite or claim `.claude/skills/`. Only when `.claude/skills/.carik-projection.json` exists, recommend `harness-aware fit` to review and refresh the projection, including manual copies. For Cowork, remind the owner to rebuild the plugin, review its contents and compare the displayed version after owner-only upload. Team/Enterprise uploads may share skills across the organization.
+
 1. All approved upstream-owned files are updated and replaced copies are preserved in `work/archive/update-backup-YYYY-MM-DD-HHMMSS[-N]/` with `added.txt` (`status: "applied"`, exit `0`).
 2. Confirm `SCOPE.md`, `ATURAN-LOKAL.md` (if present), `PERSONA-PEMILIK.md` (if present), `CREATIVE-LAW.md` (on `app-build`), `notes/`, `work/`, `raw-kb/`, `.agents/Memory.md`, `.agents/Context.md`, `.agents/Lessons.md`, `.agents/SOUL.md`, `.agents/sessions/`, and custom owner skills remain untouched.
 3. If `python3` and `scripts/sync-skills.py` are available, run `python3 -B scripts/sync-skills.py --check` and confirm `errors=0`.

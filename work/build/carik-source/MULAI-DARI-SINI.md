@@ -12,6 +12,8 @@ tags:
 
 # Mulai dari Sini
 
+Untuk mencoba satu skill, buka folder utama vault di Codex Desktop, ketik `$carik-guided-goal`, lalu pilih **Project**. Di tab Code Claude Desktop, minta `harness-aware fit`, periksa dan setujui salinan lokal, lalu buka sesi baru dan ketik `/carik-guided-goal`. Di Claude Cowork, hanya pemilik yang boleh mengunggah ZIP plugin melalui **Plugins → Add → Upload plugin**. Di ChatGPT Work, gunakan Codex Desktop atau minta AI membaca `.agents/skills/carik-guided-goal/SKILL.md` dan mengikuti langkahnya.
+
 Selamat datang di **Carik Vault**. Folder ini menyimpan bahan, catatan, konsep, dan hasil kerja Anda dalam format teks terbuka supaya tetap rapi, tahan lama, dan dapat dibaca oleh berbagai aplikasi AI.
 
 **Fungsi Carik.** Carik punya dua fungsi:
