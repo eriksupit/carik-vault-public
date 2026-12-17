@@ -1,5 +1,5 @@
 ---
-title: Katalog Lengkap 33 Skill Carik Vault dan Cara Pakainya
+title: Katalog Lengkap 39 Skill Carik Vault dan Cara Pakainya
 date: 2026-11-26
 updated: 2026-12-05
 type: guide
@@ -10,11 +10,11 @@ tags:
   - carik-vault
 ---
 
-# Katalog Lengkap 33 Skill Carik Vault dan Cara Pakainya
+# Katalog Lengkap 39 Skill Carik Vault dan Cara Pakainya
 
 Cara memanggil skill bergantung pada aplikasi. Di Codex Desktop, ketik `$carik-guided-goal` dan pilih **Project**. Di Claude Code Desktop, minta `harness-aware fit`, setujui salinan lokal setelah memeriksanya, lalu coba `/carik-guided-goal` di sesi baru. Di Claude Cowork, pemilik dapat mengunggah ZIP plugin lewat **Plugins → Add → Upload plugin**. Di ChatGPT Work, gunakan Codex Desktop atau minta AI membaca `.agents/skills/carik-guided-goal/SKILL.md` secara langsung. Lihat panduan aplikasi untuk langkah lengkap.
 
-Seluruh 33 skill di dalam `.agents/skills/` adalah panduan kerja terstruktur yang dibaca agen AI hanya saat relevan dengan permintaan Anda. Sebanyak 31 skill teks dan ingatan berjalan penuh tanpa Python maupun terminal, sedangkan 2 skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal. Anda tidak perlu menghafal nama teknis skill. Cukup tulis kebutuhan Anda dalam Bahasa Indonesia sehari-hari, lalu agen memilih dan menjalankan prosedur skill yang sesuai.
+Seluruh 39 skill di dalam `.agents/skills/` adalah panduan kerja terstruktur yang dibaca agen AI hanya saat relevan dengan permintaan Anda. Sebanyak 37 skill teks dan ingatan berjalan penuh tanpa Python maupun terminal, sedangkan 2 skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal. Anda tidak perlu menghafal nama teknis skill. Cukup tulis kebutuhan Anda dalam Bahasa Indonesia sehari-hari, lalu agen memilih dan menjalankan prosedur skill yang sesuai.
 
 Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 
@@ -199,6 +199,32 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **Fungsi:** Mengubah catatan atau laporan vault menjadi PDF siap cetak A4 dengan membuat halaman visual HTML lewat `show-visual` terlebih dahulu, lalu mengekspornya ke PDF setelah Anda setujui.
 - **Kapan dipakai:** Saat hasil final di `work/drafts/` atau `work/canon/` siap dikirimkan atau dicetak sebagai dokumen PDF A4.
 - **Contoh kalimat pemicu:** `"Jadikan laporan di work/canon/ ini sebagai PDF siap cetak A4."`
+
+## Kelompok 7: Memahami dan Merumuskan Masalah (6 Skill)
+
+### 33. `plain-language` `[Harian]`
+
+Saat laporan penuh istilah teknis, minta penjelasan yang tetap memuat angka dan batasan penting: “Jelaskan dengan bahasa sederhana, tanpa jargon.”
+
+### 34. `restate-goal` `[Harian]`
+
+Sebelum agen mulai bekerja, cocokkan pemahamannya dengan maksud Anda: “Ulangi dengan bahasamu sendiri. Apa yang kamu tangkap?”
+
+### 35. `catch-up` `[Harian]`
+
+Setelah jeda, periksa hasil terbaru dan keputusan yang masih menunggu Anda: “Apa yang berubah sejak pesan saya tadi?”
+
+### 36. `reframe-problem` `[Berkala]`
+
+Jika rumusan masalah terlalu umum, minta agen membandingkannya dengan kasus serupa di bidang lain: “Bingkai ulang masalah ini. Cari padanan konsep yang lebih tepat.”
+
+### 37. `sharpen-brief` `[Harian]`
+
+Perjelas ukuran keberhasilan tanpa menambah pekerjaan: “Pertajam permintaan ini, perdalam tanpa melebar.”
+
+### 38. `test-premise` `[Berkala]`
+
+Jika beberapa cara gagal, periksa anggapan yang mendasari semuanya: “Kenapa gagal berulang? Uji premisnya.”
 
 ## 3 Alur Kerja Gabungan (Playbook Harian)
 

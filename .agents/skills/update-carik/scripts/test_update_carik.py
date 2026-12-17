@@ -7,6 +7,7 @@ import io
 import json
 import os
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -85,6 +86,214 @@ class UpdateCarikTest(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             code = update_carik.main(list(args))
         return code, json.loads(buf.getvalue())
+
+    def vendor_source(self):
+        root = Path(__file__).resolve().parents[4]
+        source = self.root / 'vendor-source'
+        for rel in ('profiles', 'scripts', '.agents/skills', '.agents/hooks', '.claude/agents', '.codex'):
+            shutil.copytree(root / rel, source / rel, ignore=shutil.ignore_patterns('__pycache__'))
+        for rel in ('.agents/hooks.json', '.claude/settings.json', 'CARIK-CHARTER.md'):
+            shutil.copy2(root / rel, source / rel)
+        return source
+
+    def vendor_child(self):
+        root = Path(__file__).resolve().parents[4]
+        source = self.vendor_source()
+        self.target = self.root / 'vendor-target'
+        subprocess.run([sys.executable, '-B', str(root / 'scripts/spawn_vault.py'), '--target',
+                        str(self.target), '--allow-external'], cwd=root, check=True, capture_output=True)
+        self.release = source
+        return source / 'profiles/app-build/vendor'
+
+    def test_legacy_app_build_child_migrates_via_old_updater_then_converges(self):
+        self.check_legacy_migration('unchanged')
+
+    def test_legacy_migration_converges_across_release_drift(self):
+        self.check_legacy_migration('changed')
+
+    def test_legacy_migration_converges_without_raw_mirror(self):
+        self.check_legacy_migration('missing')
+
+    def check_legacy_migration(self, mirror):
+        root = Path(__file__).resolve().parents[4]
+        if not shutil.which('git') or subprocess.run(
+                ['git', 'cat-file', '-e', 'c7a7db0^{commit}'], cwd=root, capture_output=True).returncode:
+            self.skipTest('Legacy migration requires Git baseline c7a7db0 (unavailable in shallow clones)')
+        legacy = self.root / 'legacy-factory'
+        archive = subprocess.check_output(['git', 'archive', '--format=zip', 'c7a7db0'], cwd=root)
+        with zipfile.ZipFile(io.BytesIO(archive)) as base:
+            base.extractall(legacy)
+        child = self.root / 'migrating'
+        subprocess.run([sys.executable, '-B', 'scripts/spawn_vault.py', '--target', str(child),
+                        '--allow-external'], cwd=legacy, check=True, capture_output=True)
+        skills = child / '.agents/skills'
+        kw = set('catch-up restate-goal plain-language reframe-problem sharpen-brief test-premise'.split())
+        raw = child / 'profiles/app-build/vendor'
+        meta = child / '.agents/carik-release.json'
+        expected = set(json.loads(meta.read_bytes())['upstream_skills'])
+        self.assertEqual(len(expected), 43)
+        self.assertFalse(kw & expected)
+        expected.update(json.loads((root / 'profiles/app-build/vendor/manifest.json').read_bytes())['skills'])
+
+        source = self.vendor_source()
+
+        def update():
+            proc = subprocess.run([sys.executable, '-B', '.agents/skills/update-carik/scripts/update_carik.py',
+                                   '--source', str(source), '--apply'], cwd=child, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout[:500])
+            return json.loads(proc.stdout)
+
+        update()
+        self.assertTrue(raw.is_dir())
+        self.assertTrue(all((skills / slug).is_dir() for slug in kw))
+        self.assertTrue(kw <= set(json.loads(meta.read_bytes())['upstream_skills']))
+        if mirror == 'missing':
+            shutil.rmtree(raw)
+        if mirror == 'changed':
+            vendor = source / 'profiles/app-build/vendor'
+            bro = vendor / 'skills/bro'
+            old = (bro / 'SKILL.md').read_bytes()
+            (bro / 'SKILL.md').write_bytes(old + b'\n')
+            records = json.loads((vendor / 'manifest.json').read_bytes())
+            records['skills']['bro']['post_filter_sha256'] = update_carik.implementation_digest(bro)
+            write(vendor / 'manifest.json', json.dumps(records))
+        grandchild = self.root / 'grandchild'
+        result = {}
+        for stage in ('legacy', 'converged'):
+            with self.subTest(stage=stage):
+                proc = subprocess.run([sys.executable, '-B', 'scripts/spawn_vault.py', '--target', str(grandchild),
+                                       '--allow-external'], cwd=child, capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 1)
+                self.assertNotIn('Traceback', proc.stderr)
+                self.assertIn('consumer vaults without profiles/app-build/vendor/', proc.stdout + proc.stderr)
+                self.assertFalse(grandchild.exists())
+            if stage == 'legacy':
+                result = update()
+        actual = {p.parent.name for p in skills.glob('*/SKILL.md')}
+        self.assertEqual(actual, expected)
+        self.assertEqual(actual, set(json.loads((skills / 'manifest.json').read_bytes())['harness_owned']))
+        self.assertEqual(actual, set(json.loads(meta.read_bytes())['upstream_skills']))
+        self.assertFalse(actual & kw)
+        self.assertFalse(raw.exists())
+        backup = child / result['backup_dir']
+        if mirror != 'missing':
+            self.assertTrue((backup / 'profiles/app-build/vendor/manifest.json').is_file())
+        if mirror == 'changed':
+            prior = (backup / 'profiles/app-build/vendor/skills/bro/SKILL.md').read_bytes()
+            self.assertEqual((skills / 'bro/SKILL.md').read_bytes(), prior + b'\n')
+        check = subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--check'], cwd=child,
+                               capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        self.assertIn('project=106', check.stdout)
+        self.assertIn('errors=0', check.stdout)
+        self.assertTrue(all((backup / '.agents/skills' / slug / 'SKILL.md').is_file() for slug in kw))
+        repeat = update()
+        self.assertEqual((repeat['added'], repeat['updated'], repeat['retired_to_backup']), ([], [], []))
+
+    def test_legacy_migration_rejects_protected_stale_mirror(self):
+        vendor = self.vendor_child()
+        meta = self.target / '.agents/carik-release.json'
+        previous = json.loads(meta.read_bytes())
+        previous.pop('vendor_skill_digests')
+        write(meta, json.dumps(previous))
+        raw = self.target / 'profiles/app-build/vendor'
+        shutil.copytree(vendor, raw)
+        write(raw / 'manifest.json', 'stale')
+        write(self.target / '.agents/update-protect.txt', 'profiles/app-build/vendor/skills/bro/LICENSE\n')
+        before = snapshot(self.target)
+        for apply in (False, True):
+            result = self.run_update(apply)
+            self.assertEqual((result['status'], result['reason']), ('rejected', 'legacy-vendor-mirror-stale'))
+            self.assertIn('profiles/app-build/vendor', result['recovery'])
+            self.assertEqual(snapshot(self.target), before)
+
+    def test_legacy_migration_refuses_modified_or_linked_copies(self):
+        vendor = self.vendor_child()
+        raw = self.target / 'profiles/app-build/vendor'
+        shutil.copytree(vendor, raw)
+        local = self.target / '.agents/skills/catch-up'
+        shutil.copytree(self.release / '.agents/skills/catch-up', local)
+        for file in (local / 'SKILL.md', raw / 'manifest.json'):
+            original = file.read_bytes()
+            file.write_bytes(original + b'local edit')
+            before = snapshot(self.target)
+            result = self.run_update(True)
+            self.assertEqual(result['status'], 'rejected')
+            self.assertIn('recovery', result)
+            self.assertEqual(before, snapshot(self.target))
+            file.write_bytes(original)
+        (raw / 'extra-link').symlink_to(local)
+        self.assertEqual(self.run_update(True)['status'], 'rejected')
+        (raw / 'extra-link').unlink()
+        self.assertEqual(self.run_update(True)['status'], 'applied')
+        self.assertFalse(raw.exists())
+        self.assertFalse(local.exists())
+
+    def test_app_build_update_excludes_carik_only_kw_and_manifest_matches_disk(self):
+        self.vendor_child()
+        result = self.run_update(True)
+        self.assertEqual(result['status'], 'applied', result.get('reason'))
+        skills = self.target / '.agents/skills'
+        names = {p.parent.name for p in skills.glob('*/SKILL.md')}
+        self.assertEqual(names, set(json.loads((skills / 'manifest.json').read_bytes())['harness_owned']))
+        self.assertEqual(len(names), 106)
+        self.assertIn('carik-guided-goal', names)
+        self.assertFalse(names.intersection('catch-up restate-goal plain-language reframe-problem sharpen-brief test-premise'.split()))
+        self.assertFalse((self.target / 'profiles/app-build/vendor').exists())
+
+    def test_app_build_spawn_update_roundtrip_and_idempotence(self):
+        vendor = self.vendor_child()
+        for path in ('agents/poteto-agent.md', 'THIRD-PARTY-NOTICES.md'):
+            child = self.target / '.agents' / ('agent-sources' if path.startswith('agents') else 'licenses') / Path(path).name
+            child.unlink()
+        result = self.run_update(True)
+        self.assertEqual(result['status'], 'applied', result.get('reason'))
+        self.assertEqual((vendor / 'agents/poteto-agent.md').read_bytes(), (self.target / '.agents/agent-sources/poteto-agent.md').read_bytes())
+        self.assertEqual((vendor / 'THIRD-PARTY-NOTICES.md').read_bytes(), (self.target / '.agents/licenses/THIRD-PARTY-NOTICES.md').read_bytes())
+        repeat = self.run_update(True)
+        self.assertEqual((repeat['added'], repeat['updated']), ([], []))
+        subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--check'], cwd=self.target, check=True)
+
+    def test_app_build_vendor_file_refresh_and_local_mod_detection(self):
+        vendor = self.vendor_child()
+        source = vendor / 'skills/bro'
+        child = self.target / '.agents/skills/bro'
+        for name in ('SKILL.md', 'LICENSE'):
+            write(source / name, (source / name).read_text() + '\nChanged upstream.\n')
+        manifest = json.loads((vendor / 'manifest.json').read_bytes())
+        digest = update_carik.implementation_digest(source)
+        manifest['skills']['bro']['post_filter_sha256'] = digest
+        write(vendor / 'manifest.json', json.dumps(manifest))
+        result = self.run_update(True)
+        self.assertEqual(result['status'], 'applied', result.get('reason'))
+        self.assertEqual(update_carik.implementation_digest(child), digest)
+        self.assertEqual(json.loads((self.target / '.agents/carik-release.json').read_bytes())['vendor_skill_digests']['bro'], digest)
+        write(child / 'SKILL.md', 'edited locally')
+        before = snapshot(self.target)
+        for flags in ([], ['--apply']):
+            code, result = self.run_main('--target', str(self.target), '--source', str(self.release), *flags)
+            self.assertEqual((code, result['status'], result['reason']), (1, 'rejected', 'vendor-local-modification'))
+            self.assertIn('.agents/skills/bro/SKILL.md', result['modified_paths'])
+            self.assertEqual(snapshot(self.target), before)
+
+    def test_app_build_vendor_retirement_baseline(self):
+        vendor = self.vendor_child()
+        manifest = json.loads((vendor / 'manifest.json').read_bytes())
+        old = manifest['skills'].pop('bro')['post_filter_sha256']
+        meta = self.target / '.agents/carik-release.json'
+        self.assertEqual(json.loads(meta.read_bytes())['vendor_skill_digests']['bro'], old)
+        manifest['retired'] = ['bro']
+        write(vendor / 'manifest.json', json.dumps(manifest))
+        child = self.target / '.agents/skills/bro'
+        before = snapshot(child)
+        self.assertEqual(self.run_update()['status'], 'dry-run')
+        self.assertEqual(snapshot(child), before)
+        result = self.run_update(True)
+        self.assertEqual(result['status'], 'applied', result.get('reason'))
+        self.assertFalse(child.exists())
+        self.assertEqual(snapshot(self.target / result['backup_dir'] / '.agents/skills/bro'), before)
+        self.assertIn('bro', json.loads((child.parent / 'manifest.json').read_bytes())['retired'])
+        self.assertNotIn('bro', json.loads(meta.read_bytes())['vendor_skill_digests'])
 
     def test_local_projection_notice_and_preservation(self):
         folder = self.target / '.claude/skills'
@@ -1393,13 +1602,13 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIn("alpha", rel_meta["upstream_skills"])
         self.assertNotIn("orca-bots", rel_meta["upstream_skills"])
 
-        # Verify live repository public manifest remains isolated with retired: [] and 33 skills
+        # Verify live repository public manifest remains isolated with retired: [] and 39 skills
         repo_root = Path(__file__).resolve().parents[4]
         public_manifest = repo_root / "work/build/carik-source/.agents/skills/manifest.json"
         if public_manifest.is_file():
             pub_data = json.loads(public_manifest.read_text(encoding="utf-8"))
             self.assertEqual(pub_data.get("retired"), [])
-            self.assertEqual(len(pub_data.get("harness_owned", {})), 33)
+            self.assertEqual(len(pub_data.get("harness_owned", {})), 39)
             self.assertNotIn("subagents-management", pub_data.get("harness_owned", {}))
             self.assertNotIn("orca-bots", pub_data.get("harness_owned", {}))
 

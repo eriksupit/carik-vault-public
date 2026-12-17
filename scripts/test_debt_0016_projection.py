@@ -183,6 +183,12 @@ class Projection(unittest.TestCase):
         self.assertIn('description cannot contain XML tags', log)
         self.assertEqual(output.read_bytes(), b'previous archive')
 
+    def test_cowork_public_skill_set_fails_closed_without_carik_manifest(self):
+        output = self.root / 'plugin.zip'
+        log = self.call(SYNC, '--build-claude-plugin', str(output), '--skill-set', 'public', rc=1)
+        self.assertIn('carik-manifest.json', log)
+        self.assertFalse(output.exists())
+
     def test_plugin(self):
         shutil.copytree(ROOT / 'work/build/carik-source', self.root / 'work/build/carik-source')
         shutil.copy(ROOT / 'work/build/carik-manifest.json', self.root / 'work/build')
@@ -200,7 +206,7 @@ class Projection(unittest.TestCase):
         self.assertEqual(first, build())
         self.assertEqual(data, output.read_bytes())
         with zipfile.ZipFile(output) as z, zipfile.ZipFile(ROOT / 'work/build/carik-vault-release.zip') as release:
-            self.assertEqual(len({n.split('/')[1] for n in z.namelist() if n.startswith('skills/')}), 33)
+            self.assertEqual(len({n.split('/')[1] for n in z.namelist() if n.startswith('skills/')}), 39)
             for info in z.infolist():
                 self.assertFalse(stat.S_ISLNK(info.external_attr >> 16))
                 if info.filename != '.claude-plugin/plugin.json':

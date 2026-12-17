@@ -27,6 +27,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import urllib.error
 import urllib.parse
@@ -34,6 +35,11 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Any
+
+# Import only the running vault's helpers, never code from a downloaded release.
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+from scripts.skill_store import implementation_digest
+from scripts.spawn_vault import profile_skills
 
 DEFAULT_RELEASE_ZIP_URL = (
     "https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip"
@@ -107,6 +113,8 @@ _NOT_A_GATE = frozenset({
 _CLASS_C_REQUIRED_GUARDS = ("vault-boundary-guard.py", "git-scope-guard.py")
 
 APP_BUILD_UPSTREAM_OWNED_PATHS = (
+    ".agents/agent-sources/",
+    ".agents/licenses/",
     "CARIK-CHARTER.md",
     ".agents/carik-release.json",
     ".agents/commands/",
@@ -155,7 +163,7 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     ".obsidian/",
 )
 
-APP_BUILD_EXCLUDE_PATTERNS = ("test_*.py", "__pycache__", "*.pyc", ".DS_Store", "openai.yaml", ".git")
+APP_BUILD_EXCLUDE_PATTERNS = ("*.test.ts", "test_*.py", "__pycache__", "*.pyc", ".DS_Store", "openai.yaml", ".git")
 APP_BUILD_EXCLUDE_PATHS = ("scripts/assemble_carik.py",)
 
 # Protected continuity/asset files a migrated child vault may lack; copied only if absent.
@@ -359,6 +367,95 @@ def _detect_target_profile(target_root: Path, profile_override: str | None) -> t
     return "public", None, None
 
 
+def _vendor_destination(rel: str, digests: dict) -> str | None:
+    path = rel.removeprefix('profiles/app-build/vendor/')
+    if path == 'THIRD-PARTY-NOTICES.md':
+        return '.agents/licenses/' + path
+    if path.startswith('agents/'):
+        return '.agents/agent-sources/' + path.removeprefix('agents/')
+    if path.startswith('skills/') and path.split('/')[1] in digests:
+        return '.agents/' + path
+    return None
+
+
+def _legacy_profile_changes(root: Path, source: Path, previous: dict, protected: list[str]) -> tuple[list[str], list[str]]:
+    """Archive unused legacy mirrors and only byte-verified profile skills."""
+    conflicts, archive = [], []
+    bootstrap = previous.get('profile') == 'app-build' and 'vendor_skill_digests' not in previous
+    raw = 'profiles/app-build/vendor'
+    local = root / raw
+    if _has_symlink(root, raw):
+        return [raw], []
+    if local.exists():
+        if not local.is_dir() or any(p.is_symlink() for p in local.rglob('*')):
+            return [raw], []
+        if _matches_prefix(raw, protected, casefold=True) or any(
+                _matches_prefix(p.relative_to(root).as_posix(), protected, casefold=True)
+                for p in local.rglob('*')):
+            return [raw], []
+        if not bootstrap:
+            incoming = source / raw
+            files = {p.relative_to(local) for p in local.rglob('*') if p.is_file()}
+            expected = {p.relative_to(incoming) for p in incoming.rglob('*') if p.is_file()}
+            if files != expected or any((local / p).read_bytes() != (incoming / p).read_bytes() for p in files):
+                return [raw], []
+        archive.append(raw)
+
+    # The legacy updater claimed every factory slug, even if the mirror was later removed.
+    prior = set(previous.get('upstream_skills', []))
+    factory = json.loads((source / '.agents/skills/manifest.json').read_bytes())
+    for name, rule in factory['harness_owned'].items():
+        if rule.get('generated') != 'profile' or 'app-build' in rule.get('profiles', []):
+            continue
+        if not re.fullmatch('[a-z0-9]+(?:-[a-z0-9]+)*', name):
+            raise ValueError('Invalid profile skill name')
+        if (name in prior and not bootstrap) or _matches_skill_rule(name, protected):
+            continue
+        rel = f'.agents/skills/{name}'
+        skill = root / rel
+        if _has_symlink(root, rel) or any(p.is_symlink() for p in skill.rglob('*')):
+            conflicts.append(rel)
+        elif skill.exists():
+            original = source / rel
+            if (not (original / 'SKILL.md').is_file() or any(p.is_symlink() for p in original.rglob('*'))
+                    or implementation_digest(skill) != implementation_digest(original)):
+                conflicts.append(rel)
+            elif not any(_matches_prefix(p.relative_to(root).as_posix(), protected, casefold=True)
+                         for p in skill.rglob('*')):
+                archive.append(rel)
+    if archive and _matches_prefix('.agents/skills/manifest.json', protected, casefold=True):
+        conflicts.append('.agents/skills/manifest.json')
+    return conflicts, archive
+
+
+def _vendor_changes(root: Path, source: Path, previous: dict, protected: list[str],
+                    retired: list[str]) -> tuple[list[str], list[str]]:
+    conflicts, archive = [], []
+    for slug, baseline in previous.get('vendor_skill_digests', {}).items():
+        if not re.fullmatch('[a-z0-9]+(?:-[a-z0-9]+)*', slug):
+            raise ValueError('Invalid vendor baseline name')
+        rel = f'.agents/skills/{slug}'
+        local = root / rel
+        if _matches_skill_rule(slug, protected):
+            continue
+        if _has_symlink(root, rel) or any(p.is_symlink() for p in local.rglob('*')):
+            conflicts.append(rel)
+            continue
+        if not local.exists():
+            continue
+        if implementation_digest(local) == baseline:
+            if slug in retired:
+                archive.append(rel)
+            continue
+        incoming = source / 'profiles/app-build/vendor/skills' / slug
+        files = {p.relative_to(base) for base in (local, incoming) for p in base.rglob('*') if p.is_file()}
+        changed = [f'{rel}/{file.as_posix()}' for file in sorted(files)
+                   if not (local / file).is_file() or not (incoming / file).is_file()
+                   or (local / file).read_bytes() != (incoming / file).read_bytes()]
+        conflicts.extend(changed or [rel])
+    return conflicts, archive
+
+
 def _synthesize_app_build_meta(release_root: Path) -> dict[str, Any]:
     built_date = dt.date.today().isoformat()
     manifest_file = release_root / "work" / "build" / "carik-manifest.json"
@@ -369,12 +466,10 @@ def _synthesize_app_build_meta(release_root: Path) -> dict[str, Any]:
                 built_date = f"{int(ts[0]):04d}-{int(ts[1]):02d}-{int(ts[2]):02d}"
         except (OSError, ValueError, TypeError):
             pass
-    skills_dir = release_root / ".agents" / "skills"
-    upstream_skills = sorted(
-        d.name
-        for d in skills_dir.iterdir()
-        if d.is_dir() and (d / "SKILL.md").is_file()
-    ) if skills_dir.is_dir() else []
+    # Only legacy sources lack the profile inventory. Preserve their collision checks.
+    upstream_skills = []
+    if not (release_root / 'profiles/app-build/vendor/manifest.json').is_file():
+        upstream_skills = sorted(p.parent.name for p in (release_root / '.agents/skills').glob('*/SKILL.md'))
     return {
         "schema_version": 1,
         "profile": "app-build",
@@ -506,7 +601,7 @@ def _merge_skill_manifest(src_bytes: bytes, dst_path: Path, upstream_skills: set
 
 
 def _load_manifest_retirement_state(
-    release_root: Path, target_root: Path, upstream_skills: set[str]
+    release_root: Path, target_root: Path, upstream_skills: set[str], effective_manifest: dict | None = None
 ) -> tuple[list[str], list[str]]:
     """Inspect incoming and destination manifests independently of manifest write eligibility.
 
@@ -518,7 +613,7 @@ def _load_manifest_retirement_state(
     src_retired: list[str] = []
     if src_manifest.is_file() and not src_manifest.is_symlink():
         try:
-            src_data = json.loads(src_manifest.read_text(encoding="utf-8"))
+            src_data = effective_manifest or json.loads(src_manifest.read_text(encoding="utf-8"))
             if isinstance(src_data, dict):
                 if isinstance(src_data.get("harness_owned"), dict):
                     src_ho = src_data["harness_owned"]
@@ -1130,7 +1225,8 @@ def _effective_release_meta(
 
 
 def _apply_writes(
-    target_root: Path, planned_writes: list[tuple[str, bytes, bool]], added: list[str], updated: list[str]
+    target_root: Path, planned_writes: list[tuple[str, bytes, bool]], added: list[str], updated: list[str],
+    retire: tuple[str, ...] = (),
 ) -> tuple[str, str, str | None]:
     """Back up, then write. Returns (backup_dir, status, reason); restores the target on failure."""
     archive = target_root / "work" / "archive"
@@ -1141,6 +1237,7 @@ def _apply_writes(
     }
     backup_root: Path | None = None
     written: list[str] = []
+    moved: list[str] = []
     try:
         archive.mkdir(parents=True, exist_ok=True)
         name = "update-backup-" + dt.datetime.now().strftime("%Y-%m-%d-%H%M%S")
@@ -1159,6 +1256,11 @@ def _apply_writes(
             bkp.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(target_root / rel, bkp)
 
+        for rel in retire:
+            backup = backup_root / rel
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            (target_root / rel).rename(backup)
+            moved.append(rel)
         for rel, payload, is_exec in planned_writes:
             if _has_symlink(target_root, rel):
                 raise OSError(f"Symlink appeared after preflight check: {rel}")
@@ -1184,6 +1286,8 @@ def _apply_writes(
                 else:
                     (target_root / rel).unlink(missing_ok=True)
             if backup_root is not None:
+                for rel in moved:
+                    (backup_root / rel).rename(target_root / rel)
                 shutil.rmtree(backup_root)
             for d in sorted(new_dirs, key=lambda p: len(p.parts), reverse=True):
                 if d.exists() and not any(d.iterdir()):
@@ -1261,11 +1365,20 @@ def run_update(
 
         meta_file = release_root / ".agents" / "carik-release.json"
         synthesized_meta = False
+        effective_src_manifest = None
+        digests = {}
+        retire = []
         if meta_file.is_file():
             release_meta = json.loads(meta_file.read_text(encoding="utf-8"))
             release_profile = str(release_meta.get("profile", "public")).strip() or "public"
         elif _is_app_build_source_root(release_root):
             release_meta = _synthesize_app_build_meta(release_root)
+            if (release_root / 'profiles/app-build/vendor').exists() and not (release_root / 'profiles/app-build/vendor/manifest.json').is_file():
+                return {'status': 'rejected', 'reason': 'Missing vendor manifest'}
+            if (release_root / 'profiles/app-build/vendor/manifest.json').is_file():
+                effective_src_manifest, digests = profile_skills(release_root, 'app-build')
+                release_meta['upstream_skills'] = sorted(effective_src_manifest['harness_owned'])
+                release_meta['vendor_skill_digests'] = dict(digests)
             release_profile = "app-build"
             synthesized_meta = True
         else:
@@ -1315,6 +1428,33 @@ def run_update(
         local_protected = _load_local_protected_paths(target_root)
         base_protected = _dedup_rules(default_protected, DEFAULT_PROTECTED_USER_PATHS, target_protected, incoming_protected)
         protected_user_paths = _dedup_rules(base_protected, local_protected)
+        if effective_src_manifest is not None and local_meta_path.is_file() and not local_meta_path.is_symlink():
+            try:
+                previous = json.loads(local_meta_path.read_bytes())
+            except (OSError, ValueError) as exc:
+                return {**base, 'status': 'rejected', 'reason': f'Cannot verify prior vendor digests: {exc}'}
+            conflicts, retire = _vendor_changes(target_root, release_root, previous, protected_user_paths,
+                                                effective_src_manifest['retired'])
+            legacy_conflicts, legacy_archive = _legacy_profile_changes(
+                target_root, release_root, previous, protected_user_paths)
+            if 'profiles/app-build/vendor' in legacy_conflicts:
+                return {**base, 'status': 'rejected', 'reason': 'legacy-vendor-mirror-stale',
+                        'modified_paths': legacy_conflicts,
+                        'recovery': 'Review protected paths and links. Back up profiles/app-build/vendor/ '
+                                    'outside the vault, then move the stale folder out of the project before retrying.'}
+            conflicts.extend(legacy_conflicts)
+            retire.extend(legacy_archive)
+            if conflicts:
+                return {**base, 'status': 'rejected', 'reason': 'vendor-local-modification',
+                        'modified_paths': conflicts,
+                        'recovery': 'Back up your changes and restore the original skill, or protect its directory in .agents/update-protect.txt.'}
+            for slug in digests:
+                if _matches_skill_rule(slug, protected_user_paths):
+                    old = previous.get('vendor_skill_digests', {}).get(slug)
+                    if old:
+                        release_meta['vendor_skill_digests'][slug] = old
+                    else:
+                        release_meta['vendor_skill_digests'].pop(slug)
         persisted_meta = _effective_release_meta(
             target_root,
             release_meta,
@@ -1350,6 +1490,16 @@ def run_update(
                 if src_file.is_symlink():
                     continue
                 rel_posix = src_file.relative_to(release_root).as_posix()
+                if effective_src_manifest is not None:
+                    if rel_posix.startswith('profiles/app-build/vendor/'):
+                        destination = _vendor_destination(rel_posix, digests)
+                        if destination is None:
+                            continue
+                        rel_posix = destination
+                    elif rel_posix.startswith(('.agents/agent-sources/', '.agents/licenses/')):
+                        continue
+                    elif rel_posix.startswith('.agents/skills/') and rel_posix.split('/')[2] in digests:
+                        continue
                 if release_profile == "app-build" and _is_app_build_excluded(rel_posix):
                     continue
                 seed_set = SEED_IF_MISSING if release_profile == "public" else APP_BUILD_SEED_IF_MISSING
@@ -1385,7 +1535,12 @@ def run_update(
                 else:
                     src_bytes = src_file.read_bytes()
                     if rel_posix == ".agents/skills/manifest.json":
-                        src_bytes = _merge_skill_manifest(src_bytes, dst_file, effective_upstream_skills)
+                        if effective_src_manifest is not None:
+                            selected = {name: rule for name, rule in effective_src_manifest['harness_owned'].items()
+                                        if name in effective_upstream_skills}
+                            src_bytes = json.dumps({**effective_src_manifest, 'harness_owned': selected}).encode()
+                        removed = {Path(rel).name for rel in retire if rel.startswith('.agents/skills/')}
+                        src_bytes = _merge_skill_manifest(src_bytes, dst_file, effective_upstream_skills | removed)
                 is_exec = bool(src_file.stat().st_mode & stat.S_IXUSR)
 
                 if not dst_file.exists():
@@ -1446,7 +1601,7 @@ def run_update(
                     unchanged.append(rel_meta)
 
         manifest_contradictions, retired_skills_to_check = _load_manifest_retirement_state(
-            release_root, target_root, upstream_skills
+            release_root, target_root, upstream_skills, effective_src_manifest
         )
         retired_set = set(retired_skills_to_check)
         planned_retired_writes = sorted(
@@ -1459,6 +1614,7 @@ def run_update(
             }
         )
         retired_symlinks, retirement_conflicts = _inspect_retired_skills(target_root, retired_skills_to_check)
+        retirement_conflicts = [p for p in retirement_conflicts if p.rstrip('/') not in retire]
         for p in retired_symlinks:
             if p not in symlinked:
                 symlinked.append(p)
@@ -1520,12 +1676,13 @@ def run_update(
             if wave2_err:
                 return {**base, "status": "rejected", "reason": wave2_err}
 
-        custom_skills = _detect_user_custom_skills(target_root, upstream_skills)
+        custom_skills = [name for name in _detect_user_custom_skills(target_root, upstream_skills)
+                         if f'.agents/skills/{name}' not in retire]
         dirty_git = _check_dirty_git_tree(target_root)
         backup_dir_rel: str | None = None
 
-        if apply and planned_writes:
-            backup_dir_rel, status, reason = _apply_writes(target_root, planned_writes, added, updated)
+        if apply and (planned_writes or retire):
+            backup_dir_rel, status, reason = _apply_writes(target_root, planned_writes, added, updated, tuple(retire))
             if reason:
                 return {**base, "status": status, "reason": reason, "backup_dir": backup_dir_rel or None}
 
@@ -1548,6 +1705,7 @@ def run_update(
             },
             "added": added,
             "updated": updated,
+            "retired_to_backup": retire,
             "preserved_user_skills": custom_skills,
             "local_protected_rules": local_protected,
             "skipped_protected": skipped_protected,

@@ -606,7 +606,9 @@ def build_plugin(root, output, skill_set):
     skills = canonical(root)
     factory = local(root, 'work/build/carik-manifest.json')
     overrides = []
-    if skill_set == 'public' and factory.is_file():
+    if skill_set == 'public':
+        if not factory.is_file():
+            raise ValueError('public plugin requires work/build/carik-manifest.json')
         spec = json.loads(factory.read_bytes())
         skills = {name: skills[name] for name in spec['skills']}
         overrides = spec['skill_overrides']

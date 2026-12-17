@@ -196,9 +196,7 @@ The harness owns the canonical implementation of every skill declared under `har
 
 Run `python3 scripts/sync-skills.py --check` before publishing or updating a vault. Validation fails on invalid routing metadata, undeclared skills, retired active skills, and different immutable-implementation digests under one name. Exact manifest-declared live-data paths use a separate digest and may differ. A same-name pair may remain visible to a host only when its immutable implementation is identical.
 
-External publication follows a preview-first authority sequence: `--publish-user` or `--update-vault PATH` prints the proposed changes; `--apply` authorizes file mutation; `--apply-codex` separately authorizes the global Codex configuration write. A behavioral variation must use `<vault>-<skill>` or `<project>-<skill>`. Do not approve a divergent same-name override.
-
-Publication never dereferences a symlinked destination: a link resolving to the source is a no-op, a link to another directory is written through so the link itself survives, and a dangling link is replaced by a real directory. `.agents/skills` and `.agents/commands` are the sole project-local trees; `.claude/skills` and `.claude/commands` must not exist. `--wire-project` removes obsolete managed adapters for both.
+This consumer vault cannot publish skills or act as a canonical factory. Use `harness-aware fit` to preview project-local projections and `update-carik` to preview upstream updates. Apply only approved changes. Keep `.agents/skills` canonical and give behavioral variants distinct names.
 
 ## Agent-Created Markdown Frontmatter
 
