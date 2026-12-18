@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import importlib.util
 import json
 import os
@@ -590,6 +591,83 @@ def profile_skills(root: Path, profile: str) -> tuple[dict, dict]:
     return manifest, digests
 
 
+def profile_release_metadata(root, profile, manifest, digests, built_date):
+    """Compute the source identity before rendering any child-specific files."""
+    spec_path = root / 'work/build/carik-manifest.json'
+    if spec_path.is_symlink():
+        raise ValueError('Symlinked release manifest')
+    try:
+        spec = json.loads(spec_path.read_bytes())
+    except (ValueError, OSError) as exc:
+        raise ValueError('Invalid or missing carik-manifest.json') from exc
+    version = spec.get('release_version')
+    if (type(spec.get('schema_version')) is not int or spec['schema_version'] != 1
+            or not isinstance(version, str)
+            or not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', version)):
+        raise ValueError('invalid schema_version or release_version')
+    app = profile == 'app-build'
+    policy = dict(schema_version=1, release_version=version, profile=profile,
+                  upstream_skills=sorted(manifest['harness_owned']), vendor_skill_digests=digests,
+                  retired_skills=sorted(manifest.get('retired', [])),
+                  seed_files=['.agents/SOUL.md', '.agents/previews/style.css'] + (['.agents/Debt.md'] if app else []),
+                  upstream_owned_paths=[
+                      'CARIK-CHARTER.md', '.agents/carik-release.json', '.agents/commands/',
+                      '.agents/hooks.json', '.agents/hooks/', '.agents/Indonesian-Logic-Language.md',
+                      '.agents/skills/CARIK-SKILLS-FORMAT.md', '.agents/skills/README.md',
+                      '.agents/skills/manifest.json', '.claude/settings.json',
+                      *(APP_BUILD_CLAUDE_AGENT_FILES if app else ()),
+                      *(['.agents/agent-sources/', '.agents/licenses/'] if app else []),
+                      '.codex/hooks.json', 'profiles/', 'scripts/', 'writing-style/'],
+                  protected_user_paths=[
+                      'AGENTS.md', 'README.md', 'WORKFLOW.md', 'CREATIVE-LAW.md', 'MULAI-DARI-SINI.md',
+                      'CLAUDE.md', 'SCOPE.md', 'ATURAN-LOKAL.md', 'PERSONA-PEMILIK.md', 'work/', 'notes/',
+                      'raw-kb/', 'handoff/', 'docs/', '.agents/Memory.md', '.agents/memory/',
+                      '.agents/Context.md', '.agents/Lessons.md', '.agents/SOUL.md', '.agents/update-protect.txt',
+                      '.agents/Incidents.md', '.agents/archive/', '.agents/previews/', '.agents/sessions/',
+                      '.agents/incidents/', '.obsidian/'] + (['.agents/Debt.md'] if app else []))
+    return dict(policy, built_date=built_date, upstream_repo='https://github.com/eriksupit/carik-vault-public',
+                releases_api_url='https://api.github.com/repos/eriksupit/carik-vault-public/releases/latest',
+                release_digest=profile_release_digest(root, policy, manifest))
+
+
+def profile_release_digest(root, policy, manifest):
+    vendor = 'profiles/app-build/vendor/'
+    sources = {rel: rel for rel in policy['upstream_owned_paths'] + policy['seed_files']
+               if rel != '.agents/carik-release.json'}
+    if policy['profile'] == 'app-build':
+        sources['.agents/Debt.md'] = 'profiles/app-build/templates/.agents/Debt.md'
+        sources['.agents/agent-sources/'] = vendor + 'agents/'
+        del sources['.agents/licenses/']
+        sources['.agents/licenses/THIRD-PARTY-NOTICES.md'] = vendor + 'THIRD-PARTY-NOTICES.md'
+    for slug in policy['upstream_skills']:
+        prefix = vendor if slug in policy['vendor_skill_digests'] else '.agents/'
+        sources[f'.agents/skills/{slug}/'] = prefix + f'skills/{slug}/'
+    files = []
+    for dest, source in sources.items():
+        base = root / source
+        if base.is_symlink() or not base.resolve().is_relative_to(root.resolve()):
+            raise ValueError(f'Unsafe release source: {source}')
+        for path in base.rglob('*') if source.endswith('/') else [base]:
+            rel = dest + path.relative_to(base).as_posix() if path != base else dest
+            if rel.startswith(vendor) or rel == 'scripts/assemble_carik.py':
+                continue
+            if any(COPY_IGNORE('', [part]) or part in ('.git', 'openai.yaml') or part.endswith('.test.ts')
+                   or (part.startswith('test_') and part.endswith('.py')) for part in Path(rel).parts):
+                continue
+            if path.is_symlink():
+                raise ValueError(f'Symlink in release projection: {rel}')
+            if not path.is_file():
+                continue
+            if rel == '.agents/skills/manifest.json':
+                data = (json.dumps(manifest, indent=2) + '\n').encode()
+            else:
+                data = path.read_bytes()
+            mode = '755' if rel.endswith(('.sh', '.py')) else '644'
+            files.append([rel, hashlib.sha256(data).hexdigest(), mode])
+    raw = json.dumps({'policy': policy, 'files': sorted(files)}, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
 def spawn_vault(
     target_dir: Path,
     project_name: str,
@@ -620,6 +698,7 @@ def spawn_vault(
             return False, ('app-build child vaults are consumer vaults without profiles/app-build/vendor/; '
                            'spawn new app-build vaults from the factory repository.')
         manifest, digests = profile_skills(vault_root, profile)
+        release_meta = profile_release_metadata(vault_root, profile, manifest, digests, today_str)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return False, f'Cannot load profile skills: {exc}'
     validated_target, preflight_err = _preflight_claude_assets(raw_target, vault_root, profile)
@@ -941,62 +1020,6 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             shutil.rmtree(obs_path)
 
     # 6b. Profile release metadata for safe child vault updates (.agents/carik-release.json)
-    copied_skills = sorted(manifest['harness_owned'])
-    release_meta = {
-        "schema_version": 1,
-        "profile": profile,
-        "upstream_repo": "https://github.com/eriksupit/carik-vault-public",
-        "release_zip_url": "https://github.com/eriksupit/carik-vault-public/archive/refs/heads/main.zip",
-        "built_date": today_str,
-        "upstream_skills": copied_skills,
-        "vendor_skill_digests": digests,
-        "upstream_owned_paths": [
-            "CARIK-CHARTER.md",
-            ".agents/carik-release.json",
-            ".agents/commands/",
-            ".agents/hooks.json",
-            ".agents/hooks/",
-            ".agents/Indonesian-Logic-Language.md",
-            ".agents/skills/CARIK-SKILLS-FORMAT.md",
-            ".agents/skills/README.md",
-            ".agents/skills/manifest.json",
-            ".claude/settings.json",
-            *(APP_BUILD_CLAUDE_AGENT_FILES if profile == "app-build" else ()),
-            *(['.agents/agent-sources/', '.agents/licenses/'] if profile == 'app-build' else []),
-            ".codex/hooks.json",
-            "profiles/",
-            "scripts/",
-            "writing-style/",
-        ],
-        "protected_user_paths": [
-            "AGENTS.md",
-            "README.md",
-            "WORKFLOW.md",
-            "CREATIVE-LAW.md",
-            "MULAI-DARI-SINI.md",
-            "CLAUDE.md",
-            "SCOPE.md",
-            "ATURAN-LOKAL.md",
-            "PERSONA-PEMILIK.md",
-            "work/",
-            "notes/",
-            "raw-kb/",
-            "handoff/",
-            "docs/",
-            ".agents/Memory.md",
-            ".agents/memory/",
-            ".agents/Context.md",
-            ".agents/Lessons.md",
-            ".agents/SOUL.md",
-            ".agents/update-protect.txt",
-            ".agents/Incidents.md",
-            ".agents/archive/",
-            ".agents/previews/",
-            ".agents/sessions/",
-            ".agents/incidents/",
-            ".obsidian/",
-        ] + ([".agents/Debt.md"] if profile == "app-build" else []),
-    }
     release_meta_path = agents_dir / "carik-release.json"
     release_meta_path.write_text(
         json.dumps(release_meta, indent=2, ensure_ascii=False) + "\n",

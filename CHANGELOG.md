@@ -1,0 +1,31 @@
+---
+title: Carik Vault Public Changelog
+date: 2026-12-18
+updated: 2026-12-18
+type: documentation
+status: active
+tags:
+  - changelog
+  - release
+  - versioning
+---
+
+# Changelog
+
+All notable release changes to the Carik AI workspace factory (`eriksupit/carik-vault-public`) and its derived `public` and `app-build` vaults are documented in this file.
+
+This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
+
+## [0.9.0] - 2026-12-18
+
+- **Baseline:** `main` @ `13870b29fbf05981953c9a7dfb01af03cc6bdcbc` (unversioned ancestor; post-PR #33 `DEBT-0014` two-track `public` + `app-build` architecture).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Added single canonical tracked `release_version: "0.9.0"` in `work/build/carik-manifest.json` while keeping `schema_version: 1` independent.
+  - Added canonical pre-override `release_digest` projection and version propagation across `scripts/assemble_carik.py`, `scripts/sync-skills.py --build-claude-plugin --skill-set public`, `scripts/spawn_vault.py`, and both factory + sterile `carik-source` `update_carik.py` updaters.
+  - Added `scripts/release_preflight.py` with full multi-builder clean-input closure verification, `CHANGELOG.md` / tag alignment, clean-export (`git archive`) verification, and draft-first `carik-release-manifest.json` binding.
+  - Hardened both `update_carik.py` copies with fail-closed SemVer compatibility checks (allowing `0.x -> 1.x` graduation and `legacy-adoption` into majors `0` and `1`, rejecting downgrades and cross-major jumps to `>= 2` when `incoming.major != installed.major`), mandatory `--plan-digest` verified under exclusive target lock, pre-mutation metadata protection veto, durable `.agents/.update-in-progress.json` transaction journal + `--recover-rollback`, and commit-pinned `--from-github` release resolution.
+  - Aligned `update-carik/SKILL.md` (factory and sterile `carik-source`) to preserve the 100% Python-free Markdown core for daily work and read-only inspection while requiring the verified Python updater for in-place mutating updates.
+- **Compatibility / Migration:**
+  - **Legacy pre-semver children (`13870b2`):** Valid `schema_version: 1` children without `release_version` are adopted cleanly into `0.9.0` via the documented trusted bootstrap updater with explicit preview (`--plan-digest`) and backup.
+  - **One-time Cowork plugin version reset:** Prior unversioned builds of `work/build/carik-claude-plugin.zip` emitted an ad-hoc string (`1.0.0-20261202.g6cdd7cd`). Starting with `0.9.0`, official Cowork plugin bundles emit exact `release_version` (`0.9.0`) from `work/build/carik-manifest.json`, representing a one-time reset from the ad-hoc pre-versioned string to canonical `0.9.0`.

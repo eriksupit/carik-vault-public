@@ -1,0 +1,354 @@
+"""Exercise the released CLI and replay contract with both packaged standalone copies."""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import assemble_carik
+import release_preflight as release
+
+ROOT = Path(__file__).resolve().parents[1]
+UPDATER = '.agents/skills/update-carik/scripts/update_carik.py'
+META = '.agents/carik-release.json'
+SPEC = 'work/build/carik-manifest.json'
+BUILD = 'work/build/'
+
+
+def load(path):
+    spec = importlib.util.spec_from_file_location('tested_update',path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def save(path, value):
+    path.write_text(json.dumps(value,indent=2)+'\n')
+
+
+def run(root,*args):
+    return subprocess.run(args,cwd=root,check=True,capture_output=True)
+
+
+class Contract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = Path(os.environ['FIXTURES'])/'release'
+        cls.base.mkdir()
+        cls.repo = Path(os.environ['EXPORTS'])/'candidate'
+        release.clean_export(ROOT,cls.repo)
+        for rel in (SPEC,'scripts/spawn_vault.py','scripts/assemble_carik.py','scripts/sync-skills.py',
+                    'scripts/release_preflight.py','scripts/run_lane_a.py',UPDATER,BUILD+'carik-source/'+UPDATER,
+                    '.agents/skills/update-carik/SKILL.md',BUILD+'carik-source/.agents/skills/update-carik/SKILL.md'):
+            shutil.copyfile(ROOT/rel,cls.repo/rel)
+        run(cls.repo,sys.executable,'-B','scripts/assemble_carik.py')
+        run(cls.repo,sys.executable,'-B','scripts/sync-skills.py','--build-claude-plugin',BUILD+release.PLUGIN,'--skill-set','public')
+        cls.mods = [load(ROOT/UPDATER)]
+        for name,prefix in [(release.VAULT,'carik-vault/.agents/'),(release.PLUGIN,'')]:
+            with zipfile.ZipFile(cls.repo/BUILD/name) as archive:
+                dest = cls.base/(name+'.py')
+                dest.write_bytes(archive.read(prefix+'skills/update-carik/scripts/update_carik.py'))
+                assert dest.read_bytes()==(ROOT/BUILD/'carik-source'/UPDATER).read_bytes()
+                cls.mods.append(load(dest))
+                skill = archive.read(prefix+'skills/update-carik/SKILL.md').decode()
+                for word in ('Python-free','read-only','verified Python updater','public_updater_sha256','--plan-digest','--recover-rollback'):
+                    assert word in skill
+        cls.public = cls.repo/BUILD/'carik'
+        cls.child = cls.base/'app'
+        run(cls.repo,sys.executable,'-B','scripts/spawn_vault.py','--target',str(cls.child),'--allow-external','--profile','app-build')
+
+    def fixture(self,module,app=False):
+        tmp = tempfile.TemporaryDirectory(dir=self.base)
+        self.addCleanup(tmp.cleanup)
+        folder = Path(tmp.name)
+        self.mod = module
+        self.target = shutil.copytree(self.child if app else self.public,folder/'target')
+        self.source = self.repo if app else shutil.copytree(self.public,folder/'source')
+        self.meta = self.target/META
+        self.journal = self.target/module.JOURNAL
+        self.tool = self.target/'scripts/sync-skills.py'
+
+    def invoke(self,digest=None,*,apply=False,recover=False,github=False,profile=None):
+        return self.mod.run_update(self.target,None if github or recover else self.source,github,None,
+                                   apply or digest is not None,profile,digest,recover)
+
+    def preview(self):
+        result=self.invoke()
+        self.assertEqual(result['status'],'dry-run',result.get('reason'))
+        self.assertEqual(result['source_trust'],'local-owner-selected')
+        return result['plan_digest']
+
+    def reject(self,reason,**kwargs):
+        before=self.meta.read_bytes() if self.meta.exists() else None
+        backups=list(self.target.glob('work/archive/update-backup-*'))
+        result=self.invoke(**kwargs)
+        self.assertEqual((result['status'],result['compatibility_reason']),('rejected',reason),result.get('reason'))
+        self.assertEqual(before,self.meta.read_bytes() if self.meta.exists() else None)
+        self.assertEqual(backups,list(self.target.glob('work/archive/update-backup-*')))
+
+    def stamp(self,version):
+        src=self.source/META
+        data=dict(read(src),release_version=version)
+        data['release_digest']=assemble_carik.public_release_digest(self.source,data)
+        save(src,data)
+
+    def test_matrix(self):
+        for mod in self.mods:
+            self.fixture(mod)
+            old=read(self.meta)
+            for prior,incoming,expected in [('0.9.0','0.10.0','upgrade'),('0.9.0','1.0.0','upgrade'),
+                    ('1.9.0','1.10.0','upgrade'),('2.0.0','2.1.0','upgrade'),('1.0.0','2.0.0','cross-major-rejected'),
+                    ('0.9.0','2.0.0','cross-major-rejected'),('0.10.0','0.9.0','downgrade-rejected'),
+                    (None,'0.9.0','legacy-adoption'),(None,'1.0.0','legacy-adoption'),(None,'2.0.0','cross-major-rejected')]:
+                self.stamp(incoming)
+                installed=dict(old,release_version=prior)
+                if not prior:
+                    del installed['release_version'],installed['release_digest']
+                    installed['release_zip_url']='legacy'
+                save(self.meta,installed)
+                if expected.endswith('rejected'):
+                    for apply in (False,True): self.reject(expected,apply=apply)
+                else:
+                    preview=self.invoke()
+                    self.assertEqual(preview['compatibility_status'],expected,preview.get('reason'))
+                    self.reject('plan-digest-required',apply=True)
+                    result=self.invoke(preview['plan_digest'])
+                    self.assertEqual((result['status'],result['post_version']),('applied',incoming),result.get('reason'))
+                    self.assertNotIn('release_zip_url',read(self.meta))
+                    self.assertEqual(self.invoke()['compatibility_status'],'idempotent-repair')
+                    save(self.meta,dict(read(self.meta),release_digest='a'*64))
+                    self.reject('same-version-conflict')
+
+    def test_cli_baselines(self):
+        for mod in self.mods:
+            spec=self.repo/SPEC
+            app=mod.FACTORY
+            self.fixture(mod,app)
+            for before,after in [('0.10.0','0.9.0'),('0.9.0','0.10.0')]:
+                save(self.meta,dict(read(self.meta),release_version=before))
+                if app:
+                    save(spec,dict(read(spec),release_version=after))
+                else:
+                    self.stamp(after)
+                for apply in (False,True):
+                    args=[sys.executable,'-I','-B',mod.__file__,'--target',str(self.target),'--source',str(self.source)]
+                    proc=subprocess.run(args+(['--apply'] if apply else []),capture_output=True)
+                    self.assertEqual(proc.returncode,int(apply or after=='0.9.0'),proc.stderr)
+                    self.assertEqual(json.loads(proc.stdout)['compatibility_reason'], 'downgrade-rejected' if after=='0.9.0' else 'plan-digest-required' if apply else 'ok')
+                    self.assertEqual(read(self.meta)['release_version'],before)
+                    self.assertFalse(list(self.target.glob('work/archive/update-backup-*')))
+            if app:
+                save(spec,dict(read(spec),release_version='0.9.0'))
+
+    def test_app_build_graduation_and_digest_parity(self):
+        self.fixture(self.mods[0], True)
+        spec = self.repo/SPEC
+        original = spec.read_bytes()
+        self.addCleanup(spec.write_bytes,original)
+        for incoming in ('0.10.0','1.0.0','2.0.0'):
+            save(spec,dict(read(spec),release_version=incoming))
+            if incoming == '2.0.0':
+                self.reject('cross-major-rejected')
+                continue
+            self.assertEqual(self.invoke()['compatibility_status'],'upgrade')
+            result=self.invoke(self.preview())
+            self.assertEqual(result['status'],'applied',result.get('reason'))
+            self.assertEqual(result['post_version'],incoming)
+            child=self.target.parent/incoming
+            run(self.repo,sys.executable,'-B','scripts/spawn_vault.py','--target',str(child),'--allow-external','--profile','app-build')
+            self.assertEqual(read(self.meta)['release_digest'],read(child/META)['release_digest'])
+
+    def test_validation_and_profiles(self):
+        for mod in self.mods:
+            self.fixture(mod)
+            old=read(self.meta)
+            for key,value in [('schema_version',True),('schema_version',1.0),('release_version',None),
+                              ('release_version','０.９.０'),('release_version','0.09.0'),('release_digest','g'*64),('release_digest',None)]:
+                save(self.meta,dict(old,**{key:value}))
+                self.reject('schema-unsupported' if key=='schema_version' else 'malformed-installed-metadata')
+            old.pop('release_digest');save(self.meta,old);self.reject('malformed-installed-metadata')
+            self.meta.unlink();self.reject('metadata-missing')
+            save(self.meta,read(self.source/META))
+            incoming=read(self.meta)
+            for key,value,reason in [('schema_version',True,'schema-unsupported'),('profile','app-build','profile-mismatch'),
+                    ('release_digest','a'*64,'checksum-mismatch'),('release_version','0.9.0-rc','version-malformed')]:
+                save(self.source/META,dict(incoming,**{key:value}));self.reject(reason)
+            incoming.pop('release_version');save(self.source/META,incoming);self.reject('version-malformed')
+            self.fixture(mod,True)
+            data=dict(read(self.meta),profile='public');save(self.meta,data)
+            self.reject('profile-mismatch',profile='app-build')
+            del data['release_version'],data['release_digest'];save(self.meta,data)
+            self.reject('profile-mismatch')
+            if mod.FACTORY:
+                result=self.invoke(profile='app-build')
+                self.assertEqual(result['compatibility_status'],'legacy-adoption',result.get('reason'))
+                self.assertEqual(self.invoke(result['plan_digest'],profile='app-build')['status'],'applied')
+            else:
+                self.reject('profile-mismatch',profile='app-build')
+
+    def test_mode_only_repair_and_source_normalization(self):
+        for mod in self.mods:
+            with self.subTest(updater=mod.__file__):
+                self.fixture(mod)
+                modes = {'scripts/sync-skills.py': 0o755, '.agents/skills/update-carik/SKILL.md': 0o644}
+                for rel, mode in modes.items():
+                    self.assertEqual((self.source / rel).read_bytes(), (self.target / rel).read_bytes())
+                    (self.target / rel).chmod(0o644 if mode == 0o755 else 0o755)
+                preview = self.invoke()
+                self.assertEqual(preview['compatibility_status'], 'idempotent-repair')
+                actions = {a['path']: a for a in preview['planned_actions']}
+                for rel, mode in modes.items():
+                    self.assertIn(rel, preview['updated'])
+                    self.assertEqual(actions[rel]['post_state']['mode'], mode)
+                    self.assertEqual(actions[rel]['pre_state']['sha256'], actions[rel]['post_state']['sha256'])
+                    (self.source / rel).chmod(0o600 if mode == 0o755 else 0o777)
+                result = self.invoke(preview['plan_digest'])
+                self.assertEqual(result['status'], 'applied', result.get('reason'))
+                for rel, mode in modes.items():
+                    self.assertEqual((self.target / rel).stat().st_mode & 0o777, mode)
+                    self.assertEqual((self.target / rel).read_bytes(), (self.source / rel).read_bytes())
+                self.assertFalse(self.invoke()['updated'])
+
+    def test_lock_and_drift(self):
+        for mod in self.mods:
+            self.fixture(mod)
+            self.tool.write_bytes(b'old')
+            digest=self.preview()
+            with mod.locked(self.target): self.reject('concurrent-apply-locked',digest=digest)
+            original=self.target
+            self.target=shutil.copytree(original,original.parent/'other')
+            self.reject('plan-drift-rejected',digest=digest);self.target=original
+            self.tool.chmod(0o600);self.reject('plan-drift-rejected',digest=digest)
+            digest=self.preview();self.tool.rename(self.tool.with_suffix('.old'));self.reject('plan-drift-rejected',digest=digest)
+            digest=self.preview();self.stamp('0.10.0');self.reject('plan-drift-rejected',digest=digest)
+            digest=self.preview()
+            lock=mod.locked
+            def changed(root):
+                (root/'.agents/update-protect.txt').write_text(META)
+                return lock(root)
+            with patch.object(mod,'locked',changed):self.reject('metadata-protected',digest=digest)
+            self.reject('metadata-protected')
+
+    def test_failures_and_recovery(self):
+        class Crash(BaseException): pass
+        for mod in self.mods:
+            for point in ('payload','metadata','failed','applying','before-marker','committed','owner','retry','identical'):
+                with self.subTest(module=mod.__file__,point=point):
+                    self.fixture(mod)
+                    if point=='identical':
+                        self.invoke(self.preview())
+                    else:
+                        self.stamp('0.10.0')
+                    self.tool.write_bytes(b'prior')
+                    digest=self.preview()
+                    atomic=mod.atomic
+                    def fault(path,data,mode=0o600):
+                        if path==self.meta:
+                            if point in ('metadata','failed'):raise OSError('disk')
+                            if point in ('applying','owner','retry'):raise Crash()
+                        if path==self.tool and (point=='payload' and data!=b'prior' or point=='failed' and data==b'prior'):
+                            raise OSError('write')
+                        atomic(path,data,mode)
+                        if path==self.meta and point=='before-marker':raise Crash()
+                        if path==self.journal and read(path)['stage']=='committed' and point in ('committed','identical'):raise Crash()
+                    with patch.object(mod,'atomic',fault):
+                        if point in ('metadata','payload','failed'):
+                            result=self.invoke(digest)
+                            self.assertEqual(result['status'],'rollback_failed' if point=='failed' else 'rolled_back',result.get('reason'))
+                            if point!='failed':
+                                self.assertFalse(self.journal.exists());self.assertEqual(self.tool.read_bytes(),b'prior');continue
+                        else:
+                            with self.assertRaises(Crash):self.invoke(digest)
+                    record=read(self.journal)
+                    for name in ('added.txt','replaced.json',META):self.assertTrue((self.target/record['backup_dir']/name).exists())
+                    self.reject('interrupted-update-detected')
+                    if point=='owner':
+                        self.tool.write_bytes(b'owner');self.reject('recovery-conflict-owner-edit',recover=True)
+                        self.assertTrue(self.journal.exists());continue
+                    if point=='retry':
+                        with patch.object(mod,'atomic',side_effect=Crash),self.assertRaises(Crash):self.invoke(recover=True)
+                    result=self.invoke(recover=True)
+                    committed=point in ('before-marker','committed','identical')
+                    self.assertEqual(result['status'],'applied' if committed else 'rolled_back',result.get('reason'))
+                    self.assertEqual(self.tool.read_bytes()==b'prior',not committed)
+                    self.assertFalse(self.journal.exists())
+
+    def test_dirty_retirement(self):
+        self.fixture(self.mods[0],True)
+        self.source=shutil.copytree(self.repo,self.target.parent/'next')
+        manifest=self.source/'profiles/app-build/vendor/manifest.json'
+        data=read(manifest)
+        del data['skills']['bro']
+        data['retired']=['bro']
+        save(manifest,data)
+        save(self.source/SPEC,dict(read(self.source/SPEC),release_version='0.10.0'))
+        run(self.target,'git','init')
+        run(self.target,'git','add','-f','.')
+        run(self.target,'git','-c','user.name=Fixture','-c','user.email=test@example.org','commit','-m','baseline')
+        digest=self.preview()
+        path=self.target/'.agents/skills/bro/SKILL.md'
+        original=path.read_bytes()
+        path.write_bytes(b'staged owner change')
+        run(self.target,'git','add','-f',str(path))
+        path.write_bytes(original)
+        self.reject('dirty-affected-path',digest=digest)
+        self.assertEqual(path.read_bytes(),original)
+
+    def test_git(self):
+        for mod in self.mods:
+            self.fixture(mod)
+            git=lambda *cmd:run(self.target,'git',*cmd)
+            git('init','--separate-git-dir',str(self.target.parent/'store'))
+            git('add','-f','.')
+            git('-c','user.name=Fixture','-c','user.email=test@example.org','commit','-m','base')
+            (self.target/'notes/local').write_text('owner')
+            self.preview()
+            git('mv','scripts/sync-skills.py','renamed')
+            self.reject('dirty-affected-path')
+            for path in ('scripts','renamed'):
+                with self.assertRaisesRegex(mod.Rejection,'dirty-affected-path'):mod.git_check(self.target,[path])
+            (self.target/'.git').write_text('invalid')
+            self.reject('git-status-failed')
+            self.assertEqual((self.target/'notes/local').read_text(),'owner')
+
+    def test_discovery(self):
+        for mod in self.mods:
+            self.fixture(mod,mod.FACTORY)
+            sha='a'*40
+            tag='v0.9.0'
+            assets=release.release_assets('0.9.0',sha,{k:(self.repo/BUILD/k).read_bytes() for k in (release.VAULT,release.PLUGIN)},
+                    read(self.public/META)['release_digest'],hashlib.sha256((self.public/UPDATER).read_bytes()).hexdigest(),read(self.child/META)['release_digest'])
+            prefix='https://github.com/eriksupit/carik-vault-public/'
+            url=prefix+'releases/download/'+tag+'/'
+            api=mod.API
+            latest=api+'/releases/latest'
+            ref=api+'/git/tags/'+'b'*40
+            urls={latest:json.dumps(dict(tag_name=tag,assets=[dict(name=k,browser_download_url=url+k) for k in assets])).encode(),
+                  api+'/git/refs/tags/'+tag:json.dumps(dict(object=dict(type='tag',sha='b'*40))).encode(),
+                  ref:json.dumps(dict(object=dict(type='commit',sha=sha))).encode(),**{url+k:v for k,v in assets.items()}}
+            if mod.FACTORY:
+                urls[prefix+'archive/'+sha+'.zip']=Path(shutil.make_archive(str(self.base/'commit'),'zip',self.repo)).read_bytes()
+            with patch.object(mod,'fetch',side_effect=urls.__getitem__):
+                result=self.invoke(github=True)
+                self.assertEqual(result['status'],'dry-run',result.get('reason'))
+                self.assertEqual(result['source_trust'],'github-release-verified')
+                for key,value,reason in [(ref,urls[ref].replace(sha.encode(),b'c'*40),'incomplete-release'),
+                       (latest,b'{"tag_name":"v0.9.0","assets":[]}', 'incomplete-release'),
+                       (url+release.PLUGIN,b'mixed','checksum-mismatch'),(url+release.VAULT+'.sha256',b'bad','checksum-mismatch'),
+                       (url+release.INDEX,urls[url+release.INDEX].replace(read(self.meta)['release_digest'].encode(),b'0'*64),'checksum-mismatch')]:
+                    with patch.dict(urls,{key:value}):self.reject(reason,github=True)
+
+
+if __name__=='__main__':unittest.main()

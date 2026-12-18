@@ -1,25 +1,11 @@
 #!/usr/bin/env python3
-"""Optional fail-open updater for child Carik vaults.
-
-Uses Python standard library only (zero external dependencies):
-- Reads official Carik release package (ZIP, extracted release folder, or GitHub URL).
-- Defaults to --dry-run (preview only, zero writes).
-- With --apply, updates only upstream-owned files declared in .agents/carik-release.json,
-  merges .agents/skills/manifest.json to preserve user custom skills and retired tombstones
-  without harness_owned/retired collisions, backs up overwritten files to a unique
-  work/archive/update-backup-YYYY-MM-DD-HHMMSS[-N]/ (with added.txt), and never overwrites
-  protected user paths.
-- Rejects the whole update on symlinks, on writes to existing paths the target does not own,
-  or on retired skills that still exist on disk without a trusted prior file-digest baseline
-  (fail-closed, never auto-deleting local skill directories); rolls back if a write fails.
-- Seeds SEED_IF_MISSING files from the release only when the target lacks them.
-"""
+"""Preview a verified release; apply only the reviewed plan under an exclusive lock."""
 from __future__ import annotations
 
 import argparse
-import ast
-import datetime as dt
-import fnmatch
+import re
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -37,10 +23,6 @@ from typing import Any
 DEFAULT_RELEASE_ZIP_URL = (
     "https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip"
 )
-DEFAULT_APP_BUILD_ZIP_URL = (
-    "https://github.com/eriksupit/carik-vault-public/archive/refs/heads/main.zip"
-)
-
 DEFAULT_PROTECTED_USER_PATHS = (
     "SCOPE.md",
     "PERSONA-PEMILIK.md",
@@ -63,61 +45,7 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".obsidian/",
 )
 
-APP_BUILD_UPSTREAM_OWNED_PATHS = (
-    "CARIK-CHARTER.md",
-    ".agents/carik-release.json",
-    ".agents/commands/",
-    ".agents/hooks.json",
-    ".agents/hooks/",
-    ".agents/Indonesian-Logic-Language.md",
-    ".agents/skills/CARIK-SKILLS-FORMAT.md",
-    ".agents/skills/README.md",
-    ".agents/skills/manifest.json",
-    ".claude/settings.json",
-    ".codex/hooks.json",
-    "profiles/",
-    "scripts/",
-    "writing-style/",
-)
-
-APP_BUILD_PROTECTED_USER_PATHS = (
-    "AGENTS.md",
-    "README.md",
-    "WORKFLOW.md",
-    "CREATIVE-LAW.md",
-    "MULAI-DARI-SINI.md",
-    "CLAUDE.md",
-    "SCOPE.md",
-    "ATURAN-LOKAL.md",
-    "PERSONA-PEMILIK.md",
-    "work/",
-    "notes/",
-    "raw-kb/",
-    "handoff/",
-    "docs/",
-    ".agents/Memory.md",
-    ".agents/memory/",
-    ".agents/Context.md",
-    ".agents/Lessons.md",
-    ".agents/SOUL.md",
-    ".agents/update-protect.txt",
-    ".agents/Debt.md",
-    ".agents/Incidents.md",
-    ".agents/archive/",
-    ".agents/previews/",
-    ".agents/sessions/",
-    ".agents/incidents/",
-    ".obsidian/",
-)
-
-APP_BUILD_EXCLUDE_PATTERNS = ("test_*.py", "__pycache__", "*.pyc", ".DS_Store", "openai.yaml", ".git")
-APP_BUILD_EXCLUDE_PATHS = ("scripts/assemble_carik.py",)
-
-# Protected continuity/asset files a migrated child vault may lack; copied only if absent.
 SEED_IF_MISSING = ("SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md", ".agents/SOUL.md")
-APP_BUILD_SEED_IF_MISSING = (".agents/SOUL.md", ".agents/previews/style.css", ".agents/Debt.md")
-
-
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -163,20 +91,6 @@ def _is_app_build_source_root(path: Path) -> bool:
     )
 
 
-def _is_app_build_excluded(rel_posix: str) -> bool:
-    if rel_posix in APP_BUILD_EXCLUDE_PATHS:
-        return True
-    parts = rel_posix.split("/")
-    for part in parts:
-        folded = part.casefold()
-        if folded == "persona-pemilik.md" or fnmatch.fnmatch(folded, "backup-*.zip"):
-            return True
-        for pat in APP_BUILD_EXCLUDE_PATTERNS:
-            if fnmatch.fnmatch(part, pat):
-                return True
-    return False
-
-
 APP_BUILD_MARKERS = (
     "profiles/app-build/profile.json",
     "work/WORKFLOW.md",
@@ -205,27 +119,9 @@ def _load_local_protected_paths(target_root: Path) -> list[str]:
             norm = norm.lstrip("/")
             if norm and ".." not in Path(norm).parts:
                 rules.append(norm)
-    except OSError:
-        return []
+    except OSError as exc:
+        raise Rejection("metadata-protected") from exc
     return rules
-
-
-def _check_dirty_git_tree(target_root: Path) -> list[str]:
-    if not (target_root / ".git").exists():
-        return []
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(target_root), "status", "--porcelain"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-        if proc.returncode != 0:
-            return []
-        return [line for line in proc.stdout.splitlines() if line.strip()]
-    except (OSError, subprocess.SubprocessError):
-        return []
 
 
 def _dedup_rules(*groups: list[str] | tuple[str, ...]) -> list[str]:
@@ -248,104 +144,11 @@ def _matches_skill_rule(skill_name: str, rules: list[str] | tuple[str, ...]) -> 
     )
 
 
-def _verified_app_build_skills(target_root: Path, stored_skills: set[str]) -> set[str]:
-    skills = set(stored_skills)
-    manifest_path = target_root / ".agents" / "skills" / "manifest.json"
-    if manifest_path.is_file() and not manifest_path.is_symlink():
-        try:
-            data = json.loads(manifest_path.read_text(encoding="utf-8"))
-            for name, entry in data.get("harness_owned", {}).items():
-                if isinstance(entry, dict) and entry.get("generated") in ("universal", "profile"):
-                    skills.add(str(name))
-        except (OSError, ValueError):
-            pass
-    return skills
-
-
-def _detect_target_profile(target_root: Path, profile_override: str | None) -> tuple[str, str | None, str | None]:
-    """Return (resolved_profile, stored_profile, mismatch_reason)."""
-    stored_profile: str | None = None
-    local_meta = target_root / ".agents" / "carik-release.json"
-    if local_meta.is_file():
-        try:
-            meta = json.loads(local_meta.read_text(encoding="utf-8"))
-            prof = str(meta.get("profile", "")).strip()
-            if prof:
-                stored_profile = prof
-        except (OSError, ValueError):
-            pass
-
-    markers = _find_app_build_markers(target_root)
-    if profile_override is not None:
-        if profile_override not in ("public", "app-build"):
-            raise ValueError(f"Unsupported profile: {profile_override!r}")
-        if stored_profile == "public" and markers:
-            if profile_override == "app-build":
-                return "app-build", stored_profile, None
-            return (
-                "public",
-                stored_profile,
-                "profile-mismatch-markers: .agents/carik-release.json declares profile 'public', "
-                f"but this vault contains app-build markers ({', '.join(markers)}). "
-                "Refusing to downgrade an app-build vault with a public release; re-run with --profile app-build.",
-            )
-        detected = stored_profile or ("app-build" if markers else "public")
-        if profile_override != detected:
-            return (
-                detected,
-                stored_profile,
-                f"profile-mismatch: target vault is '{detected}' and cannot be overridden to '{profile_override}'. "
-                "Profile override is only permitted to recover stale 'public' metadata on an evidenced app-build vault.",
-            )
-        return detected, stored_profile, None
-
-    if stored_profile == "public" and markers:
-        return (
-            "public",
-            stored_profile,
-            "profile-mismatch-markers: .agents/carik-release.json declares profile 'public', "
-            f"but this vault contains app-build markers ({', '.join(markers)}). "
-            "Refusing to downgrade an app-build vault with a public release; re-run with --profile app-build.",
-        )
-    if stored_profile:
-        return stored_profile, stored_profile, None
-    if markers:
-        return "app-build", None, None
-    return "public", None, None
-
-
-def _synthesize_app_build_meta(release_root: Path) -> dict[str, Any]:
-    built_date = dt.date.today().isoformat()
-    manifest_file = release_root / "work" / "build" / "carik-manifest.json"
-    if manifest_file.is_file():
-        try:
-            ts = json.loads(manifest_file.read_text(encoding="utf-8")).get("zip_timestamp")
-            if isinstance(ts, list) and len(ts) >= 3:
-                built_date = f"{int(ts[0]):04d}-{int(ts[1]):02d}-{int(ts[2]):02d}"
-        except (OSError, ValueError, TypeError):
-            pass
-    skills_dir = release_root / ".agents" / "skills"
-    upstream_skills = sorted(
-        d.name
-        for d in skills_dir.iterdir()
-        if d.is_dir() and (d / "SKILL.md").is_file()
-    ) if skills_dir.is_dir() else []
-    return {
-        "schema_version": 1,
-        "profile": "app-build",
-        "upstream_repo": "https://github.com/eriksupit/carik-vault-public",
-        "release_zip_url": DEFAULT_APP_BUILD_ZIP_URL,
-        "built_date": built_date,
-        "upstream_skills": upstream_skills,
-        "upstream_owned_paths": list(APP_BUILD_UPSTREAM_OWNED_PATHS),
-        "protected_user_paths": list(APP_BUILD_PROTECTED_USER_PATHS),
-    }
-
-
 def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> Path:
     dest_resolved = dest_dir.resolve()
     with zipfile.ZipFile(zip_path, "r") as zf:
         for info in zf.infolist():
+            require(not stat.S_ISLNK(info.external_attr >> 16), 'incomplete-release')
             member_path = Path(info.filename)
             if member_path.is_absolute() or ".." in member_path.parts:
                 raise ValueError(f"Unsafe path inside ZIP archive: {info.filename!r}")
@@ -355,7 +158,7 @@ def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> Path:
                 target.mkdir(parents=True, exist_ok=True)
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(info, "r") as src_f, open(target, "wb") as dst_f:
+                with zf.open(info, "r") as src_f, open(target, "xb") as dst_f:
                     shutil.copyfileobj(src_f, dst_f)
                 mode = (info.external_attr >> 16) & 0o777
                 if mode & stat.S_IXUSR:
@@ -387,20 +190,6 @@ def _resolve_release_root(source_path: Path, tmp_dir: Path) -> Path:
     raise FileNotFoundError(f"Release source package not found: {source_path}")
 
 
-def _download_github_zip(url: str, tmp_dir: Path) -> Path:
-    parsed = urllib.parse.urlparse(url.strip())
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise ValueError(f"Invalid release URL: {url!r}")
-    zip_out = tmp_dir / "carik-vault-release.zip"
-    req = urllib.request.Request(  # noqa: S310 - scheme limited to http(s) above
-        url.strip(),
-        headers={"User-Agent": "CarikVault-Updater/1.0 (+https://github.com/eriksupit/carik-vault-public)"},
-    )
-    with urllib.request.urlopen(req, timeout=20.0) as resp:  # noqa: S310 - scheme limited to http(s) above
-        zip_out.write_bytes(resp.read())
-    return zip_out
-
-
 def _normalize_retired_list(raw: Any) -> list[str]:
     if not isinstance(raw, list):
         return []
@@ -425,10 +214,8 @@ def _union_retired(src_retired: list[str], dst_retired: list[str]) -> list[str]:
 
 def _merge_skill_manifest(src_bytes: bytes, dst_path: Path, upstream_skills: set[str]) -> bytes:
     src_data = json.loads(src_bytes.decode("utf-8"))
-    if not dst_path.is_file():
-        return src_bytes
     try:
-        dst_data = json.loads(dst_path.read_text(encoding="utf-8"))
+        dst_data = json.loads(dst_path.read_text(encoding="utf-8")) if dst_path.is_file() else {}
     except (OSError, ValueError):
         return src_bytes
 
@@ -533,24 +320,6 @@ def _inspect_retired_skills(target_root: Path, retired_skills: list[str]) -> tup
     return retired_symlinks, conflicts
 
 
-def _extract_default_preview_css(release_root: Path) -> bytes | None:
-    """Read DEFAULT_CSS from scripts/preview_artifact.py statically via AST (no execution)."""
-    script_path = release_root / "scripts" / "preview_artifact.py"
-    if not script_path.is_file() or script_path.is_symlink():
-        return None
-    try:
-        tree = ast.parse(script_path.read_text(encoding="utf-8"))
-    except (OSError, SyntaxError, ValueError):
-        return None
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == "DEFAULT_CSS":
-                    if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                        return node.value.value.encode("utf-8")
-    return None
-
-
 def _record_protected_change(
     target_root: Path,
     rel_posix: str,
@@ -590,17 +359,12 @@ def _ownership_drift(
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"Target metadata {meta_path} is unreadable: {exc}") from exc
-    if profile_correction:
-        owned = list(APP_BUILD_UPSTREAM_OWNED_PATHS)
-        skills = _verified_app_build_skills(target_root, set(meta.get("upstream_skills", [])))
-    else:
-        owned = list(meta.get("upstream_owned_paths", []))
-        skills = set(meta.get("upstream_skills", []))
+    owned = list(meta.get('upstream_owned_paths', []))
+    skills = set(meta.get('upstream_skills', []))
     writes = [
         rel
         for rel in rels
         if rel not in SEED_IF_MISSING
-        and rel not in APP_BUILD_SEED_IF_MISSING
         and rel != ".agents/carik-release.json"
         and not _matches_prefix(rel, protected_user_paths, casefold=True)
         and os.path.lexists(target_root / rel)
@@ -642,12 +406,8 @@ def _effective_release_meta(
         try:
             prev = json.loads(meta_path.read_text(encoding="utf-8"))
             has_prev_meta = True
-            if profile_correction:
-                prev_owned = list(APP_BUILD_UPSTREAM_OWNED_PATHS)
-                prev_skills = _verified_app_build_skills(target_root, set(prev.get("upstream_skills", [])))
-            else:
-                prev_owned = list(prev.get("upstream_owned_paths", []))
-                prev_skills = set(prev.get("upstream_skills", []))
+            prev_owned = list(prev.get('upstream_owned_paths', []))
+            prev_skills = set(prev.get('upstream_skills', []))
         except (OSError, ValueError):
             pass
 
@@ -682,73 +442,6 @@ def _effective_release_meta(
     return out
 
 
-def _apply_writes(
-    target_root: Path, planned_writes: list[tuple[str, bytes, bool]], added: list[str], updated: list[str]
-) -> tuple[str, str, str | None]:
-    """Back up, then write. Returns (backup_dir, status, reason); restores the target on failure."""
-    archive = target_root / "work" / "archive"
-    rels = [p for p, _, _ in planned_writes] + ["work/archive/x"]
-    new_dirs = {
-        d for rel in rels for d in (target_root / rel).parents
-        if target_root in d.parents and not d.exists()
-    }
-    backup_root: Path | None = None
-    written: list[str] = []
-    try:
-        archive.mkdir(parents=True, exist_ok=True)
-        name = "update-backup-" + dt.datetime.now().strftime("%Y-%m-%d-%H%M%S")
-        candidate, n = archive / name, 1
-        while True:
-            try:
-                candidate.mkdir(exist_ok=False)
-                break
-            except FileExistsError:
-                n += 1
-                candidate = archive / f"{name}-{n}"
-        backup_root = candidate
-        (backup_root / "added.txt").write_text("".join(p + "\n" for p in added), encoding="utf-8")
-        for rel in updated:
-            bkp = backup_root / rel
-            bkp.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(target_root / rel, bkp)
-
-        for rel, payload, is_exec in planned_writes:
-            if _has_symlink(target_root, rel):
-                raise OSError(f"Symlink appeared after preflight check: {rel}")
-            dst = target_root / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            mode = 0o755 if is_exec else 0o644
-            # O_NOFOLLOW is POSIX-only; on Windows the per-write symlink check above remains the guard.
-            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-            fd = os.open(dst, flags, mode)
-            written.append(rel)
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(payload)
-            dst.chmod(mode)
-    except Exception as exc:  # noqa: BLE001 - any failure here must roll back
-        try:
-            for rel in reversed(written):
-                if _has_symlink(target_root, rel):
-                    raise OSError(f"Symlink in rollback path: {rel}")
-                if rel in updated:
-                    shutil.copy2(backup_root / rel, target_root / rel)  # type: ignore[operator]
-                else:
-                    (target_root / rel).unlink(missing_ok=True)
-            if backup_root is not None:
-                shutil.rmtree(backup_root)
-            for d in sorted(new_dirs, key=lambda p: len(p.parts), reverse=True):
-                if d.exists() and not any(d.iterdir()):
-                    d.rmdir()
-        except Exception as rb_exc:  # noqa: BLE001 - report, keep the backup for manual recovery
-            bkp_rel = backup_root.relative_to(target_root).as_posix() if backup_root else "(none)"
-            return bkp_rel, "rollback_failed", (
-                f"Write failed ({exc}) and automatic rollback failed ({rb_exc}). "
-                f"Restore manually: copy files back from {bkp_rel}/ and delete files listed in {bkp_rel}/added.txt."
-            )
-        return "", "rolled_back", f"Write failed and target was restored: {exc}"
-    return backup_root.relative_to(target_root).as_posix(), "applied", None
-
-
 def _detect_user_custom_skills(target_root: Path, upstream_skills: set[str]) -> list[str]:
     skills_dir = target_root / ".agents" / "skills"
     if not skills_dir.is_dir():
@@ -760,354 +453,812 @@ def _detect_user_custom_skills(target_root: Path, upstream_skills: set[str]) -> 
     return custom
 
 
-def run_update(
-    target_root: Path,
-    source_path: Path | None,
-    from_github: bool,
-    github_url: str | None,
-    apply: bool,
-    profile: str | None = None,
-) -> dict[str, Any]:
-    target_root = target_root.resolve()
-    if not target_root.is_dir():
-        raise FileNotFoundError(f"Target vault directory not found: {target_root}")
+def canonical_mode(rel: str) -> int:
+    return 0o755 if Path(rel).suffix in ('.sh', '.py') else 0o644
 
-    target_profile, stored_profile, mismatch_reason = _detect_target_profile(target_root, profile)
-    if mismatch_reason:
-        return {
-            "status": "rejected",
-            "target": str(target_root),
-            "target_profile": target_profile,
-            "reason": mismatch_reason,
-        }
 
-    profile_correction = bool(
-        profile == "app-build" and stored_profile == "public" and _find_app_build_markers(target_root)
+def public_release_digest(root: Path, metadata: dict) -> str:
+    policy = {key: metadata[key] for key in ('schema_version', 'release_version', 'profile',
+              'upstream_skills', 'upstream_owned_paths', 'protected_user_paths', 'seed_files', 'retired_skills')}
+    rules = policy['upstream_owned_paths'] + policy['seed_files'] + [
+        f'.agents/skills/{name}/' for name in policy['upstream_skills']]
+    prefixes = tuple(rule for rule in rules if rule.endswith('/'))
+    files = []
+    for path in root.rglob('*'):
+        rel = path.relative_to(root).as_posix()
+        if rel == '.agents/carik-release.json' or not (rel in rules or rel.startswith(prefixes)):
+            continue
+        if path.is_symlink():
+            raise ValueError(f'Symlink in release projection: {rel}')
+        if path.is_file():
+            mode = format(canonical_mode(rel), 'o')
+            files.append([rel, hashlib.sha256(path.read_bytes()).hexdigest(), mode])
+    raw = json.dumps({'policy': policy, 'files': sorted(files)}, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+FACTORY = False
+META = ".agents/carik-release.json"
+JOURNAL = ".agents/.update-in-progress.json"
+API = "https://api.github.com/repos/eriksupit/carik-vault-public"
+VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
+
+
+class Rejection(ValueError):
+    pass
+
+
+def require(condition, reason):
+    if not condition:
+        raise Rejection(reason)
+
+
+def version(meta, installed=False):
+    require(isinstance(meta, dict), "malformed-installed-metadata" if installed else "incomplete-release")
+    require(type(meta.get("schema_version")) is int and meta["schema_version"] == 1, "schema-unsupported")
+    if installed and "release_version" not in meta:
+        return None
+    value = meta.get("release_version")
+    require(
+        isinstance(value, str) and VERSION.fullmatch(value),
+        "malformed-installed-metadata" if installed else "version-malformed",
     )
-    default_url = DEFAULT_APP_BUILD_ZIP_URL if target_profile == "app-build" else DEFAULT_RELEASE_ZIP_URL
+    return tuple(map(int, value.split(".")))
 
-    if not github_url:
-        local_meta = target_root / ".agents" / "carik-release.json"
-        if local_meta.is_file() and not profile_correction:
-            try:
-                github_url = json.loads(local_meta.read_text(encoding="utf-8")).get(
-                    "release_zip_url", default_url
-                )
-            except (OSError, ValueError):
-                github_url = default_url
-        else:
-            github_url = default_url
 
-    with tempfile.TemporaryDirectory(prefix="carik-update-") as tmp:
-        tmp_dir = Path(tmp)
-        if from_github:
-            downloaded = _download_github_zip(str(github_url), tmp_dir)
-            release_root = _resolve_release_root(downloaded, tmp_dir)
-            source_label = str(github_url)
-        else:
-            if source_path is None:
-                raise ValueError("Provide --source <zip-or-folder> or --from-github.")
-            release_root = _resolve_release_root(source_path.resolve(), tmp_dir)
-            source_label = str(source_path.resolve())
+def validate(meta, installed=False):
+    number = version(meta, installed)
+    reason = "malformed-installed-metadata" if installed else "incomplete-release"
+    require(meta.get("profile") in ("public", "app-build"), reason)
+    if number is not None:
+        digest = meta.get("release_digest")
+        require(isinstance(digest, str) and re.fullmatch("[0-9a-fA-F]{64}", digest), reason)
+    return number
 
-        meta_file = release_root / ".agents" / "carik-release.json"
-        synthesized_meta = False
-        if meta_file.is_file():
-            release_meta = json.loads(meta_file.read_text(encoding="utf-8"))
-            release_profile = str(release_meta.get("profile", "public")).strip() or "public"
-        elif _is_app_build_source_root(release_root):
-            release_meta = _synthesize_app_build_meta(release_root)
-            release_profile = "app-build"
-            synthesized_meta = True
-        else:
-            raise FileNotFoundError("Release metadata .agents/carik-release.json not found in source package.")
 
-        base = {
-            "source": source_label,
-            "target": str(target_root),
-            "target_profile": target_profile,
-            "release_profile": release_profile,
-        }
-        if target_profile != release_profile:
-            return {
-                **base,
-                "status": "rejected",
-                "reason": (
-                    f"profile-mismatch: target vault profile is '{target_profile}' "
-                    f"but release source profile is '{release_profile}'."
-                ),
-            }
+def transition(old, new):
+    before, after = validate(old, True), validate(new)
+    if after is None:
+        raise Rejection('version-malformed')
+    if before is None:
+        require(after[0] < 2, "cross-major-rejected")
+        return "legacy-adoption"
+    require(after >= before, "downgrade-rejected")
+    require(after[0] < 2 or after[0] == before[0], "cross-major-rejected")
+    if after == before:
+        require(old["release_digest"] == new["release_digest"], "same-version-conflict")
+        return "idempotent-repair"
+    return "upgrade"
 
-        upstream_skills = set(release_meta.get("upstream_skills", []))
-        upstream_owned_paths = list(release_meta.get("upstream_owned_paths", []))
-        for rule in upstream_owned_paths:
-            path = str(rule).replace('\\', '/').casefold().rstrip('/')
-            if path == '.claude' or (path + '/').startswith('.claude/skills/'):
-                raise ValueError('Claude skill projections are local, not upstream-owned')
-        default_protected = (
-            APP_BUILD_PROTECTED_USER_PATHS if release_profile == "app-build" else DEFAULT_PROTECTED_USER_PATHS
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def state(path):
+    require(not path.is_symlink(), "recovery-conflict-owner-edit")
+    if not path.exists():
+        return dict(kind="absent", mode=None, sha256=None)
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if path.is_dir():
+        entries = [(p.name, state(p)) for p in sorted(path.iterdir())]
+        return dict(kind="dir", mode=mode, sha256=_sha256_bytes(canonical(entries)))
+    require(path.is_file() and path.stat().st_nlink == 1, "recovery-conflict-owner-edit")
+    return dict(kind="file", mode=mode, sha256=_sha256_bytes(path.read_bytes()))
+
+
+def checked(root, rel):
+    require(
+        rel
+        and not Path(rel).is_absolute()
+        and ".." not in Path(rel).parts
+        and rel == Path(rel).as_posix()
+        and rel != "."
+        and not _has_symlink(root, rel),
+        "recovery-conflict-owner-edit",
+    )
+    return root / rel
+
+
+def inventory(root, writes, retire):
+    actions = []
+    for rel, data, executable in writes:
+        before = state(checked(root, rel))
+        after = dict(kind="file", mode=0o755 if executable else 0o644, sha256=_sha256_bytes(data))
+        actions.append(
+            dict(
+                path=rel,
+                action="add" if before["kind"] == "absent" else "replace",
+                pre_state=before,
+                post_state=after,
+            )
         )
-        target_protected: list[str] = []
-        local_meta_path = target_root / ".agents" / "carik-release.json"
-        if local_meta_path.is_file() and not local_meta_path.is_symlink():
-            try:
-                raw_target_prot = json.loads(local_meta_path.read_text(encoding="utf-8")).get("protected_user_paths", [])
-                if isinstance(raw_target_prot, list):
-                    target_protected = [str(p) for p in raw_target_prot if isinstance(p, str)]
-            except (OSError, ValueError):
-                pass
-        incoming_protected = release_meta.get("protected_user_paths", [])
-        if not isinstance(incoming_protected, list):
-            incoming_protected = []
-        local_protected = _load_local_protected_paths(target_root)
-        base_protected = _dedup_rules(default_protected, DEFAULT_PROTECTED_USER_PATHS, target_protected, incoming_protected)
-        protected_user_paths = _dedup_rules(base_protected, local_protected)
-        persisted_meta = _effective_release_meta(
-            target_root,
-            release_meta,
-            base_protected,
-            protected_user_paths,
-            default_protected,
-            profile_correction,
+    for rel in retire:
+        actions.append(
+            dict(
+                path=rel,
+                action="retire",
+                pre_state=state(checked(root, rel)),
+                post_state=dict(kind="absent", mode=None, sha256=None),
+            )
         )
-        persisted_meta_bytes = (json.dumps(persisted_meta, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-        effective_upstream_skills = set(persisted_meta.get("upstream_skills", []))
+    require(
+        not any(
+            a["path"].casefold() in (JOURNAL, ".agents/.update.lock")
+            or a["path"].casefold().startswith(".git/")
+            for a in actions
+        ),
+        "incomplete-release",
+    )
+    require(len({a["path"] for a in actions}) == len(actions), "incomplete-release")
+    return sorted(actions, key=lambda a: (a["path"] == META, a["path"]))
 
-        added: list[str] = []
-        updated: list[str] = []
-        unchanged: list[str] = []
-        skipped_protected: list[str] = []
-        protected_with_upstream_changes: list[str] = []
 
-        planned_writes: list[tuple[str, bytes, bool]] = []
-        symlinked: list[str] = [p for p in ("work", "work/archive") if _has_symlink(target_root, p)]
+def git_check(root, affected):
+    if not os.path.lexists(root / ".git"):
+        return []
+    try:
+        p = subprocess.run(
+            ["git", "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            cwd=root,
+            capture_output=True,
+        )
+    except OSError as exc:
+        raise Rejection("git-status-failed") from exc
+    require(p.returncode == 0, "git-status-failed")
+    fields = iter(os.fsdecode(p.stdout).split("\0"))
+    dirty = []
+    for entry in fields:
+        if entry:
+            if entry[3:] == ".agents/.update.lock":
+                continue
+            dirty.append(entry[3:])
+            if set(entry[:2]) & {"R", "C"}:
+                dirty.append(next(fields))
+    require(
+        not any(d == a or d.startswith(a + "/") or a.startswith(d + "/") for d in dirty for a in affected),
+        "dirty-affected-path",
+    )
+    return dirty
 
-        for root_s, dirnames, filenames in os.walk(release_root, followlinks=False):
-            if release_profile == "app-build":
-                dirnames[:] = [
-                    d for d in sorted(dirnames)
-                    if d not in (".git", "__pycache__") and not d.startswith(".carik.")
-                ]
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic(path, data, mode=0o600):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        temp = Path(f.name)
+        try:
+            f.write(data)
+            f.flush()
+            os.fchmod(f.fileno(), mode)
+            os.fsync(f.fileno())
+            os.replace(temp, path)
+            sync_dir(path.parent)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def locked(root):
+    path = checked(root, ".agents/.update.lock")
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise Rejection("concurrent-apply-locked") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+def restore(root, journal, automatic=False):
+    conflict = "recovery-conflict-owner-edit"
+    backup = checked(root, journal["backup_dir"])
+    require(backup.parent == root / "work/archive" and backup.name.startswith("update-backup-"), conflict)
+    require(
+        json.loads(checked(backup, "inventory.json").read_bytes()) == dict(journal, stage="applying"),
+        conflict,
+    )
+    actions = journal["actions"]
+    require(
+        actions and actions[-1]["path"] == META and journal["stage"] in ("applying", "committed"), conflict
+    )
+    live = [state(checked(root, a["path"])) for a in actions]
+    complete = all(s == a["post_state"] for s, a in zip(live, actions))
+    require(journal["stage"] != "committed" or complete, conflict)
+    if complete and not automatic:
+        result = "applied"
+    else:
+        for s, a in zip(live, actions):
+            require(s in (a["pre_state"], a["post_state"]), conflict)
+            if a["pre_state"]["kind"] != "absent":
+                require(state(checked(backup, a["path"])) == a["pre_state"], conflict)
+        for a in reversed(actions):
+            path = checked(root, a["path"])
+            before = a["pre_state"]
+            if state(path) == before:
+                continue
+            require(state(path) == a["post_state"], conflict)
+            if before["kind"] == "absent":
+                path.unlink()
+            elif before["kind"] == "dir":
+                moved = backup / ("moved-" + str(actions.index(a)))
+                require(state(moved) == before, conflict)
+                moved.rename(path)
+                sync_dir(path.parent)
             else:
-                dirnames.sort()
-            filenames.sort()
-            cur = Path(root_s)
-            for fname in filenames:
-                src_file = cur / fname
-                if src_file.is_symlink():
-                    continue
-                rel_posix = src_file.relative_to(release_root).as_posix()
-                if release_profile == "app-build" and _is_app_build_excluded(rel_posix):
-                    continue
-                seed_set = SEED_IF_MISSING if release_profile == "public" else APP_BUILD_SEED_IF_MISSING
-                if rel_posix in seed_set:
-                    if release_profile == "app-build" and rel_posix == ".agents/Debt.md":
-                        # Always seed app-build .agents/Debt.md from profiles/app-build/templates/.agents/Debt.md,
-                        # never from a local factory checkout's private .agents/Debt.md.
-                        continue
-                    if _matches_prefix(rel_posix, local_protected, casefold=True) or os.path.lexists(target_root / rel_posix):
-                        _record_protected_change(
-                            target_root, rel_posix, src_file.read_bytes(), skipped_protected, protected_with_upstream_changes
+                atomic(path, (backup / a["path"]).read_bytes(), before["mode"])
+        require(all(state(checked(root, a["path"])) == a["pre_state"] for a in actions), conflict)
+        for rel in journal["new_dirs"]:
+            folder = checked(root, rel)
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
+        result = "rolled_back"
+    (root / JOURNAL).unlink()
+    sync_dir((root / JOURNAL).parent)
+    return result
+
+
+def commit(root, actions, payloads, report):
+    require(all(state(checked(root, a["path"])) == a["pre_state"] for a in actions), "plan-drift-rejected")
+    archive = checked(root, "work/archive")
+    archive.mkdir(parents=True, exist_ok=True)
+    backup = Path(tempfile.mkdtemp(prefix="update-backup-", dir=archive))
+    report["backup_dir"] = str(backup.relative_to(root))
+    additions = [a["path"] for a in actions if a["action"] == "add"]
+    folders = {
+        str(p.relative_to(root))
+        for rel in additions
+        for p in (root / rel).parents
+        if root in p.parents and not p.exists()
+    }
+    journal = dict(
+        stage="applying",
+        actions=actions,
+        metadata=actions[-1],
+        additions=additions,
+        new_dirs=sorted(folders, key=len, reverse=True),
+        retirements=[a["path"] for a in actions if a["action"] == "retire"],
+        **{k: report[k] for k in ("backup_dir", "prior_version", "incoming_version", "plan_digest")},
+    )
+    for a in actions:
+        src, dest = checked(root, a["path"]), backup / a["path"]
+        require(state(src) == a["pre_state"], "plan-drift-rejected")
+        if src.is_dir():
+            shutil.copytree(src, dest)
+            for item in dest.rglob("*"):
+                if item.is_file():
+                    with item.open("rb") as f:
+                        os.fsync(f.fileno())
+                elif item.is_dir():
+                    sync_dir(item)
+            sync_dir(dest)
+        elif src.is_file():
+            atomic(dest, src.read_bytes(), a["pre_state"]["mode"])
+        require(state(dest) == a["pre_state"], "plan-drift-rejected")
+    atomic(backup / "added.txt", "".join(x + "\n" for x in additions).encode())
+    atomic(backup / "replaced.json", canonical([a for a in actions if a["action"] != "add"]))
+    atomic(backup / "inventory.json", canonical(journal))
+    sync_dir(archive)
+    atomic(root / JOURNAL, canonical(journal))
+    try:
+        for a in actions:
+            path = checked(root, a["path"])
+            require(state(path) == a["pre_state"], "plan-drift-rejected")
+            if a["action"] == "retire":
+                path.rename(backup / ("moved-" + str(actions.index(a))))
+                sync_dir(path.parent)
+            else:
+                atomic(path, payloads[a["path"]], a["post_state"]["mode"])
+        require(
+            all(state(checked(root, a["path"])) == a["post_state"] for a in actions), "plan-drift-rejected"
+        )
+        atomic(root / JOURNAL, canonical(dict(journal, stage="committed")))
+    except Exception as error:
+        report["reason"] = str(error)
+        try:
+            return restore(root, journal, automatic=True)
+        except Exception as failure:
+            report["reason"] += "; rollback: " + str(failure)
+            return "rollback_failed"
+    (root / JOURNAL).unlink()
+    sync_dir((root / JOURNAL).parent)
+    return "applied"
+
+
+def fetch(url):
+    with urllib.request.urlopen(url, timeout=45) as response:
+        return response.read()
+
+
+def discover(tag, profile, folder):
+    bad = "incomplete-release"
+    require(not tag or tag.startswith("v") and VERSION.fullmatch(tag[1:]), bad)
+    release = json.loads(fetch(API + "/releases/" + ("tags/" + tag if tag else "latest")))
+    name = release["tag_name"]
+    require(
+        name.startswith("v")
+        and VERSION.fullmatch(name[1:])
+        and (not tag or name == tag)
+        and not release.get("draft")
+        and not release.get("prerelease"),
+        bad,
+    )
+    ref = json.loads(fetch(API + "/git/refs/tags/" + name))["object"]
+    for _ in range(8):
+        require(re.fullmatch("[a-f0-9]{40}", ref["sha"]), bad)
+        if ref["type"] == "commit":
+            break
+        require(ref["type"] == "tag", bad)
+        ref = json.loads(fetch(API + "/git/tags/" + ref["sha"]))["object"]
+    else:
+        raise Rejection(bad)
+    assets = {a["name"]: a["browser_download_url"] for a in release["assets"]}
+    require(len(assets) == len(release["assets"]), bad)
+
+    def asset(key):
+        url = assets[key]
+        require(
+            url == "https://github.com/eriksupit/carik-vault-public/releases/download/" + name + "/" + key,
+            bad,
+        )
+        return fetch(url)
+
+    manifest = json.loads(asset("carik-release-manifest.json"))
+    require(
+        (manifest["tag"], manifest["release_version"], manifest["commit_sha"])
+        == (name, name[1:], ref["sha"]),
+        bad,
+    )
+    target = folder / "release.zip"
+    for key in ("carik-vault-release.zip", "carik-claude-plugin.zip"):
+        data = asset(key)
+        digest = _sha256_bytes(data)
+        require(
+            digest == manifest["assets"][key]["sha256"]
+            and asset(key + ".sha256").decode().split() == [digest, key],
+            "checksum-mismatch",
+        )
+        if key == "carik-vault-release.zip":
+            target.write_bytes(data)
+            with zipfile.ZipFile(target) as archive:
+                embedded = json.loads(archive.read("carik-vault/" + META))
+                require(
+                    embedded["release_version"] == name[1:]
+                    and embedded["profile"] == "public"
+                    and embedded["release_digest"] == manifest["public_release_digest"]
+                    and _sha256_bytes(
+                        archive.read("carik-vault/.agents/skills/update-carik/scripts/update_carik.py")
+                    )
+                    == manifest["public_updater_sha256"],
+                    "checksum-mismatch",
+                )
+    return target, manifest
+
+
+def run_update(
+    target_root,
+    source_path,
+    from_github,
+    github_url,
+    apply,
+    profile=None,
+    plan_digest=None,
+    recover_rollback=False,
+    tag=None,
+):
+    root = target_root.resolve()
+    report: dict[str, Any] = dict(
+        status="rejected",
+        compatibility_status="rejected",
+        compatibility_reason="ok",
+        source_trust="github-release-verified" if from_github else "local-owner-selected",
+        prior_version=None,
+        incoming_version=None,
+        post_version=None,
+        profile=None,
+        schema_version=None,
+        release_digest=None,
+        plan_digest=None,
+        release_built_date=None,
+        protected_skips=[],
+        backup_dir=None,
+        target=str(root),
+    )
+    try:
+        require(not (root / ".agents").is_symlink(), "metadata-protected")
+        require((root / ".agents").is_dir(), "metadata-missing")
+        with locked(root) if apply or recover_rollback else contextlib.nullcontext():
+            if recover_rollback:
+                require(not (apply or source_path or from_github or plan_digest), "incomplete-release")
+                journal = json.loads(checked(root, JOURNAL).read_bytes())
+                report.update(
+                    {
+                        k: journal[k]
+                        for k in ("backup_dir", "prior_version", "incoming_version", "plan_digest")
+                    }
+                )
+                report["status"] = restore(root, journal)
+            else:
+                require(not os.path.lexists(root / JOURNAL), "interrupted-update-detected")
+                path = root / META
+                require(
+                    not path.is_symlink(), "metadata-protected" if apply else "malformed-installed-metadata"
+                )
+                require(path.exists(), "metadata-missing")
+                require(path.is_file(), "malformed-installed-metadata")
+                try:
+                    old = json.loads(path.read_bytes())
+                except ValueError as exc:
+                    raise Rejection("malformed-installed-metadata") from exc
+                validate(old, True)
+                report.update(
+                    prior_version=old.get("release_version"), profile=old["profile"], schema_version=1
+                )
+                markers = _find_app_build_markers(root)
+                correction = old["profile"] == "public" and bool(markers)
+                if correction:
+                    require(
+                        FACTORY
+                        and "release_version" not in old
+                        and profile == "app-build"
+                        and all(not _has_symlink(root, r) for r in markers),
+                        "profile-mismatch",
+                    )
+                    report["profile"] = "app-build"
+                require(
+                    (FACTORY or report["profile"] == "public") and profile in (None, report["profile"]),
+                    "profile-mismatch",
+                )
+                require(
+                    not github_url and bool(source_path) != bool(from_github) and (not tag or from_github),
+                    "incomplete-release",
+                )
+                require(
+                    not _has_symlink(root, LOCAL_PROTECT_FILE)
+                    and path.stat().st_nlink == 1
+                    and all(p.stat().st_mode & 0o222 and os.access(p, os.W_OK) for p in (path, path.parent))
+                    and not _matches_prefix(META, _load_local_protected_paths(root), casefold=True),
+                    "metadata-protected",
+                )
+                with tempfile.TemporaryDirectory(prefix="carik-update-") as tmp:
+                    folder = Path(tmp)
+                    manifest = None
+                    if from_github:
+                        source_path, manifest = discover(tag, report["profile"], folder)
+                    source = _resolve_release_root(source_path.resolve(), folder)
+                    if source_path.is_dir():
+
+                        def ignore(parent, names):
+                            rel = Path(parent).relative_to(source).as_posix()
+                            excluded = {".git", "__pycache__", ".lane-a-sandbox"}
+                            if (source / META).is_file():
+                                return [n for n in names if n in excluded or n.startswith('.env') or Path(parent)/n == folder]
+                            if rel == ".":
+                                excluded.update({"notes", "raw-kb", "handoff", ".obsidian"})
+                            if rel == "work":
+                                excluded.update(set(names) - {"build", "WORKFLOW.md"})
+                            if rel == "work/build":
+                                excluded.update(set(names) - {"carik-manifest.json"})
+                            if rel == ".agents":
+                                excluded.update(
+                                    {"sessions", "archive", "incidents", "harness", "Debt.md", "Incidents.md"}
+                                )
+                            return [
+                                n
+                                for n in names
+                                if n in excluded or n.startswith(".env") or Path(parent) / n == folder
+                            ]
+
+                        source = shutil.copytree(source, folder / "snapshot", symlinks=True, ignore=ignore)
+                    result = _plan(
+                        root,
+                        source,
+                        manifest['tag'] if manifest else str(source_path),
+                        report["profile"],
+                        correction,
+                        old,
+                        manifest,
+                        apply,
+                        plan_digest,
+                        report,
+                    )
+                    report.update(result)
+                    if report["status"] == "rejected":
+                        report.update(
+                            compatibility_status="rejected", compatibility_reason="incomplete-release"
                         )
-                    elif _has_symlink(target_root, rel_posix):
-                        symlinked.append(rel_posix)
-                    else:
-                        added.append(rel_posix)
-                        planned_writes.append((rel_posix, src_file.read_bytes(), False))
-                    continue
-                if not _is_upstream_allowed(
-                    rel_posix, upstream_owned_paths, upstream_skills, protected_user_paths
-                ):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
+        reason = str(exc) if isinstance(exc, Rejection) else "incomplete-release"
+        report.update(
+            status="rejected", compatibility_status="rejected", compatibility_reason=reason, reason=str(exc)
+        )
+    if not _has_symlink(root, META) and (root / META).is_file():
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            report["post_version"] = json.loads((root / META).read_bytes()).get("release_version")
+    return report
+
+
+def _plan(
+    target_root,
+    release_root,
+    source_label,
+    target_profile,
+    profile_correction,
+    old,
+    manifest,
+    apply,
+    expected,
+    report,
+):
+    release_meta: dict[str, Any]
+    meta_file = release_root / META
+    retire = []
+    if meta_file.is_file():
+        require(not _has_symlink(release_root, META), "incomplete-release")
+        release_meta = json.loads(meta_file.read_bytes())
+        validate(release_meta)
+        require(
+            release_meta["profile"] == "public" and not _find_app_build_markers(release_root),
+            "profile-mismatch",
+        )
+        require(
+            public_release_digest(release_root, release_meta) == release_meta["release_digest"],
+            "checksum-mismatch",
+        )
+    else:
+        raise Rejection("profile-mismatch")
+    release_profile = release_meta["profile"]
+    require(target_profile == release_profile, "profile-mismatch")
+    if manifest:
+        require(
+            manifest["release_version"] == release_meta["release_version"]
+            and manifest[release_profile.replace("-", "_") + "_release_digest"]
+            == release_meta["release_digest"],
+            "checksum-mismatch",
+        )
+    report.update(
+        incoming_version=release_meta["release_version"],
+        release_digest=release_meta["release_digest"],
+        release_built_date=release_meta.get("built_date"),
+        commit_sha=manifest and manifest["commit_sha"],
+    )
+    report["compatibility_status"] = transition(old, release_meta)
+    require(not apply or expected, "plan-digest-required")
+    release_meta.pop("release_zip_url", None)
+    release_meta["releases_api_url"] = API + "/releases/latest"
+    base = dict(
+        source=source_label,
+        target=str(target_root),
+        target_profile=target_profile,
+        release_profile=release_profile,
+    )
+    upstream_skills = set(release_meta.get("upstream_skills", []))
+    upstream_owned_paths = list(release_meta.get("upstream_owned_paths", []))
+    for rule in upstream_owned_paths:
+        path = str(rule).replace('\\', '/').casefold().rstrip('/')
+        if path == '.claude' or (path + '/').startswith('.claude/skills/'):
+            raise ValueError('Claude skill projections are local, not upstream-owned')
+    default_protected = DEFAULT_PROTECTED_USER_PATHS
+    target_protected = []
+    local_meta_path = target_root / ".agents" / "carik-release.json"
+    if local_meta_path.is_file() and not local_meta_path.is_symlink():
+        try:
+            raw_target_prot = json.loads(local_meta_path.read_text(encoding="utf-8")).get("protected_user_paths", [])
+            if isinstance(raw_target_prot, list):
+                target_protected = [str(p) for p in raw_target_prot if isinstance(p, str)]
+        except (OSError, ValueError):
+            pass
+    incoming_protected = release_meta.get("protected_user_paths", [])
+    if not isinstance(incoming_protected, list):
+        incoming_protected = []
+    local_protected = _load_local_protected_paths(target_root)
+    base_protected = _dedup_rules(default_protected, DEFAULT_PROTECTED_USER_PATHS, target_protected, incoming_protected)
+    protected_user_paths = _dedup_rules(base_protected, local_protected)
+    persisted_meta = _effective_release_meta(
+        target_root,
+        release_meta,
+        base_protected,
+        protected_user_paths,
+        default_protected,
+        profile_correction,
+    )
+    persisted_meta_bytes = (json.dumps(persisted_meta, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    effective_upstream_skills = set(persisted_meta.get("upstream_skills", []))
+
+    added: list[str] = []
+    updated: list[str] = []
+    unchanged: list[str] = []
+    skipped_protected: list[str] = []
+    protected_with_upstream_changes: list[str] = []
+
+    planned_writes: list[tuple[str, bytes, bool]] = []
+    symlinked: list[str] = [p for p in ("work", "work/archive") if _has_symlink(target_root, p)]
+
+    for root_s, dirnames, filenames in os.walk(release_root, followlinks=False):
+        dirnames.sort()
+        filenames.sort()
+        cur = Path(root_s)
+        for fname in filenames:
+            src_file = cur / fname
+            if src_file.is_symlink():
+                continue
+            rel_posix = src_file.relative_to(release_root).as_posix()
+            if rel_posix in SEED_IF_MISSING:
+                if _matches_prefix(rel_posix, local_protected, casefold=True) or os.path.lexists(target_root / rel_posix):
                     _record_protected_change(
                         target_root, rel_posix, src_file.read_bytes(), skipped_protected, protected_with_upstream_changes
                     )
-                    continue
-                if _has_symlink(target_root, rel_posix):
+                elif _has_symlink(target_root, rel_posix):
                     symlinked.append(rel_posix)
-                    continue
-
-                dst_file = target_root / rel_posix
-                if rel_posix == ".agents/carik-release.json":
-                    src_bytes = persisted_meta_bytes
                 else:
-                    src_bytes = src_file.read_bytes()
-                    if rel_posix == ".agents/skills/manifest.json":
-                        src_bytes = _merge_skill_manifest(src_bytes, dst_file, effective_upstream_skills)
-                is_exec = bool(src_file.stat().st_mode & stat.S_IXUSR)
-
-                if not dst_file.exists():
                     added.append(rel_posix)
-                    planned_writes.append((rel_posix, src_bytes, is_exec))
-                elif _sha256_bytes(dst_file.read_bytes()) != _sha256_bytes(src_bytes):
-                    updated.append(rel_posix)
-                    planned_writes.append((rel_posix, src_bytes, is_exec))
-                else:
-                    unchanged.append(rel_posix)
+                    planned_writes.append((rel_posix, src_file.read_bytes(), False))
+                continue
+            if not _is_upstream_allowed(
+                rel_posix, upstream_owned_paths, upstream_skills, protected_user_paths
+            ):
+                _record_protected_change(
+                    target_root, rel_posix, src_file.read_bytes(), skipped_protected, protected_with_upstream_changes
+                )
+                continue
+            if _has_symlink(target_root, rel_posix):
+                symlinked.append(rel_posix)
+                continue
 
-        if release_profile == "app-build":
-            rel_css = ".agents/previews/style.css"
-            if rel_css not in added and rel_css not in skipped_protected and rel_css not in symlinked:
-                css_bytes = _extract_default_preview_css(release_root)
-                if css_bytes is not None:
-                    if _matches_prefix(rel_css, local_protected, casefold=True) or os.path.lexists(target_root / rel_css):
-                        _record_protected_change(
-                            target_root, rel_css, css_bytes, skipped_protected, protected_with_upstream_changes
-                        )
-                    elif _has_symlink(target_root, rel_css):
-                        symlinked.append(rel_css)
-                    else:
-                        added.append(rel_css)
-                        planned_writes.append((rel_css, css_bytes, False))
-
-            rel_debt = ".agents/Debt.md"
-            if rel_debt not in added and rel_debt not in skipped_protected and rel_debt not in symlinked:
-                debt_tpl = release_root / "profiles" / "app-build" / "templates" / ".agents" / "Debt.md"
-                if debt_tpl.is_file() and not debt_tpl.is_symlink():
-                    debt_bytes = debt_tpl.read_text(encoding="utf-8").replace(
-                        "{{DATE}}", dt.date.today().isoformat()
-                    ).encode("utf-8")
-                    if _matches_prefix(rel_debt, local_protected, casefold=True) or os.path.lexists(target_root / rel_debt):
-                        _record_protected_change(
-                            target_root, rel_debt, debt_bytes, skipped_protected, protected_with_upstream_changes
-                        )
-                    elif _has_symlink(target_root, rel_debt):
-                        symlinked.append(rel_debt)
-                    else:
-                        added.append(rel_debt)
-                        planned_writes.append((rel_debt, debt_bytes, False))
-
-        if synthesized_meta:
-            rel_meta = ".agents/carik-release.json"
-            if _has_symlink(target_root, rel_meta):
-                symlinked.append(rel_meta)
+            dst_file = target_root / rel_posix
+            if rel_posix == ".agents/carik-release.json":
+                src_bytes = persisted_meta_bytes
             else:
-                meta_bytes = persisted_meta_bytes
-                dst_meta = target_root / rel_meta
-                if not dst_meta.exists():
-                    added.append(rel_meta)
-                    planned_writes.append((rel_meta, meta_bytes, False))
-                elif _sha256_bytes(dst_meta.read_bytes()) != _sha256_bytes(meta_bytes):
-                    updated.append(rel_meta)
-                    planned_writes.append((rel_meta, meta_bytes, False))
-                else:
-                    unchanged.append(rel_meta)
+                src_bytes = src_file.read_bytes()
+                if rel_posix == ".agents/skills/manifest.json":
+                    src_bytes = _merge_skill_manifest(src_bytes, dst_file, effective_upstream_skills)
+            desired_mode = canonical_mode(rel_posix)
+            is_exec = desired_mode == 0o755
 
-        manifest_contradictions, retired_skills_to_check = _load_manifest_retirement_state(
-            release_root, target_root, upstream_skills
+            if not dst_file.exists():
+                added.append(rel_posix)
+                planned_writes.append((rel_posix, src_bytes, is_exec))
+            elif (dst_file.stat().st_mode & 0o777) != desired_mode or dst_file.read_bytes() != src_bytes:
+                updated.append(rel_posix)
+                planned_writes.append((rel_posix, src_bytes, is_exec))
+            else:
+                unchanged.append(rel_posix)
+
+    manifest_contradictions, retired_skills_to_check = _load_manifest_retirement_state(
+        release_root, target_root, upstream_skills
+    )
+    retired_set = set(retired_skills_to_check)
+    planned_retired_writes = sorted(
+        {
+            f".agents/skills/{parts[2]}/"
+            for rel_posix, _, _ in planned_writes
+            if rel_posix.startswith(".agents/skills/")
+            for parts in (rel_posix.split("/"),)
+            if len(parts) >= 4 and parts[2] in retired_set
+        }
+    )
+    retired_symlinks, retirement_conflicts = _inspect_retired_skills(target_root, retired_skills_to_check)
+    for p in retired_symlinks:
+        if p not in symlinked:
+            symlinked.append(p)
+
+    if symlinked:
+        return {**base, "status": "rejected", "reason": "Target path traverses a symlink: " + ", ".join(symlinked)}
+
+    if manifest_contradictions or planned_retired_writes:
+        conflict_items = sorted(
+            set(f".agents/skills/{name}/" for name in manifest_contradictions) | set(planned_retired_writes)
         )
-        retired_set = set(retired_skills_to_check)
-        planned_retired_writes = sorted(
-            {
-                f".agents/skills/{parts[2]}/"
-                for rel_posix, _, _ in planned_writes
-                if rel_posix.startswith(".agents/skills/")
-                for parts in (rel_posix.split("/"),)
-                if len(parts) >= 4 and parts[2] in retired_set
-            }
-        )
-        retired_symlinks, retirement_conflicts = _inspect_retired_skills(target_root, retired_skills_to_check)
-        for p in retired_symlinks:
-            if p not in symlinked:
-                symlinked.append(p)
-
-        if symlinked:
-            return {**base, "status": "rejected", "reason": "Target path traverses a symlink: " + ", ".join(symlinked)}
-
-        if manifest_contradictions or planned_retired_writes:
-            conflict_items = sorted(
-                set(f".agents/skills/{name}/" for name in manifest_contradictions) | set(planned_retired_writes)
-            )
-            return {
-                **base,
-                "status": "rejected",
-                "retirement_conflicts": conflict_items,
-                "reason": (
-                    "retirement-conflict: incoming release has contradictory active/retired declarations "
-                    "or planned skill writes under retired name(s): "
-                    + ", ".join(conflict_items)
-                    + ". Refusing update before any writes."
-                ),
-            }
-
-        if retirement_conflicts:
-            return {
-                **base,
-                "status": "rejected",
-                "retirement_conflicts": retirement_conflicts,
-                "reason": (
-                    "retirement-conflict: incoming manifest marks skill(s) as retired, but active local "
-                    "path(s) exist without a trusted prior file-digest baseline: "
-                    + ", ".join(retirement_conflicts)
-                    + ". The updater fails closed and never auto-deletes local skill directories. "
-                    "Review and archive or remove these path(s) manually (e.g., move to work/archive/), "
-                    "or rename custom skills, then re-run the update."
-                ),
-            }
-
-        drift = _ownership_drift(
-            target_root,
-            [p for p, _, _ in planned_writes],
-            release_meta,
-            protected_user_paths=protected_user_paths,
-            profile_correction=profile_correction,
-        )
-        if drift:
-            return {
-                **base,
-                "status": "rejected",
-                "reason": (
-                    "Release package claims existing local paths: "
-                    + ", ".join(drift)
-                    + ". To keep your local versions untouched, add those paths to .agents/update-protect.txt."
-                ),
-            }
-
-        custom_skills = _detect_user_custom_skills(target_root, upstream_skills)
-        dirty_git = _check_dirty_git_tree(target_root)
-        backup_dir_rel: str | None = None
-
-        if apply and planned_writes:
-            backup_dir_rel, status, reason = _apply_writes(target_root, planned_writes, added, updated)
-            if reason:
-                return {**base, "status": status, "reason": reason, "backup_dir": backup_dir_rel or None}
-
         return {
-            "status": "applied" if apply else "dry-run",
-            **({'cowork_notice': 'Cowork: rebuild the plugin and verify its displayed version after owner upload.'} if apply else {}),
-            **({'projection_notice': 'Run harness-aware fit to review and refresh Claude Code skills.'}
-               if apply and (target_root / '.claude/skills/.carik-projection.json').is_file() else {}),
-            "profile": release_profile,
-            "source": source_label,
-            "release_built_date": release_meta.get("built_date"),
-            "target": str(target_root),
-            "backup_dir": backup_dir_rel,
-            "counts": {
-                "added": len(added),
-                "updated": len(updated),
-                "unchanged": len(unchanged),
-                "skipped_protected": len(skipped_protected),
-                "protected_with_upstream_changes": len(protected_with_upstream_changes),
-            },
-            "added": added,
-            "updated": updated,
-            "preserved_user_skills": custom_skills,
-            "local_protected_rules": local_protected,
-            "skipped_protected": skipped_protected,
-            "protected_with_upstream_changes": protected_with_upstream_changes,
-            "dirty_git_warning": (
-                f"Target vault has {len(dirty_git)} uncommitted Git path(s); commit or stash before --apply to keep diffs clean."
-                if dirty_git
-                else None
+            **base,
+            "status": "rejected",
+            "retirement_conflicts": conflict_items,
+            "reason": (
+                "retirement-conflict: incoming release has contradictory active/retired declarations "
+                "or planned skill writes under retired name(s): "
+                + ", ".join(conflict_items)
+                + ". Refusing update before any writes."
             ),
         }
 
+    if retirement_conflicts:
+        return {
+            **base,
+            "status": "rejected",
+            "retirement_conflicts": retirement_conflicts,
+            "reason": (
+                "retirement-conflict: incoming manifest marks skill(s) as retired, but active local "
+                "path(s) exist without a trusted prior file-digest baseline: "
+                + ", ".join(retirement_conflicts)
+                + ". The updater fails closed and never auto-deletes local skill directories. "
+                "Review and archive or remove these path(s) manually (e.g., move to work/archive/), "
+                "or rename custom skills, then re-run the update."
+            ),
+        }
+
+    drift = _ownership_drift(
+        target_root,
+        [p for p, _, _ in planned_writes],
+        release_meta,
+        protected_user_paths=protected_user_paths,
+        profile_correction=profile_correction,
+    )
+    if drift:
+        return {
+            **base,
+            "status": "rejected",
+            "reason": (
+                "Release package claims existing local paths: "
+                + ", ".join(drift)
+                + ". To keep your local versions untouched, add those paths to .agents/update-protect.txt."
+            ),
+        }
+
+    custom_skills = _detect_user_custom_skills(target_root, upstream_skills)
+    require(not _matches_prefix(META,protected_user_paths,casefold=True),'metadata-protected')
+    require(not os.path.lexists(target_root/JOURNAL), 'interrupted-update-detected')
+    if not any(rel==META for rel,_,_ in planned_writes):
+        planned_writes.append((META,persisted_meta_bytes,False))
+    actions = inventory(target_root,planned_writes,retire)
+    dirty_git = git_check(target_root,[a['path'] for a in actions])
+    report.update(protected_skips=skipped_protected,planned_actions=actions)
+    plan = {k:report[k] for k in ('target','profile','source_trust','incoming_version','release_digest',
+                                   'commit_sha','prior_version','planned_actions')}
+    plan.update(prior_release_digest=old.get('release_digest'),
+                protected_paths_digest=_sha256_bytes(canonical(protected_user_paths)),
+                unchanged=[(r,state(checked(target_root,r))) for r in sorted(unchanged)])
+    report['plan_digest'] = _sha256_bytes(canonical(plan))
+    status='dry-run'
+    if apply:
+        require(expected==report['plan_digest'],'plan-drift-rejected')
+        status = commit(target_root,actions,{p:data for p,data,_ in planned_writes},report)
+    backup_dir_rel=report['backup_dir']
+    return {
+        "status": status,
+        **({'cowork_notice': 'Cowork: rebuild the plugin and verify its displayed version after owner upload.'} if status == 'applied' else {}),
+        **({'projection_notice': 'Run harness-aware fit to review and refresh Claude Code skills.'}
+           if apply and (target_root / '.claude/skills/.carik-projection.json').is_file() else {}),
+        "profile": release_profile,
+        "source": source_label,
+        "release_built_date": release_meta.get("built_date"),
+        "target": str(target_root),
+        "backup_dir": backup_dir_rel,
+        "counts": {
+            "added": len(added),
+            "updated": len(updated),
+            "unchanged": len(unchanged),
+            "skipped_protected": len(skipped_protected),
+            "protected_with_upstream_changes": len(protected_with_upstream_changes),
+        },
+        "added": added,
+        "updated": updated,
+        "preserved_user_skills": custom_skills,
+        "local_protected_rules": local_protected,
+        "skipped_protected": skipped_protected,
+        "protected_with_upstream_changes": protected_with_upstream_changes,
+        "dirty_git_warning": (
+            f"Target vault has {len(dirty_git)} uncommitted Git path(s); commit or stash before --apply to keep diffs clean."
+            if dirty_git
+            else None
+        ),
+    }
+
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Fail-open updater for child Carik vaults.")
+    parser = argparse.ArgumentParser(description="Verified updater for child Carik vaults.")
     parser.add_argument("--target", default=".", help="Path to child Carik vault root (default: .)")
     parser.add_argument("--source", default=None, help="Path to release ZIP, extracted folder, or app-build repo root.")
     parser.add_argument("--from-github", action="store_true", help="Download official release ZIP from GitHub.")
-    parser.add_argument("--url", default=None, help="Override GitHub release ZIP URL.")
+    parser.add_argument("--url", default=None, help=argparse.SUPPRESS)
     parser.add_argument(
         "--profile",
         choices=("public", "app-build"),
@@ -1115,33 +1266,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Override target vault profile detection (auto-detected from .agents/carik-release.json or profiles/app-build/).",
     )
     parser.add_argument("--apply", action="store_true", help="Apply update after previewing (default is dry-run).")
+    parser.add_argument('--plan-digest')
+    parser.add_argument('--tag')
+    parser.add_argument('--recover-rollback',action='store_true')
     args = parser.parse_args(argv)
-
-    try:
-        result = run_update(
-            target_root=Path(args.target),
-            source_path=Path(args.source) if args.source else None,
-            from_github=bool(args.from_github),
-            github_url=args.url,
-            apply=bool(args.apply),
-            profile=args.profile,
-        )
-        print(json.dumps(result, indent=2, ensure_ascii=False))
-        return 0 if result["status"] in ("dry-run", "applied") else 1
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError, zipfile.BadZipFile) as exc:
-        print(
-            json.dumps(
-                {
-                    "status": "unavailable",
-                    "reason": str(exc),
-                    "fallback": "Use the Python-free primary path: download carik-vault-release.zip and copy only upstream-owned files after preview and backup.",
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-        )
-        return 1
+    result = run_update(Path(args.target),Path(args.source) if args.source else None,args.from_github,
+                        args.url,args.apply,args.profile,args.plan_digest,args.recover_rollback,args.tag)
+    print(json.dumps(result,indent=2,ensure_ascii=False))
+    return 0 if result['status'] in ('dry-run','applied','no-op') or (args.recover_rollback and result['status']=='rolled_back') else 1
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     raise SystemExit(main())

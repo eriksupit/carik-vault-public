@@ -1,6 +1,7 @@
 """Black-box checks for project projection and Cowork packaging."""
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -198,9 +199,9 @@ class Projection(unittest.TestCase):
             with zipfile.ZipFile(output) as z:
                 meta = json.loads(z.read('.claude-plugin/plugin.json'))
                 self.assertNotIn('skills', meta)
-                self.assertRegex(meta['version'], r'^1\.0\.0-\d{8}\.g[0-9a-f]{7}$')
-                self.assertIn(meta['version'], log)
-                return meta['version']
+                self.assertEqual(meta['version'], '0.9.0')
+                self.assertRegex(log, r'version=0\.9\.0 build_digest=[0-9a-f]{7} sha256=[0-9a-f]{64}')
+                return re.findall(r'build_digest=([0-9a-f]{7})', log)[0]
         first = build()
         data = output.read_bytes()
         self.assertEqual(first, build())
@@ -216,6 +217,15 @@ class Projection(unittest.TestCase):
         skill = self.src / 'carik-guided-goal/SKILL.md'
         skill.write_text(skill.read_text() + '\nBody placeholder <topic> is allowed.\n')
         self.assertNotEqual(first, build())
+        (self.root / '.agents/carik-release.json').write_text('{"profile":"public"}')
+        self.call(SYNC, '--build-claude-plugin', str(output), '--skill-set', 'public', rc=1)
+        self.call(SYNC, '--build-claude-plugin', str(output), '--skill-set', 'all')
+        with zipfile.ZipFile(output) as z:
+            version = json.loads(z.read('.claude-plugin/plugin.json'))['version']
+            self.assertRegex(version, r'^0\.0\.0-local\.[0-9a-f]{7}$')
+        result = subprocess.run([sys.executable, '-B', SYNC, '--build-claude-plugin', str(output),
+                                 '--skill-set', 'all', '--official'], cwd=self.root, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == '__main__':
