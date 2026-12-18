@@ -846,7 +846,7 @@ class TestSpawnVault(unittest.TestCase):
                 f"{hook_test} failed in spawned child vault:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}",
             )
 
-    def test_spawn_generates_preview_style_when_missing_in_source(self):
+    def test_local_preview_css_does_not_change_generated_style_or_release_digest(self):
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
@@ -868,6 +868,19 @@ class TestSpawnVault(unittest.TestCase):
         css_file = target / ".agents" / "previews" / "style.css"
         self.assertTrue(css_file.is_file(), "style.css must be generated even when absent in vault_source")
         self.assertIn(":root", css_file.read_text(encoding="utf-8"))
+
+        local_css = source / '.agents/previews/style.css'
+        local_css.parent.mkdir(exist_ok=True)
+        local_css.write_text('arbitrary local CSS')
+        other = self.temp_dir / 'local-child'
+        ok, msg = spawn_vault.spawn_vault(other, 'Local Child', source)
+        self.assertTrue(ok, msg)
+        self.assertEqual((other / '.agents/previews/style.css').read_bytes(), css_file.read_bytes())
+        release = '.agents/carik-release.json'
+        clean_meta = json.loads((target / release).read_bytes())
+        local_meta = json.loads((other / release).read_bytes())
+        self.assertEqual(local_meta['release_digest'], clean_meta['release_digest'])
+        self.assertNotIn('.agents/previews/style.css', local_meta['seed_files'])
 
     def test_debt_ledger_seed_if_missing_preservation_and_safety(self):
         if spawn_vault is None:

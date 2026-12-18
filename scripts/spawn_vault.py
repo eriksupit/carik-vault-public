@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
-import importlib.util
+import runpy
 import json
 import os
 import re
@@ -609,7 +609,7 @@ def profile_release_metadata(root, profile, manifest, digests, built_date):
     policy = dict(schema_version=1, release_version=version, profile=profile,
                   upstream_skills=sorted(manifest['harness_owned']), vendor_skill_digests=digests,
                   retired_skills=sorted(manifest.get('retired', [])),
-                  seed_files=['.agents/SOUL.md', '.agents/previews/style.css'] + (['.agents/Debt.md'] if app else []),
+                  seed_files=['.agents/SOUL.md'] + (['.agents/Debt.md'] if app else []),
                   upstream_owned_paths=[
                       'CARIK-CHARTER.md', '.agents/carik-release.json', '.agents/commands/',
                       '.agents/hooks.json', '.agents/hooks/', '.agents/Indonesian-Logic-Language.md',
@@ -906,22 +906,14 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         if src_s.is_file():
             shutil.copy2(src_s, scripts_dest / sname)
 
-    # Preview stylesheet: copy from source if present, else generate via preview_artifact.py
     previews_dest = target_dir / ".agents" / "previews"
+    preview_script = scripts_dest / "preview_artifact.py"
     src_preview_css = vault_root / ".agents" / "previews" / "style.css"
-    if src_preview_css.is_file():
+    if preview_script.is_file():
+        runpy.run_path(str(preview_script))["ensure_preview_assets"](previews_dest)
+    elif src_preview_css.is_file():
         previews_dest.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src_preview_css, previews_dest / "style.css")
-    else:
-        preview_script = scripts_dest / "preview_artifact.py"
-        if preview_script.is_file():
-            spec = importlib.util.spec_from_file_location("_carik_preview_artifact", preview_script)
-            if spec is not None and spec.loader is not None:
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                ensure_fn = getattr(mod, "ensure_preview_assets", None)
-                if callable(ensure_fn):
-                    ensure_fn(previews_dest)
 
     for rel in (
         ".agents/Indonesian-Logic-Language.md",

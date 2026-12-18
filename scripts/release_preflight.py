@@ -73,7 +73,7 @@ def check_inputs(root):
     inputs = {MANIFEST, 'CHANGELOG.md', 'CREATIVE-LAW.md', 'CARIK-CHARTER.md', '.gitignore',
               'scripts', 'profiles', 'templates/clean', 'work/build/carik-source', 'writing-style',
               'raw-kb/SOURCES-TEMPLATE.md', 'handoff/README.md', 'docs/design/README.md',
-              '.agents/previews/style.css', '.agents/Indonesian-Logic-Language.md', '.agents/SOUL.md',
+              '.agents/Indonesian-Logic-Language.md', '.agents/SOUL.md',
               '.agents/skills', '.agents/commands', '.agents/hooks', '.agents/skills.json',
               '.agents/hooks.json', '.codex/hooks.json', '.claude/settings.json',
               '.claude/agents/carik-brain-read.md', '.claude/agents/carik-brain-write.md'}

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'work/build/carik-manifest.json'
@@ -96,7 +97,7 @@ class Repository(unittest.TestCase):
               'scripts/release_preflight.py', '.agents/hooks/guard.py', '.agents/skills/manifest.json',
               'profiles/app-build/template.md', 'templates/clean/item', '.gitignore',
               'raw-kb/SOURCES-TEMPLATE.md', 'handoff/README.md', 'docs/design/README.md',
-              '.agents/previews/style.css', 'work/build/carik-source/extra', 'custom/file',
+              'scripts/preview_artifact.py', 'work/build/carik-source/extra', 'custom/file',
               'tree/nested/item', '.agents/skills/example/SKILL.md', 'overrides/example']
 
     def put(self, name, text):
@@ -115,7 +116,7 @@ class Repository(unittest.TestCase):
         self.git('init', '-q')
         for name in self.inputs:
             self.put(name, 'original\n')
-        self.put('.gitignore', '*.ignored\n')
+        self.put('.gitignore', '*.ignored\n.agents/previews/\n')
         self.put('CHANGELOG.md', HEADING + '\n## [0.8.0] - 2026-12-01\n')
         self.spec = dict(schema_version=1, release_version='0.9.0', skills=['example'],
                          files=[dict(src='custom/file', dst='custom/file')],
@@ -139,6 +140,18 @@ class Repository(unittest.TestCase):
         self.put('CHANGELOG.md', '## [0.10.0] - 2026-12-19\n' + HEADING)
         with self.assertRaises(ValueError):
             validate(self.root, TAG)
+
+    def test_check_release_ignores_generated_preview_css(self):
+        css = '.agents/previews/style.css'
+        self.put(css, 'local preview')
+        self.git('check-ignore', '-q', css)
+        exports = self.root / 'work/build/.lane-a-sandbox/exports'
+        exports.mkdir(parents=True)
+        with (patch.object(self.api, 'ROOT', self.root),
+              patch.object(self.api, 'build_assets'),
+              patch.dict(os.environ, EXPORTS=str(exports), GIT_CEILING_DIRECTORIES=str(exports.parent)),
+              patch('sys.argv', [str(PREFLIGHT), '--check-release', '--tag', TAG])):
+            self.api.main()
 
     def test_dirty_closure(self):
         check = self.api.check_inputs
