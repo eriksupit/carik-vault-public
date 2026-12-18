@@ -24,6 +24,22 @@ if str(SCRIPTS_DIR) not in sys.path:
 import spawn_vault
 
 
+def setUpModule():
+    global VAULT_ROOT, SCRIPTS_DIR
+    # Lane A TMPDIR must be a sibling, never a descendant of the factory under test.
+    if not Path(tempfile.gettempdir()).resolve().is_relative_to(VAULT_ROOT):
+        return
+    from release_preflight import clean_export
+    source = Path(os.environ['EXPORTS']) / 'spawn-source'
+    clean_export(VAULT_ROOT, source)
+    for rel in ('work/build/carik-manifest.json', 'scripts/spawn_vault.py', 'scripts/sync-skills.py',
+                'scripts/release_preflight.py', 'scripts/run_lane_a.py', 'scripts/test_spawn_vault.py',
+                '.agents/skills/update-carik/scripts/update_carik.py', '.agents/skills/update-carik/SKILL.md'):
+        shutil.copyfile(VAULT_ROOT / rel, source / rel)
+    VAULT_ROOT = source
+    SCRIPTS_DIR = source / 'scripts'
+
+
 class TestSpawnVault(unittest.TestCase):
     def setUp(self):
         self.temp_dir = Path(tempfile.mkdtemp(prefix="test-spawn-vault-"))
@@ -42,6 +58,32 @@ class TestSpawnVault(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('consumer vaults without profiles/app-build/vendor/', result.stdout + result.stderr)
         self.assertFalse(target.exists())
+
+    def test_release_identity(self):
+        source = self._source_with_cache_litter()
+        records = []
+        for name, today in [('one', '2026-12-18'), ('two', '2027-02-03')]:
+            target = self.temp_dir / name
+            ok, message = spawn_vault.spawn_vault(target, name, source, today=today)
+            self.assertTrue(ok, message)
+            meta = json.loads((target / '.agents/carik-release.json').read_bytes())
+            self.assertEqual(meta['release_version'], '0.9.0')
+            self.assertRegex(meta['release_digest'], '^[a-f0-9]{64}$')
+            self.assertEqual(len(meta['upstream_skills']), 106)
+            self.assertEqual(len(meta['vendor_skill_digests']), 63)
+            self.assertNotIn('release_zip_url', meta)
+            records.append(meta['release_digest'])
+            (source / '.agents/update-protect.txt').write_text('scripts/\n')
+        self.assertEqual(*records)
+        manifest = source / 'work/build/carik-manifest.json'
+        manifest.unlink()
+        for invalid in [None, '{}', '{"schema_version":true,"release_version":"0.9.0"}',
+                        '{"schema_version":1,"release_version":"v0.9.0"}']:
+            if invalid:
+                manifest.write_text(invalid)
+            dest = self.temp_dir / 'invalid'
+            self.assertFalse(spawn_vault.spawn_vault(dest, 'invalid', source)[0])
+            self.assertFalse(dest.exists())
 
     def test_generated_skill_profile_mismatch(self):
         child = self.temp_dir / 'child'
@@ -570,6 +612,8 @@ class TestSpawnVault(unittest.TestCase):
                 or (Path(d) == VAULT_ROOT / ".agents" and n == "sessions")
             ],
         )
+        (source / 'work/build').mkdir(parents=True)
+        shutil.copyfile(VAULT_ROOT / 'work/build/carik-manifest.json', source / 'work/build/carik-manifest.json')
         for litter_dir in (".agents/hooks", ".agents/skills/bootstrap/scripts", "profiles/app-build"):
             cache = source / litter_dir / "__pycache__"
             cache.mkdir(parents=True, exist_ok=True)
@@ -802,7 +846,7 @@ class TestSpawnVault(unittest.TestCase):
                 f"{hook_test} failed in spawned child vault:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}",
             )
 
-    def test_spawn_generates_preview_style_when_missing_in_source(self):
+    def test_local_preview_css_does_not_change_generated_style_or_release_digest(self):
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
@@ -810,7 +854,7 @@ class TestSpawnVault(unittest.TestCase):
         shutil.copytree(
             VAULT_ROOT,
             source,
-            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".DS_Store", "carik", "previews", "sessions"),
+            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".DS_Store", "carik", "previews", "sessions", ".lane-a-sandbox"),
         )
         self.assertFalse((source / ".agents" / "previews" / "style.css").exists())
 
@@ -824,6 +868,19 @@ class TestSpawnVault(unittest.TestCase):
         css_file = target / ".agents" / "previews" / "style.css"
         self.assertTrue(css_file.is_file(), "style.css must be generated even when absent in vault_source")
         self.assertIn(":root", css_file.read_text(encoding="utf-8"))
+
+        local_css = source / '.agents/previews/style.css'
+        local_css.parent.mkdir(exist_ok=True)
+        local_css.write_text('arbitrary local CSS')
+        other = self.temp_dir / 'local-child'
+        ok, msg = spawn_vault.spawn_vault(other, 'Local Child', source)
+        self.assertTrue(ok, msg)
+        self.assertEqual((other / '.agents/previews/style.css').read_bytes(), css_file.read_bytes())
+        release = '.agents/carik-release.json'
+        clean_meta = json.loads((target / release).read_bytes())
+        local_meta = json.loads((other / release).read_bytes())
+        self.assertEqual(local_meta['release_digest'], clean_meta['release_digest'])
+        self.assertNotIn('.agents/previews/style.css', local_meta['seed_files'])
 
     def test_debt_ledger_seed_if_missing_preservation_and_safety(self):
         if spawn_vault is None:

@@ -11,6 +11,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -64,11 +65,7 @@ def _copy_regular_file(src: Path, dst: Path, validate_json: bool = False) -> Non
         json.loads(data.decode("utf-8"))
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_bytes(data)
-    mode = src.stat().st_mode
-    if mode & stat.S_IXUSR:
-        dst.chmod(0o755)
-    else:
-        dst.chmod(0o644)
+    dst.chmod(0o755 if dst.suffix in ('.sh', '.py') else 0o644)
 
 
 def _copy_tree_filtered(src_dir: Path, dst_dir: Path, exclude_patterns: list[str]) -> None:
@@ -129,10 +126,10 @@ def _build_deterministic_zip(
                 zf.writestr(zi, b"")
             else:
                 zi.compress_type = zipfile.ZIP_DEFLATED
-                is_exec = bool(path.stat().st_mode & stat.S_IXUSR)
+                is_exec = path.suffix in ('.sh', '.py')
                 perm = 0o100755 if is_exec else 0o100644
                 zi.external_attr = perm << 16
-                zf.writestr(zi, path.read_bytes())
+                zf.writestr(zi, path.read_bytes(), compresslevel=9)
 
 
 def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
@@ -273,7 +270,8 @@ def _populate_staging(
         "schema_version": 1,
         "profile": "public",
         "upstream_repo": "https://github.com/eriksupit/carik-vault-public",
-        "release_zip_url": "https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip",
+        "releases_api_url": "https://api.github.com/repos/eriksupit/carik-vault-public/releases/latest",
+        "release_version": manifest['release_version'],
         "built_date": built_date,
         "upstream_skills": sorted(manifest.get("skills", [])),
         "upstream_owned_paths": [
@@ -320,6 +318,14 @@ def _populate_staging(
             ".obsidian/",
         ],
     }
+    release_meta['seed_files'] = ['SCOPE.md', '.agents/Memory.md', '.agents/Context.md',
+                                  '.agents/Lessons.md', '.agents/SOUL.md']
+    inventory = staging_dir / '.agents/skills/manifest.json'
+    try:
+        release_meta['retired_skills'] = sorted(json.loads(inventory.read_bytes()).get('retired', [])) if inventory.exists() else []
+    except (ValueError, OSError) as exc:
+        raise ValueError('Invalid staged skill inventory') from exc
+    release_meta['release_digest'] = public_release_digest(staging_dir, release_meta)
     release_meta_path = staging_dir / ".agents" / "carik-release.json"
     release_meta_path.parent.mkdir(parents=True, exist_ok=True)
     release_meta_path.write_text(
@@ -329,8 +335,33 @@ def _populate_staging(
     release_meta_path.chmod(0o644)
 
 
+def public_release_digest(root: Path, metadata: dict) -> str:
+    policy = {key: metadata[key] for key in ('schema_version', 'release_version', 'profile',
+              'upstream_skills', 'upstream_owned_paths', 'protected_user_paths', 'seed_files', 'retired_skills')}
+    rules = policy['upstream_owned_paths'] + policy['seed_files'] + [
+        f'.agents/skills/{name}/' for name in policy['upstream_skills']]
+    prefixes = tuple(rule for rule in rules if rule.endswith('/'))
+    files = []
+    for path in root.rglob('*'):
+        rel = path.relative_to(root).as_posix()
+        if rel == '.agents/carik-release.json' or not (rel in rules or rel.startswith(prefixes)):
+            continue
+        if path.is_symlink():
+            raise ValueError(f'Symlink in release projection: {rel}')
+        if path.is_file():
+            mode = '755' if path.suffix in ('.sh', '.py') else '644'
+            files.append([rel, hashlib.sha256(path.read_bytes()).hexdigest(), mode])
+    raw = json.dumps({'policy': policy, 'files': sorted(files)}, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
 def assemble(manifest_path: Path = DEFAULT_MANIFEST) -> tuple[Path, Path, str]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    version = manifest.get('release_version')
+    if (type(manifest.get('schema_version')) is not int or manifest['schema_version'] != 1
+            or not isinstance(version, str)
+            or not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', version)):
+        raise ValueError('invalid schema_version or release_version')
     target_rel = _assert_safe_rel(manifest["target_dir"])
     zip_rel = _assert_safe_rel(manifest["zip_output"])
     raw_target = ROOT / target_rel

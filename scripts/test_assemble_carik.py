@@ -622,6 +622,7 @@ class TestAssembleCarik(unittest.TestCase):
                 "zip_output": "work/build/carik-vault-release.zip",
                 "zip_prefix": "carik-vault",
                 "zip_timestamp": [2026, 11, 26, 0, 0, 0],
+                "release_version": "0.9.0",
                 "empty_dirs": ["work/inbox"],
                 "files": [{"src": "work/build/carik-source/README.md", "dst": "README.md"}],
             }),
@@ -667,7 +668,7 @@ class TestAssembleCarik(unittest.TestCase):
                 files = [{"src": "work/build/carik-source/README.md", "dst": "README.md"}]
                 files += [{"src": f"work/build/carik-source/{s}", "dst": d} for s, d in extra]
                 manifest.write_text(json.dumps({
-                    "schema_version": 1, "target_dir": "work/build/carik", "zip_output": "work/build/carik-vault-release.zip",
+                    "schema_version": 1, "release_version": "0.9.0", "target_dir": "work/build/carik", "zip_output": "work/build/carik-vault-release.zip",
                     "zip_prefix": "carik-vault", "zip_timestamp": [2026, 11, 26, 0, 0, 0], "files": files,
                 }), encoding="utf-8")
 
@@ -828,6 +829,12 @@ class TestAssembleCarik(unittest.TestCase):
             release = '.agents/carik-release.json'
             meta = json.loads(zf.read('carik-vault/' + release))
             self.assertEqual(meta['upstream_skills'], sorted(manifest['skills']))
+            self.assertEqual(meta['release_version'], manifest['release_version'])
+            self.assertRegex(meta['release_digest'], r'^[0-9a-f]{64}$')
+            for key in ('release_version', 'release_digest', 'seed_files', 'retired_skills'):
+                del meta[key]
+            meta = {('release_zip_url' if key == 'releases_api_url' else key): value for key, value in meta.items()}
+            meta['release_zip_url'] = 'https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip'
             meta['upstream_skills'] = sorted(set(meta['upstream_skills']) - new_skills)
             members[release] = hashlib.sha256((json.dumps(meta, indent=2) + '\n').encode()).hexdigest()
             for name, digest in old_hashes.items():

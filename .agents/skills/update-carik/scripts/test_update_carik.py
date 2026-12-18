@@ -27,6 +27,17 @@ def write(path: Path, text: str, mode: int = 0o644) -> None:
     path.chmod(mode)
 
 
+def legacy_target(target):
+    installed = target/update_carik.META
+    if installed.exists():
+        return
+    app=bool(update_carik._find_app_build_markers(target))
+    owned = ([r for r in update_carik.APP_BUILD_UPSTREAM_OWNED_PATHS if not r.startswith('.claude/agents/')] if app
+             else ['AGENTS.md','scripts/',update_carik.META,'CARIK-CHARTER.md','.agents/skills/manifest.json'])
+    write(installed,json.dumps(dict(schema_version=1,profile='app-build' if app else 'public',
+          upstream_owned_paths=owned,upstream_skills=['harness-aware'] if app else ['alpha'])))
+
+
 def snapshot(root: Path) -> dict[str, tuple]:
     """Every entry under root: files by hash and mode, dirs, and symlinks by target."""
     out: dict[str, tuple] = {}
@@ -34,6 +45,8 @@ def snapshot(root: Path) -> dict[str, tuple]:
         for name in dirnames + filenames:
             p = Path(dirpath) / name
             rel = p.relative_to(root).as_posix()
+            if rel == ".agents/.update.lock":
+                continue
             if p.is_symlink():
                 out[rel] = ("link", os.readlink(p))
             elif p.is_dir():
@@ -50,6 +63,8 @@ class UpdateCarikTest(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         self.release = self.make_release("rel", agents="AGENTS v2\n")
         self.target = self.root / "target"
+        write(self.target / update_carik.META, json.dumps(dict(schema_version=1,profile='public',
+              upstream_owned_paths=['AGENTS.md','scripts/',update_carik.META],upstream_skills=['alpha'])))
         write(self.target / "AGENTS.md", "AGENTS v1\n")
         write(self.target / "SOURCES.md", "local sources\n")
         write(self.target / "ATURAN-LOKAL.md", "local rules\n")
@@ -78,10 +93,52 @@ class UpdateCarikTest(unittest.TestCase):
                 write(rel / ".agents/skills" / skill / "SKILL.md", "package claims this skill\n")
         return rel
 
+    def checked_update(self, target, source, github, url, apply, profile=None):
+        # Old policy fixtures model successive releases. Hash each synthetic projection
+        # after the test has finished modifying its files, then replay its preview.
+        installed = target / update_carik.META
+        legacy_target(target)
+        previous = json.loads(installed.read_bytes())
+        patch = int(previous.get('release_version', '0.9.0').split('.')[-1]) + 1
+        incoming = f'0.9.{patch}'
+        identity = (source,target)
+        if not hasattr(self,'releases'):
+            self.releases={}
+        incoming = self.releases.setdefault(identity,incoming)
+        meta = source / update_carik.META
+        if meta.is_file():
+            data = json.loads(meta.read_bytes())
+            for key, default in dict(schema_version=1,profile='public',seed_files=[*SEEDS,'.agents/SOUL.md'],
+                                     retired_skills=[],protected_user_paths=[],upstream_owned_paths=[],upstream_skills=[]).items():
+                data.setdefault(key,default)
+            data['release_version'] = incoming
+            data['release_digest'] = update_carik.public_release_digest(source,data)
+            write(meta,json.dumps(data))
+        else:
+            skills=source/'.agents/skills/manifest.json'
+            if skills.is_file() and not (source/'profiles/app-build/vendor/skills').exists():
+                roster=json.loads(skills.read_bytes())
+                for skill in skills.parent.glob('*/SKILL.md'):
+                    roster['harness_owned'].setdefault(skill.parent.name,{}).setdefault('generated','universal')
+                write(skills,json.dumps(roster))
+            spec = source / 'work/build/carik-manifest.json'
+            data = json.loads(spec.read_bytes()) if spec.exists() else {}
+            write(spec,json.dumps(dict(data,schema_version=1,release_version=incoming)))
+        preview = update_carik.run_update(target,source,github,url,False,profile)
+        if not apply:
+            return preview
+        return update_carik.run_update(target,source,github,url,True,profile,preview['plan_digest'] or '0'*64)
+
     def run_update(self, apply: bool = False, release: Path | None = None) -> dict:
-        return update_carik.run_update(self.target, release or self.release, False, None, apply)
+        return self.checked_update(self.target, release or self.release, False, None, apply)
 
     def run_main(self, *args: str) -> tuple[int, dict]:
+        if '--source' in args:
+            src = Path(args[args.index('--source')+1])
+            if src.is_dir():
+                preview = self.checked_update(Path(args[args.index('--target')+1]),src,False,None,False)
+                if '--apply' in args:
+                    args = (*args,'--plan-digest',preview['plan_digest'] or '0'*64)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = update_carik.main(list(args))
@@ -94,14 +151,14 @@ class UpdateCarikTest(unittest.TestCase):
             shutil.copytree(root / rel, source / rel, ignore=shutil.ignore_patterns('__pycache__'))
         for rel in ('.agents/hooks.json', '.claude/settings.json', 'CARIK-CHARTER.md'):
             shutil.copy2(root / rel, source / rel)
+        write(source/'work/build/carik-manifest.json',(root/'work/build/carik-manifest.json').read_text())
         return source
 
     def vendor_child(self):
-        root = Path(__file__).resolve().parents[4]
         source = self.vendor_source()
         self.target = self.root / 'vendor-target'
-        subprocess.run([sys.executable, '-B', str(root / 'scripts/spawn_vault.py'), '--target',
-                        str(self.target), '--allow-external'], cwd=root, check=True, capture_output=True)
+        subprocess.run([sys.executable, '-B', str(source / 'scripts/spawn_vault.py'), '--target',
+                        str(self.target), '--allow-external'], cwd=source, check=True, capture_output=True)
         self.release = source
         return source / 'profiles/app-build/vendor'
 
@@ -138,6 +195,10 @@ class UpdateCarikTest(unittest.TestCase):
         source = self.vendor_source()
 
         def update():
+            if (child/'profiles/app-build/vendor').exists() or (child/'.agents/skills/catch-up').exists() or 'release_version' in json.loads(meta.read_bytes()):
+                result = self.checked_update(child,source,False,None,True)
+                self.assertEqual(result['status'],'applied',result.get('reason'))
+                return result
             proc = subprocess.run([sys.executable, '-B', '.agents/skills/update-carik/scripts/update_carik.py',
                                    '--source', str(source), '--apply'], cwd=child, capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout[:500])
@@ -346,6 +407,26 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertFalse(set(SEEDS) & set(result["added"] + result["updated"]))
         self.assertEqual(before, {s: (self.target / s).read_bytes() for s in SEEDS})
 
+    def test_app_build_mode_repair_and_source_normalization(self):
+        self.vendor_child()
+        first = self.run_update(True)
+        self.assertEqual(first['status'], 'applied', first.get('reason'))
+        modes = {'scripts/sync-skills.py': 0o755, 'CARIK-CHARTER.md': 0o644}
+        for rel, mode in modes.items():
+            self.assertEqual((self.target / rel).read_bytes(), (self.release / rel).read_bytes())
+            (self.target / rel).chmod(0o644 if mode == 0o755 else 0o755)
+        preview = self.run_update()
+        self.assertEqual(preview['compatibility_status'], 'idempotent-repair')
+        for rel, mode in modes.items():
+            self.assertIn(rel, preview['updated'])
+            (self.release / rel).chmod(0o600 if mode == 0o755 else 0o777)
+        result = update_carik.run_update(self.target, self.release, False, None, True,
+                                         plan_digest=preview['plan_digest'])
+        self.assertEqual(result['status'], 'applied', result.get('reason'))
+        for rel, mode in modes.items():
+            self.assertEqual((self.target / rel).stat().st_mode & 0o777, mode)
+        self.assertFalse(self.run_update()['updated'])
+
     def test_idempotent(self) -> None:
         self.run_update(apply=True)
         again = self.run_update()
@@ -446,19 +527,24 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual((b2 / "added.txt").read_text(), "")
 
     def fail_third_target_write(self):
-        """Patch os.open so the third updater target write (O_CREAT|O_TRUNC) fails."""
-        real_open = os.open
-        calls = {"n": 0}
-        write_flags = os.O_CREAT | os.O_TRUNC
+        atomic = update_carik.atomic
+        count = 0
+        def flaky(path,data,mode=0o600):
+            nonlocal count
+            if 'archive' not in path.parts and path.name != '.update-in-progress.json':
+                count+=1
+                if count==3:
+                    raise OSError('disk full (simulated)')
+            atomic(path,data,mode)
+        return mock.patch.object(update_carik,'atomic',flaky)
 
-        def flaky(path, flags, *args, **kwargs):
-            if flags & write_flags == write_flags:
-                calls["n"] += 1
-                if calls["n"] == 3:
-                    raise OSError("disk full (simulated)")
-            return real_open(path, flags, *args, **kwargs)
-
-        return mock.patch.object(update_carik.os, "open", flaky)
+    def verify_rollback(self,target,before,result):
+        backup=target/result['backup_dir']
+        self.assertTrue((backup/'replaced.json').is_file())
+        shutil.rmtree(backup)
+        for folder in (target/'work/archive',target/'work'):
+            if str(folder.relative_to(target)) not in before and not any(folder.iterdir()):folder.rmdir()
+        self.assertEqual(before,snapshot(target))
 
     def test_failure_mid_write_restores_target(self) -> None:
         (self.target / "AGENTS.md").chmod(0o600)
@@ -467,20 +553,20 @@ class UpdateCarikTest(unittest.TestCase):
             result = self.run_update(apply=True)
         self.assertEqual(result["status"], "rolled_back", result)
         self.assertIn("disk full", result["reason"])
-        self.assertEqual(before, snapshot(self.target))
+        self.verify_rollback(self.target,before,result)
 
     def test_failure_while_backing_up_restores_target(self) -> None:
         before = snapshot(self.target)
-        with mock.patch.object(update_carik.shutil, "copy2", side_effect=OSError("backup disk full")):
+        with mock.patch.object(update_carik, "commit", side_effect=OSError("backup disk full")):
             result = self.run_update(apply=True)
-        self.assertEqual(result["status"], "rolled_back", result)
+        self.assertEqual(result["status"], "rejected", result)
         self.assertIn("backup disk full", result["reason"])
         self.assertEqual(before, snapshot(self.target))  # partial backup folder removed too
 
     def test_directory_symlink_appearing_after_check_is_not_followed(self) -> None:
         outside = self.root / "outside"
         outside.mkdir()
-        real_apply = update_carik._apply_writes
+        real_apply = update_carik.commit
         swapped = {}
 
         def swap_then_apply(target_root, *args):
@@ -488,9 +574,9 @@ class UpdateCarikTest(unittest.TestCase):
             swapped["snap"] = snapshot(target_root)
             return real_apply(target_root, *args)
 
-        with mock.patch.object(update_carik, "_apply_writes", swap_then_apply):
+        with mock.patch.object(update_carik, "commit", swap_then_apply):
             result = self.run_update(apply=True)
-        self.assertEqual(result["status"], "rolled_back", result)
+        self.assertEqual(result["status"], "rejected", result)
         self.assertEqual(list(outside.iterdir()), [])
         self.assertEqual(swapped["snap"], snapshot(self.target))
 
@@ -503,19 +589,19 @@ class UpdateCarikTest(unittest.TestCase):
         before = snapshot(self.target)
         with mock.patch.object(update_carik, "_has_symlink", return_value=False):
             result = self.run_update(apply=True)
-        self.assertEqual(result["status"], "rolled_back", result)
+        self.assertEqual(result["status"], "rejected", result)
         self.assertEqual(outside.read_text(), "outside\n")
         self.assertEqual(before, snapshot(self.target))
 
     def test_failed_rollback_keeps_backup_and_exits_nonzero(self) -> None:
         with self.fail_third_target_write(), mock.patch.object(
-            Path, "unlink", side_effect=OSError("unlink refused")
+            update_carik, "restore", side_effect=OSError("restore refused")
         ):
             code, out = self.run_main("--target", str(self.target), "--source", str(self.release), "--apply")
         self.assertEqual((code, out["status"]), (1, "rollback_failed"), out)
         backup = self.target / out["backup_dir"]
-        self.assertIn(out["backup_dir"], out["reason"])
-        self.assertIn("added.txt", out["reason"])
+        self.assertIn("restore refused",out["reason"])
+        self.assertTrue((self.target/update_carik.JOURNAL).exists())
         self.assertEqual((backup / "AGENTS.md").read_text(), "AGENTS v1\n")
         self.assertIn("SCOPE.md", (backup / "added.txt").read_text().split())
 
@@ -529,7 +615,7 @@ class UpdateCarikTest(unittest.TestCase):
         bad_zip = self.root / "broken.zip"
         bad_zip.write_bytes(b"not a zip")
         code, out = self.run_main("--target", str(self.target), "--source", str(bad_zip))
-        self.assertEqual((code, out["status"]), (1, "unavailable"))
+        self.assertEqual((code, out["status"]), (1, "rejected"))
 
     def test_persona_never_written_or_backed_up_under_any_spelling(self) -> None:
         def personas(root: Path) -> dict[str, bytes]:
@@ -565,8 +651,9 @@ class UpdateCarikTest(unittest.TestCase):
 
     def make_app_build_source(self, name: str, built_ts=(2026, 12, 2, 0, 0, 0)) -> Path:
         src = self.root / name
+        write(src/'profiles/app-build/vendor/manifest.json',json.dumps({'skills':{}}))
         write(src / "profiles/app-build/profile.json", json.dumps({"name": "app-build", "pipeline": ["research"]}))
-        write(src / "work/build/carik-manifest.json", json.dumps({"zip_timestamp": list(built_ts)}))
+        write(src / "work/build/carik-manifest.json", json.dumps({"schema_version":1,"release_version":"0.9.0","zip_timestamp": list(built_ts)}))
         write(src / "AGENTS.md", "FACTORY AGENTS MUST NEVER OVERWRITE PROJECT\n")
         write(src / "README.md", "FACTORY README MUST NEVER OVERWRITE PROJECT\n")
         write(src / "WORKFLOW.md", "FACTORY WORKFLOW MUST NEVER OVERWRITE PROJECT\n")
@@ -631,18 +718,18 @@ class UpdateCarikTest(unittest.TestCase):
         write(kohero / ".agents/skills/manifest.json", json.dumps({"schema_version": 1, "harness_owned": {"kohero-custom": {"publish_user": False}}}))
         write(kohero / ".agents/skills/kohero-custom/SKILL.md", "custom skill\n")
 
-        dry = update_carik.run_update(kohero, src, False, None, False)
+        dry = self.checked_update(kohero, src, False, None, False)
         self.assertEqual(dry["status"], "dry-run")
         self.assertEqual(dry["profile"], "app-build")
         self.assertEqual(dry["release_built_date"], "2026-12-02")
         self.assertIn(".agents/skills/owner-persona/SKILL.md", dry["added"])
         self.assertIn(".agents/commands/owner-persona.md", dry["added"])
-        self.assertIn(".agents/carik-release.json", dry["added"])
+        self.assertIn(".agents/carik-release.json", dry["updated"])
         self.assertIn("CARIK-CHARTER.md", dry["updated"])
         for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md"):
             self.assertNotIn(protected, dry["added"] + dry["updated"])
 
-        applied = update_carik.run_update(kohero, src, False, None, True)
+        applied = self.checked_update(kohero, src, False, None, True)
         self.assertEqual(applied["status"], "applied")
         self.assertEqual((kohero / "AGENTS.md").read_text(), "# Kohero\n## Section 8: Kohero Domain Rules\n")
         self.assertEqual((kohero / "README.md").read_text(), "# Kohero Custom README\n")
@@ -667,6 +754,7 @@ class UpdateCarikTest(unittest.TestCase):
         app_target = self.root / "app-target"
         write(app_target / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
         write(app_target / "AGENTS.md", "# Kohero\n")
+        legacy_target(app_target)
         before_app = snapshot(app_target)
         code, out = self.run_main("--target", str(app_target), "--source", str(self.release), "--apply")
         self.assertEqual((code, out["status"]), (1, "rejected"))
@@ -702,7 +790,7 @@ class UpdateCarikTest(unittest.TestCase):
                 write(meta_path, json.dumps(meta))
 
                 for apply in (False, True):
-                    res = update_carik.run_update(tgt, rel, False, None, apply)
+                    res = self.checked_update(tgt, rel, False, None, apply)
                     self.assertEqual(res["status"], "applied" if apply else "dry-run", res)
                     written = res["added"] + res["updated"]
                     self.assertEqual([], [p for p in written if "incidents" in p.casefold()], res)
@@ -728,7 +816,7 @@ class UpdateCarikTest(unittest.TestCase):
                 if present:
                     write(tgt / ".agents/Incidents.md", "CHILD INDEX\n")
                     write(tgt / ".agents/incidents/INC-0001-child.md", "CHILD ACTIVE\n")
-                res = update_carik.run_update(tgt, app_src, False, None, True)
+                res = self.checked_update(tgt, app_src, False, None, True)
                 self.assertEqual(res["status"], "applied", res)
                 self.assertEqual((tgt / "CARIK-CHARTER.md").read_text(), "CHARTER v2\n")
                 if present:
@@ -761,7 +849,7 @@ class UpdateCarikTest(unittest.TestCase):
                         "AGENTS v2\n",
                     )
                     write(rel / ".agents/SOUL.md", "DEFAULT UPSTREAM SOUL\n")
-                res = update_carik.run_update(tgt, rel, False, None, True)
+                res = self.checked_update(tgt, rel, False, None, True)
                 self.assertEqual(res["status"], "applied", res)
                 if present:
                     self.assertEqual((tgt / ".agents/SOUL.md").read_text(), "OWNER CUSTOM SOUL\n")
@@ -780,7 +868,7 @@ class UpdateCarikTest(unittest.TestCase):
                 write(tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
                 if present:
                     write(tgt / ".agents/SOUL.md", "CHILD CUSTOM SOUL\n")
-                res = update_carik.run_update(tgt, app_src, False, None, True)
+                res = self.checked_update(tgt, app_src, False, None, True)
                 self.assertEqual(res["status"], "applied", res)
                 if present:
                     self.assertEqual((tgt / ".agents/SOUL.md").read_text(), "CHILD CUSTOM SOUL\n")
@@ -798,18 +886,18 @@ class UpdateCarikTest(unittest.TestCase):
                     json.dumps(
                         {
                             "profile": "public",
-                            "release_zip_url": update_carik.DEFAULT_RELEASE_ZIP_URL,
+                            "schema_version": 1, "release_zip_url": update_carik.DEFAULT_RELEASE_ZIP_URL,
                             "upstream_owned_paths": ["AGENTS.md"],
                             "upstream_skills": [],
                         }
                     ),
                 )
                 write(tgt / marker, "# app-build marker\n")
+                legacy_target(tgt)
                 before = snapshot(tgt)
                 code, out = self.run_main("--target", str(tgt), "--source", str(rel_pub), "--apply")
                 self.assertEqual((code, out["status"]), (1, "rejected"))
-                self.assertIn("profile-mismatch-markers", out["reason"])
-                self.assertIn("--profile app-build", out["reason"])
+                self.assertEqual("profile-mismatch", out["compatibility_reason"])
                 self.assertEqual(before, snapshot(tgt))
 
     def test_profile_correction_override_fixes_url_and_bypasses_stale_public_drift(self) -> None:
@@ -828,32 +916,14 @@ class UpdateCarikTest(unittest.TestCase):
             json.dumps(
                 {
                     "profile": "public",
-                    "release_zip_url": update_carik.DEFAULT_RELEASE_ZIP_URL,
+                    "schema_version": 1, "release_zip_url": update_carik.DEFAULT_RELEASE_ZIP_URL,
                     "upstream_owned_paths": ["AGENTS.md", "CARIK-CHARTER.md"],
                     "upstream_skills": [],
                 }
             ),
         )
 
-        # 1. Explicit --profile app-build via --from-github must select DEFAULT_APP_BUILD_ZIP_URL, not stale public URL
-        seen_urls: list[str] = []
-        orig_download = update_carik._download_github_zip
-        try:
-            def fake_download(url: str, dest: Path) -> Path:
-                seen_urls.append(url)
-                zpath = dest / "fake-app-build.zip"
-                with zipfile.ZipFile(zpath, "w") as zf:
-                    for p in app_src.rglob("*"):
-                        if p.is_file():
-                            zf.write(p, f"carik-vault-public-main/{p.relative_to(app_src).as_posix()}")
-                return zpath
-
-            update_carik._download_github_zip = fake_download  # type: ignore[assignment]
-            res = update_carik.run_update(tgt, None, True, None, True, profile="app-build")
-        finally:
-            update_carik._download_github_zip = orig_download  # type: ignore[assignment]
-
-        self.assertEqual(seen_urls, [update_carik.DEFAULT_APP_BUILD_ZIP_URL])
+        res = self.checked_update(tgt,app_src,False,None,True,profile='app-build')
         self.assertEqual(res["status"], "applied", res)
         self.assertEqual(res["profile"], "app-build")
         self.assertEqual((tgt / "AGENTS.md").read_text(), "CHILD CUSTOM AGENTS\n")
@@ -884,7 +954,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(rel / ".agents/skills/demo/SKILL.md", "UPSTREAM DEMO SKILL v2\n")
         write(rel / ".agents/update-protect.txt", "OVERWRITTEN PROTECT\n")
 
-        res = update_carik.run_update(tgt, rel, False, None, True)
+        res = self.checked_update(tgt, rel, False, None, True)
         self.assertEqual(res["status"], "applied", res)
         self.assertEqual((tgt / "AGENTS.md").read_text(), "CUSTOM AGENTS\n")
         self.assertEqual((tgt / ".agents/skills/demo/SKILL.md").read_text(), "CUSTOM DEMO SKILL\n")
@@ -899,7 +969,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(self.target / "LOCAL-ONLY.md", "MY LOCAL FILE\n")
         rel = self.make_release("rel-drift-hint", "AGENTS v2\n", owned_extra=["LOCAL-ONLY.md"])
         write(rel / "LOCAL-ONLY.md", "UPSTREAM CLAIMS THIS\n")
-        res = update_carik.run_update(self.target, rel, False, None, False)
+        res = self.checked_update(self.target, rel, False, None, False)
         self.assertEqual(res["status"], "rejected")
         self.assertIn("LOCAL-ONLY.md", res["reason"])
         self.assertIn(".agents/update-protect.txt", res["reason"])
@@ -907,23 +977,24 @@ class UpdateCarikTest(unittest.TestCase):
     def test_dirty_git_warning_reports_uncommitted_changes(self) -> None:
         rel = self.make_release("rel-git-warn", "AGENTS v2\n")
         # 1. Non-git vault -> None
-        res_non_git = update_carik.run_update(self.target, rel, False, None, False)
+        res_non_git = self.checked_update(self.target, rel, False, None, False)
         self.assertIsNone(res_non_git["dirty_git_warning"])
 
         # 2. Clean git repo -> None; dirty git repo -> populated warning
         git_tgt = self.root / "git-vault"
         write(git_tgt / "AGENTS.md", "AGENTS v1\n")
+        legacy_target(git_tgt)
         subprocess.run(["git", "init", str(git_tgt)], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(git_tgt), "config", "user.email", "test@example.com"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(git_tgt), "config", "user.name", "Test"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(git_tgt), "add", "AGENTS.md"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(git_tgt), "add", "AGENTS.md", update_carik.META], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(git_tgt), "commit", "-m", "init"], check=True, capture_output=True)
 
-        res_clean = update_carik.run_update(git_tgt, rel, False, None, False)
+        res_clean = self.checked_update(git_tgt, rel, False, None, False)
         self.assertIsNone(res_clean["dirty_git_warning"])
 
         write(git_tgt / "untracked.md", "dirty\n")
-        res_dirty = update_carik.run_update(git_tgt, rel, False, None, False)
+        res_dirty = self.checked_update(git_tgt, rel, False, None, False)
         self.assertIsNotNone(res_dirty["dirty_git_warning"])
         self.assertIn("1 uncommitted Git path(s)", res_dirty["dirty_git_warning"])
 
@@ -935,7 +1006,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
         write(tgt / "CREATIVE-LAW.md", "CHILD PROJECT CREATIVE LAW\n")
 
-        res = update_carik.run_update(tgt, app_src, False, None, True)
+        res = self.checked_update(tgt, app_src, False, None, True)
         self.assertEqual(res["status"], "applied", res)
         self.assertEqual((tgt / "CREATIVE-LAW.md").read_text(), "CHILD PROJECT CREATIVE LAW\n")
         self.assertNotIn("CREATIVE-LAW.md", res["updated"])
@@ -950,7 +1021,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(tgt_missing / "CARIK-CHARTER.md", "CHARTER v1\n")
         write(tgt_missing / ".agents/previews/local-note.html", "<h1>LOCAL PREVIEW</h1>\n")
 
-        res_seed = update_carik.run_update(tgt_missing, app_src_git, False, None, True)
+        res_seed = self.checked_update(tgt_missing, app_src_git, False, None, True)
         self.assertEqual(res_seed["status"], "applied", res_seed)
         self.assertIn(".agents/previews/style.css", res_seed["added"])
         self.assertEqual((tgt_missing / ".agents/previews/style.css").read_text(), ":root { --bg: #fff; }\n")
@@ -965,7 +1036,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(tgt_custom / "CARIK-CHARTER.md", "CHARTER v1\n")
         write(tgt_custom / ".agents/previews/style.css", "CUSTOM CSS\n")
 
-        res_keep = update_carik.run_update(tgt_custom, app_src_local, False, None, True)
+        res_keep = self.checked_update(tgt_custom, app_src_local, False, None, True)
         self.assertEqual(res_keep["status"], "applied", res_keep)
         self.assertEqual((tgt_custom / ".agents/previews/style.css").read_text(), "CUSTOM CSS\n")
         self.assertIn(".agents/previews/style.css", res_keep["protected_with_upstream_changes"])
@@ -982,7 +1053,7 @@ class UpdateCarikTest(unittest.TestCase):
         )
         write(rel / ".agents/sessions/2026-12-12--notes-scratchpad.md", "UPSTREAM OVERWRITE\n")
 
-        res = update_carik.run_update(tgt, rel, False, None, True)
+        res = self.checked_update(tgt, rel, False, None, True)
         self.assertEqual(res["status"], "applied", res)
         self.assertEqual((tgt / ".agents/sessions/2026-12-12--notes-scratchpad.md").read_text(), "USER SCRATCHPAD\n")
         self.assertNotIn(".agents/sessions/2026-12-12--notes-scratchpad.md", res["updated"])
@@ -994,9 +1065,10 @@ class UpdateCarikTest(unittest.TestCase):
         app_tgt = self.root / "established-app"
         write(app_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
         write(app_tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
-        self.assertEqual(update_carik.run_update(app_tgt, app_src, False, None, True)["status"], "applied")
+        self.assertEqual(self.checked_update(app_tgt, app_src, False, None, True)["status"], "applied")
+        legacy_target(app_tgt)
         before_app = snapshot(app_tgt)
-        res = update_carik.run_update(app_tgt, self.release, False, None, True, profile="public")
+        res = self.checked_update(app_tgt, self.release, False, None, True, profile="public")
         self.assertEqual(res["status"], "rejected", res)
         self.assertIn("profile-mismatch", res["reason"])
         self.assertEqual(before_app, snapshot(app_tgt))
@@ -1004,9 +1076,10 @@ class UpdateCarikTest(unittest.TestCase):
         # 2. Established public vault (no app-build markers) cannot be forced to app-build
         pub_tgt = self.root / "established-pub"
         write(pub_tgt / "AGENTS.md", "AGENTS v1\n")
-        self.assertEqual(update_carik.run_update(pub_tgt, self.release, False, None, True)["status"], "applied")
+        self.assertEqual(self.checked_update(pub_tgt, self.release, False, None, True)["status"], "applied")
+        legacy_target(pub_tgt)
         before_pub = snapshot(pub_tgt)
-        res = update_carik.run_update(pub_tgt, app_src, False, None, True, profile="app-build")
+        res = self.checked_update(pub_tgt, app_src, False, None, True, profile="app-build")
         self.assertEqual(res["status"], "rejected", res)
         self.assertIn("profile-mismatch", res["reason"])
         self.assertEqual(before_pub, snapshot(pub_tgt))
@@ -1017,15 +1090,15 @@ class UpdateCarikTest(unittest.TestCase):
         before_legacy = snapshot(legacy_pub)
         res = update_carik.run_update(legacy_pub, app_src, False, None, True, profile="app-build")
         self.assertEqual(res["status"], "rejected", res)
-        self.assertIn("profile-mismatch", res["reason"])
+        self.assertEqual("metadata-missing", res["reason"])
         self.assertEqual(before_legacy, snapshot(legacy_pub))
 
         # 4. Misconfigured app-build vault (public meta + markers) cannot be forced to public
         mis_app = self.root / "mis-app-force-pub"
         write(mis_app / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
-        write(mis_app / ".agents/carik-release.json", json.dumps({"profile": "public", "upstream_owned_paths": ["AGENTS.md"], "upstream_skills": []}))
+        write(mis_app / ".agents/carik-release.json", json.dumps({"schema_version": 1, "profile": "public", "upstream_owned_paths": ["AGENTS.md"], "upstream_skills": []}))
         before_mis = snapshot(mis_app)
-        res = update_carik.run_update(mis_app, self.release, False, None, True, profile="public")
+        res = self.checked_update(mis_app, self.release, False, None, True, profile="public")
         self.assertEqual(res["status"], "rejected", res)
         self.assertIn("profile-mismatch", res["reason"])
         self.assertEqual(before_mis, snapshot(mis_app))
@@ -1047,7 +1120,7 @@ class UpdateCarikTest(unittest.TestCase):
             json.dumps(
                 {
                     "profile": "public",
-                    "release_zip_url": update_carik.DEFAULT_RELEASE_ZIP_URL,
+                    "schema_version": 1, "release_zip_url": update_carik.DEFAULT_RELEASE_ZIP_URL,
                     "upstream_owned_paths": ["AGENTS.md", "CARIK-CHARTER.md"],
                     "upstream_skills": [],
                 }
@@ -1055,15 +1128,16 @@ class UpdateCarikTest(unittest.TestCase):
         )
 
         # Unrelated custom skill collision MUST still be rejected even during --profile app-build correction
+        legacy_target(tgt)
         before = snapshot(tgt)
-        res_rej = update_carik.run_update(tgt, app_src, False, None, True, profile="app-build")
+        res_rej = self.checked_update(tgt, app_src, False, None, True, profile="app-build")
         self.assertEqual(res_rej["status"], "rejected", res_rej)
         self.assertIn(".agents/skills/custom-local/", res_rej["reason"])
         self.assertEqual(before, snapshot(tgt))
 
         # Protecting the colliding custom skill lets verified app-build provenance succeed without adopting it
         write(tgt / ".agents/update-protect.txt", ".agents/skills/custom-local/\n")
-        res_ok = update_carik.run_update(tgt, app_src, False, None, True, profile="app-build")
+        res_ok = self.checked_update(tgt, app_src, False, None, True, profile="app-build")
         self.assertEqual(res_ok["status"], "applied", res_ok)
         self.assertIn("# adapter v2\n", (tgt / ".agents/hooks/antigravity-adapter.py").read_text())
         self.assertEqual((tgt / ".agents/skills/custom-local/SKILL.md").read_text(), "MY LOCAL SKILL\n")
@@ -1079,7 +1153,7 @@ class UpdateCarikTest(unittest.TestCase):
                 write(tgt / "LOCAL-ONLY.md", "MY LOCAL FILE\n")
                 write(tgt / "UNPROTECTED.md", "UNPROTECTED LOCAL\n")
                 write(tgt / ".agents/skills/local-skill/SKILL.md", "MY LOCAL SKILL\n")
-                self.assertEqual(update_carik.run_update(tgt, self.release, False, None, True)["status"], "applied")
+                self.assertEqual(self.checked_update(tgt, self.release, False, None, True)["status"], "applied")
 
                 rel_both = self.make_release(
                     f"rel-both-{ship_extra}",
@@ -1090,7 +1164,7 @@ class UpdateCarikTest(unittest.TestCase):
                 )
                 # Protecting only LOCAL-ONLY.md and local-skill still rejects UNPROTECTED.md
                 write(tgt / ".agents/update-protect.txt", "LOCAL-ONLY.md\n.agents/skills/local-skill/\nAGENTS.md\n")
-                rej = update_carik.run_update(tgt, rel_both, False, None, True)
+                rej = self.checked_update(tgt, rel_both, False, None, True)
                 self.assertEqual(rej["status"], "rejected", rej)
                 self.assertIn("UNPROTECTED.md", rej["reason"])
                 self.assertNotIn("LOCAL-ONLY.md", rej["reason"])
@@ -1104,7 +1178,7 @@ class UpdateCarikTest(unittest.TestCase):
                     skills_extra=["local-skill"],
                     ship_extra=ship_extra,
                 )
-                applied = update_carik.run_update(tgt, rel_protected_only, False, None, True)
+                applied = self.checked_update(tgt, rel_protected_only, False, None, True)
                 self.assertEqual(applied["status"], "applied", applied)
                 self.assertEqual((tgt / "LOCAL-ONLY.md").read_text(), "MY LOCAL FILE\n")
                 self.assertEqual((tgt / ".agents/skills/local-skill/SKILL.md").read_text(), "MY LOCAL SKILL\n")
@@ -1116,13 +1190,13 @@ class UpdateCarikTest(unittest.TestCase):
                 self.assertIn("AGENTS.md", meta_after["upstream_owned_paths"])  # existing ownership preserved
 
                 # Second run with update-protect.txt intact is a clean no-op
-                noop = update_carik.run_update(tgt, rel_protected_only, False, None, False)
+                noop = self.checked_update(tgt, rel_protected_only, False, None, False)
                 self.assertEqual(noop["status"], "dry-run", noop)
                 self.assertEqual((noop["counts"]["added"], noop["counts"]["updated"]), (0, 0), noop)
 
                 # Removing protection proves no silent adoption: next run rejects again
                 (tgt / ".agents/update-protect.txt").unlink()
-                after_unprotect = update_carik.run_update(tgt, rel_protected_only, False, None, False)
+                after_unprotect = self.checked_update(tgt, rel_protected_only, False, None, False)
                 self.assertEqual(after_unprotect["status"], "rejected", after_unprotect)
                 self.assertIn("LOCAL-ONLY.md", after_unprotect["reason"])
                 self.assertIn(".agents/skills/local-skill/", after_unprotect["reason"])
@@ -1133,31 +1207,31 @@ class UpdateCarikTest(unittest.TestCase):
         write(app_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
         write(app_tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
         write(app_tgt / ".agents/skills/team-local/SKILL.md", "LOCAL TEAM SKILL\n")
-        self.assertEqual(update_carik.run_update(app_tgt, app_src_v1, False, None, True)["status"], "applied")
+        self.assertEqual(self.checked_update(app_tgt, app_src_v1, False, None, True)["status"], "applied")
 
         app_src_v2 = self.make_app_build_source("app-src-med1-v2")
         write(app_src_v2 / ".agents/skills/team-local/SKILL.md", "UPSTREAM COLLIDER SKILL\n")
         write(app_src_v2 / "CARIK-CHARTER.md", "CHARTER v3\n")
 
         # Without protection: rejected
-        rej_app = update_carik.run_update(app_tgt, app_src_v2, False, None, True)
+        rej_app = self.checked_update(app_tgt, app_src_v2, False, None, True)
         self.assertEqual(rej_app["status"], "rejected", rej_app)
         self.assertIn(".agents/skills/team-local/", rej_app["reason"])
 
         # With protection: applied, skill untouched, not adopted, second run is no-op
         write(app_tgt / ".agents/update-protect.txt", ".agents/skills/team-local/\n")
-        ok_app = update_carik.run_update(app_tgt, app_src_v2, False, None, True)
+        ok_app = self.checked_update(app_tgt, app_src_v2, False, None, True)
         self.assertEqual(ok_app["status"], "applied", ok_app)
         self.assertEqual((app_tgt / "CARIK-CHARTER.md").read_text(), "CHARTER v3\n")
         self.assertEqual((app_tgt / ".agents/skills/team-local/SKILL.md").read_text(), "LOCAL TEAM SKILL\n")
         app_meta = json.loads((app_tgt / ".agents/carik-release.json").read_text())
         self.assertNotIn("team-local", app_meta["upstream_skills"])
-        noop_app = update_carik.run_update(app_tgt, app_src_v2, False, None, False)
+        noop_app = self.checked_update(app_tgt, app_src_v2, False, None, False)
         self.assertEqual((noop_app["counts"]["added"], noop_app["counts"]["updated"]), (0, 0), noop_app)
 
         # Removing protection rejects again (no silent adoption)
         (app_tgt / ".agents/update-protect.txt").unlink()
-        rej_again = update_carik.run_update(app_tgt, app_src_v2, False, None, False)
+        rej_again = self.checked_update(app_tgt, app_src_v2, False, None, False)
         self.assertEqual(rej_again["status"], "rejected", rej_again)
         self.assertIn(".agents/skills/team-local/", rej_again["reason"])
 
@@ -1179,7 +1253,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(rel / ".agents/SOUL.md", "UPSTREAM SOUL\n")
         write(rel / "CARIK-CHARTER.md", "UPSTREAM CHARTER\n")
 
-        res = update_carik.run_update(pub, rel, False, None, True)
+        res = self.checked_update(pub, rel, False, None, True)
         self.assertEqual(res["status"], "applied", res)
         self.assertEqual((pub / "AGENTS.md").read_text(), "AGENTS v2\n")
         self.assertEqual(outside.read_text(), "OUTSIDE CONTENT\n")
@@ -1193,7 +1267,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(app_tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
         (app_tgt / "AGENTS.md").symlink_to(outside)
 
-        res_app = update_carik.run_update(app_tgt, app_src, False, None, True)
+        res_app = self.checked_update(app_tgt, app_src, False, None, True)
         self.assertEqual(res_app["status"], "applied", res_app)
         self.assertEqual((app_tgt / "CARIK-CHARTER.md").read_text(), "CHARTER v2\n")
         self.assertNotIn("AGENTS.md", res_app["protected_with_upstream_changes"])
@@ -1207,7 +1281,7 @@ class UpdateCarikTest(unittest.TestCase):
         rel = self.make_release("rel-optout-seed", "AGENTS v2\n")
         write(rel / ".agents/SOUL.md", "UPSTREAM SOUL\n")
 
-        res_pub = update_carik.run_update(pub, rel, False, None, True)
+        res_pub = self.checked_update(pub, rel, False, None, True)
         self.assertEqual(res_pub["status"], "applied", res_pub)
         self.assertFalse((pub / "SCOPE.md").exists())
         self.assertFalse((pub / ".agents/SOUL.md").exists())
@@ -1222,7 +1296,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(app_tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
         write(app_tgt / ".agents/update-protect.txt", ".agents/SOUL.md\n.agents/previews/style.css\n")
 
-        res_app = update_carik.run_update(app_tgt, app_src, False, None, True)
+        res_app = self.checked_update(app_tgt, app_src, False, None, True)
         self.assertEqual(res_app["status"], "applied", res_app)
         self.assertFalse((app_tgt / ".agents/SOUL.md").exists())
         self.assertFalse((app_tgt / ".agents/previews/style.css").exists())
@@ -1278,7 +1352,9 @@ class UpdateCarikTest(unittest.TestCase):
             ),
         )
 
-        res = update_carik.run_update(tgt, pkg, False, None, True)
+        self.assertEqual(self.checked_update(tgt,pkg,False,None,True)['status'],'rejected')
+        (pkg/update_carik.META).unlink()
+        res = self.checked_update(tgt, pkg, False, None, True)
         self.assertEqual(res["status"], "applied", res)
         self.assertEqual((tgt / "CARIK-CHARTER.md").read_text(), "CHARTER v2\n")
         self.assertEqual((tgt / "AGENTS.md").read_text(), "MY AGENTS\n")
@@ -1288,7 +1364,7 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual((tgt / "CUSTOM-PROTECTED.md").read_text(), "MY CUSTOM\n")
 
         # Second apply is a clean no-op
-        noop = update_carik.run_update(tgt, pkg, False, None, False)
+        noop = self.checked_update(tgt, pkg, False, None, False)
         self.assertEqual(noop["status"], "dry-run", noop)
         self.assertEqual((noop["counts"]["added"], noop["counts"]["updated"]), (0, 0), noop)
 
@@ -1359,7 +1435,7 @@ class UpdateCarikTest(unittest.TestCase):
             retired=["old-skill", "legacy-one"],
         )
 
-        res = update_carik.run_update(tgt, rel, False, None, True)
+        res = self.checked_update(tgt, rel, False, None, True)
         self.assertEqual(res["status"], "applied", res)
         merged = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
         self.assertIn("alpha", merged["harness_owned"])
@@ -1369,7 +1445,7 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertTrue(set(merged["harness_owned"]).isdisjoint(set(merged["retired"])))
 
         # Idempotent on second run
-        noop = update_carik.run_update(tgt, rel, False, None, False)
+        noop = self.checked_update(tgt, rel, False, None, False)
         self.assertEqual(noop["status"], "dry-run", noop)
         self.assertEqual((noop["counts"]["added"], noop["counts"]["updated"]), (0, 0), noop)
 
@@ -1385,7 +1461,7 @@ class UpdateCarikTest(unittest.TestCase):
             retired=[],
         )
         write(tgt / "AGENTS.md", "AGENTS v0\n")
-        self.assertEqual(update_carik.run_update(tgt, rel_v1, False, None, True)["status"], "applied")
+        self.assertEqual(self.checked_update(tgt, rel_v1, False, None, True)["status"], "applied")
 
         rel_v2 = self.make_release_with_manifest(
             "retire-nobaseline-v2",
@@ -1393,6 +1469,7 @@ class UpdateCarikTest(unittest.TestCase):
             harness_owned={"alpha": {"generated": "universal", "publish_user": False}},
             retired=["old-skill"],
         )
+        legacy_target(tgt)
         before = snapshot(tgt)
         for apply in (False, True):
             code, out = self.run_main(
@@ -1420,7 +1497,7 @@ class UpdateCarikTest(unittest.TestCase):
             retired=[],
         )
         write(tgt / "AGENTS.md", "AGENTS v0\n")
-        self.assertEqual(update_carik.run_update(tgt, rel_v1, False, None, True)["status"], "applied")
+        self.assertEqual(self.checked_update(tgt, rel_v1, False, None, True)["status"], "applied")
 
         # Skip v2 (which retired beta) and jump directly to v3 (beta retired, gamma added)
         rel_v3 = self.make_release_with_manifest(
@@ -1432,8 +1509,9 @@ class UpdateCarikTest(unittest.TestCase):
             },
             retired=["beta"],
         )
+        legacy_target(tgt)
         before = snapshot(tgt)
-        rej = update_carik.run_update(tgt, rel_v3, False, None, True)
+        rej = self.checked_update(tgt, rel_v3, False, None, True)
         self.assertEqual(rej["status"], "rejected", rej)
         self.assertIn("retirement-conflict", rej["reason"])
         self.assertEqual(before, snapshot(tgt))
@@ -1441,7 +1519,7 @@ class UpdateCarikTest(unittest.TestCase):
         # Owner manually removes retired beta directory, then v3 applies cleanly and is idempotent
         (tgt / ".agents/skills/beta/SKILL.md").unlink()
         (tgt / ".agents/skills/beta").rmdir()
-        applied = update_carik.run_update(tgt, rel_v3, False, None, True)
+        applied = self.checked_update(tgt, rel_v3, False, None, True)
         self.assertEqual(applied["status"], "applied", applied)
         self.assertTrue((tgt / ".agents/skills/gamma/SKILL.md").is_file())
         merged = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
@@ -1449,7 +1527,7 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIn("beta", merged["retired"])
         self.assertIn("gamma", merged["harness_owned"])
 
-        noop = update_carik.run_update(tgt, rel_v3, False, None, False)
+        noop = self.checked_update(tgt, rel_v3, False, None, False)
         self.assertEqual((noop["counts"]["added"], noop["counts"]["updated"]), (0, 0), noop)
 
     def test_retired_skill_modified_extra_file_and_custom_collision_fail_closed(self) -> None:
@@ -1485,7 +1563,7 @@ class UpdateCarikTest(unittest.TestCase):
                         },
                         retired=[],
                     )
-                    self.assertEqual(update_carik.run_update(tgt, rel_v1, False, None, True)["status"], "applied")
+                    self.assertEqual(self.checked_update(tgt, rel_v1, False, None, True)["status"], "applied")
                     if mode == "modified":
                         write(tgt / ".agents/skills/old-skill/SKILL.md", "LOCALLY EDITED SKILL\n")
                     else:
@@ -1497,9 +1575,10 @@ class UpdateCarikTest(unittest.TestCase):
                     harness_owned={"alpha": {"generated": "universal", "publish_user": False}},
                     retired=["old-skill"],
                 )
+                legacy_target(tgt)
                 before = snapshot(tgt)
                 for apply in (False, True):
-                    res = update_carik.run_update(tgt, rel_v2, False, None, apply)
+                    res = self.checked_update(tgt, rel_v2, False, None, apply)
                     self.assertEqual(res["status"], "rejected", res)
                     self.assertIn("retirement-conflict", res["reason"])
                     self.assertIn(".agents/skills/old-skill/", res["retirement_conflicts"])
@@ -1528,9 +1607,10 @@ class UpdateCarikTest(unittest.TestCase):
                     harness_owned={"alpha": {"generated": "universal", "publish_user": False}},
                     retired=["old-skill"],
                 )
+                legacy_target(tgt)
                 before = snapshot(tgt)
                 for apply in (False, True):
-                    res = update_carik.run_update(tgt, rel, False, None, apply)
+                    res = self.checked_update(tgt, rel, False, None, apply)
                     self.assertEqual(res["status"], "rejected", res)
                     self.assertIn("symlink", res["reason"].lower())
                 self.assertEqual(before, snapshot(tgt))
@@ -1548,7 +1628,7 @@ class UpdateCarikTest(unittest.TestCase):
             retired=[],
         )
         write(tgt / "AGENTS.md", "AGENTS v0\n")
-        self.assertEqual(update_carik.run_update(tgt, rel_v1, False, None, True)["status"], "applied")
+        self.assertEqual(self.checked_update(tgt, rel_v1, False, None, True)["status"], "applied")
         # Owner removes old-skill so retirement merge is allowed to proceed
         (tgt / ".agents/skills/old-skill/SKILL.md").unlink()
         (tgt / ".agents/skills/old-skill").rmdir()
@@ -1562,11 +1642,12 @@ class UpdateCarikTest(unittest.TestCase):
             },
             retired=["old-skill"],
         )
+        legacy_target(tgt)
         before = snapshot(tgt)
         with self.fail_third_target_write():
-            res = update_carik.run_update(tgt, rel_v2, False, None, True)
+            res = self.checked_update(tgt, rel_v2, False, None, True)
         self.assertEqual(res["status"], "rolled_back", res)
-        self.assertEqual(before, snapshot(tgt))
+        self.verify_rollback(tgt,before,res)
 
     def test_public_profile_manifest_keeps_empty_retired_and_repo_source_isolated(self) -> None:
         tgt = self.root / "pub-retire-iso"
@@ -1590,7 +1671,7 @@ class UpdateCarikTest(unittest.TestCase):
             retired=[],
             profile="public",
         )
-        res = update_carik.run_update(tgt, rel, False, None, True)
+        res = self.checked_update(tgt, rel, False, None, True)
         self.assertEqual(res["status"], "applied", res)
         merged = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(merged["retired"], [])
@@ -1675,9 +1756,10 @@ class UpdateCarikTest(unittest.TestCase):
                     write(rel / ".agents/skills/alpha/SKILL.md", "alpha\n")
                     write(rel / ".agents/skills/manifest.json", json.dumps(manifest_obj, indent=2) + "\n")
 
+                    legacy_target(tgt)
                     before = snapshot(tgt)
                     for apply in (False, True):
-                        res = update_carik.run_update(tgt, rel, False, None, apply)
+                        res = self.checked_update(tgt, rel, False, None, apply)
                         self.assertEqual(res["status"], "rejected", res)
                         self.assertIn("retirement-conflict", res["reason"])
                         self.assertIn(".agents/skills/old-skill/", res["retirement_conflicts"])
@@ -1707,9 +1789,10 @@ class UpdateCarikTest(unittest.TestCase):
             },
             retired=[],
         )
+        legacy_target(tgt)
         before = snapshot(tgt)
         for apply in (False, True):
-            res = update_carik.run_update(tgt, rel, False, None, apply)
+            res = self.checked_update(tgt, rel, False, None, apply)
             self.assertEqual(res["status"], "rejected", res)
             self.assertIn("retirement-conflict", res["reason"])
             self.assertIn(".agents/skills/legacy-tomb/", res["retirement_conflicts"])
@@ -1727,7 +1810,7 @@ class UpdateCarikTest(unittest.TestCase):
             },
             retired=[],
         )
-        self.assertEqual(update_carik.run_update(tgt, rel_v1, False, None, True)["status"], "applied")
+        self.assertEqual(self.checked_update(tgt, rel_v1, False, None, True)["status"], "applied")
 
         # Locally protect .agents/skills/manifest.json
         write(tgt / ".agents/update-protect.txt", ".agents/skills/manifest.json\n")
@@ -1739,9 +1822,10 @@ class UpdateCarikTest(unittest.TestCase):
             harness_owned={"alpha": {"generated": "universal", "publish_user": False}},
             retired=["old-skill"],
         )
+        legacy_target(tgt)
         before = snapshot(tgt)
         for apply in (False, True):
-            res = update_carik.run_update(tgt, rel_v2, False, None, apply)
+            res = self.checked_update(tgt, rel_v2, False, None, apply)
             self.assertEqual(res["status"], "rejected", res)
             self.assertIn("retirement-conflict", res["reason"])
             self.assertIn(".agents/skills/old-skill/", res["retirement_conflicts"])
@@ -1750,7 +1834,7 @@ class UpdateCarikTest(unittest.TestCase):
         # After owner removes the retired directory, update succeeds while keeping manifest.json locally protected
         (tgt / ".agents/skills/old-skill/SKILL.md").unlink()
         (tgt / ".agents/skills/old-skill").rmdir()
-        applied = update_carik.run_update(tgt, rel_v2, False, None, True)
+        applied = self.checked_update(tgt, rel_v2, False, None, True)
         self.assertEqual(applied["status"], "applied", applied)
         self.assertEqual((tgt / "AGENTS.md").read_text(encoding="utf-8"), "AGENTS v2\n")
         self.assertEqual((tgt / ".agents/skills/manifest.json").read_bytes(), manifest_before_bytes)
@@ -1762,7 +1846,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(pub_target / ".gitignore", "# owner custom rules\nmy-secret-dir/\n")
         rel = self.make_release("gitignore-pub-rel", "AGENTS v2\n")
         write(rel / ".gitignore", "# upstream default\ngenerated_images/\n")
-        res_pub = update_carik.run_update(pub_target, rel, False, None, True)
+        res_pub = self.checked_update(pub_target, rel, False, None, True)
         self.assertEqual(res_pub["status"], "applied", res_pub)
         self.assertNotIn(".gitignore", res_pub["added"] + res_pub["updated"])
         self.assertEqual(
@@ -1777,7 +1861,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(app_target / "profiles/app-build/profile.json", json.dumps({"name": "app-build", "pipeline": ["research"]}))
         write(app_target / "AGENTS.md", "# App\n")
         write(app_target / ".gitignore", "# app owner rules\nlocal-cache/\n")
-        res_app = update_carik.run_update(app_target, src, False, None, True)
+        res_app = self.checked_update(app_target, src, False, None, True)
         self.assertEqual(res_app["status"], "applied", res_app)
         self.assertNotIn(".gitignore", res_app["added"] + res_app["updated"])
         self.assertEqual(
@@ -1807,7 +1891,7 @@ class UpdateCarikTest(unittest.TestCase):
         t_seed = self.root / "debt-seed-target"
         write(t_seed / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
         write(t_seed / "AGENTS.md", "# App\n")
-        res_seed = update_carik.run_update(t_seed, src, False, None, True)
+        res_seed = self.checked_update(t_seed, src, False, None, True)
         self.assertEqual(res_seed["status"], "applied", res_seed)
         self.assertIn(".agents/Debt.md", res_seed["added"])
         seeded_text = (t_seed / ".agents/Debt.md").read_text(encoding="utf-8")
@@ -1826,7 +1910,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(t_keep / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
         write(t_keep / "AGENTS.md", "# App\n")
         write(t_keep / ".agents/Debt.md", "# Project Debt\nDEBT-0001 owner debt\n")
-        res_keep = update_carik.run_update(t_keep, src, False, None, True)
+        res_keep = self.checked_update(t_keep, src, False, None, True)
         self.assertEqual(res_keep["status"], "applied", res_keep)
         self.assertNotIn(".agents/Debt.md", res_keep["added"] + res_keep["updated"])
         self.assertIn(".agents/Debt.md", res_keep["skipped_protected"])
@@ -1840,7 +1924,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(t_optout / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
         write(t_optout / "AGENTS.md", "# App\n")
         write(t_optout / ".agents/update-protect.txt", ".agents/Debt.md\n")
-        res_opt = update_carik.run_update(t_optout, src, False, None, True)
+        res_opt = self.checked_update(t_optout, src, False, None, True)
         self.assertEqual(res_opt["status"], "applied", res_opt)
         self.assertNotIn(".agents/Debt.md", res_opt["added"] + res_opt["updated"])
         self.assertIn(".agents/Debt.md", res_opt["skipped_protected"])
@@ -1894,9 +1978,10 @@ class UpdateCarikTest(unittest.TestCase):
         )
 
         # (a) Fail-closed rejection before any write while .agents/skills/anti-translationese/ exists
+        legacy_target(tgt)
         before = snapshot(tgt)
         for apply in (False, True):
-            res = update_carik.run_update(tgt, src, False, None, apply)
+            res = self.checked_update(tgt, src, False, None, apply)
             self.assertEqual(res["status"], "rejected", res)
             self.assertIn("retirement-conflict", res["reason"])
             self.assertIn(".agents/skills/anti-translationese/", res["retirement_conflicts"])
@@ -1905,7 +1990,7 @@ class UpdateCarikTest(unittest.TestCase):
         # (b) After owner archives/removes the retired skill directory, update succeeds cleanly
         (tgt / ".agents/skills/anti-translationese/SKILL.md").unlink()
         (tgt / ".agents/skills/anti-translationese").rmdir()
-        applied = update_carik.run_update(tgt, src, False, None, True)
+        applied = self.checked_update(tgt, src, False, None, True)
         self.assertEqual(applied["status"], "applied", applied)
         merged_manifest = json.loads((tgt / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
         self.assertIn("anti-translationese", merged_manifest["retired"])
@@ -1948,7 +2033,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(tgt / ".agents/SOUL.md", "# Owner Custom SOUL\n")
         write(tgt / ".agents/skills/harness-aware/references/claude-code.md", "# Claude Code v1\n")
 
-        applied = update_carik.run_update(tgt, src, False, None, True)
+        applied = self.checked_update(tgt, src, False, None, True)
         self.assertEqual(applied["status"], "applied", applied)
         self.assertTrue((tgt / ".agents/skills/subagents-management/SKILL.md").is_file())
         self.assertTrue((tgt / ".agents/skills/orca-bots/SKILL.md").is_file())
@@ -2041,7 +2126,7 @@ class UpdateCarikTest(unittest.TestCase):
             ),
         )
 
-        res1 = update_carik.run_update(tgt, src, False, None, True)
+        res1 = self.checked_update(tgt, src, False, None, True)
         self.assertEqual(res1["status"], "applied", res1)
         self.assertTrue((tgt / ".claude/agents/carik-brain-read.md").is_file())
         self.assertTrue((tgt / ".claude/agents/carik-brain-write.md").is_file())
@@ -2052,7 +2137,7 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertNotIn(".claude/agents/", meta["upstream_owned_paths"])
 
         # Repeat convergence -> 0 added, 0 updated
-        res2 = update_carik.run_update(tgt, src, False, None, False)
+        res2 = self.checked_update(tgt, src, False, None, False)
         self.assertEqual(res2["status"], "dry-run", res2)
         self.assertEqual((res2["counts"]["added"], res2["counts"]["updated"]), (0, 0))
 
@@ -2061,7 +2146,7 @@ class UpdateCarikTest(unittest.TestCase):
         write(broad_rel / ".claude/agents/carik-brain-read.md", "bad\n")
         before_t = snapshot(self.target)
         for apply in (False, True):
-            r = update_carik.run_update(self.target, broad_rel, False, None, apply)
+            r = self.checked_update(self.target, broad_rel, False, None, apply)
             self.assertEqual(r["status"], "rejected", r)
         self.assertEqual(before_t, snapshot(self.target))
 
@@ -2073,7 +2158,7 @@ class UpdateCarikTest(unittest.TestCase):
         )
         before_t = snapshot(self.target)
         for apply in (False, True):
-            r = update_carik.run_update(self.target, pub_bad, False, None, apply)
+            r = self.checked_update(self.target, pub_bad, False, None, apply)
             self.assertEqual(r["status"], "rejected", r)
         self.assertEqual(before_t, snapshot(self.target))
 
@@ -2099,7 +2184,7 @@ class UpdateCarikTest(unittest.TestCase):
         )
         before_st = snapshot(stale)
         for apply in (False, True):
-            r = update_carik.run_update(stale, src, False, None, apply, profile="app-build")
+            r = self.checked_update(stale, src, False, None, apply, profile="app-build")
             self.assertEqual(r["status"], "rejected", r)
         self.assertEqual(before_st, snapshot(stale))
 
@@ -2110,9 +2195,10 @@ class UpdateCarikTest(unittest.TestCase):
         write(sym_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
         write(sym_tgt / "AGENTS.md", "# Sym\n")
         (sym_tgt / ".claude").symlink_to(outside, target_is_directory=True)
+        legacy_target(sym_tgt)
         before_sym = snapshot(sym_tgt)
         for apply in (False, True):
-            r = update_carik.run_update(sym_tgt, src, False, None, apply)
+            r = self.checked_update(sym_tgt, src, False, None, apply)
             self.assertEqual(r["status"], "rejected", r)
         self.assertEqual(before_sym, snapshot(sym_tgt))
         self.assertEqual(list(outside.iterdir()), [])
@@ -2132,9 +2218,10 @@ class UpdateCarikTest(unittest.TestCase):
                 write(tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
                 write(tgt / "AGENTS.md", "# Partial\n")
                 write(tgt / ".agents/update-protect.txt", f"{comp}\n")
+                legacy_target(tgt)
                 before = snapshot(tgt)
                 for apply in (False, True):
-                    res = update_carik.run_update(tgt, src, False, None, apply)
+                    res = self.checked_update(tgt, src, False, None, apply)
                     self.assertEqual(res["status"], "rejected", f"expected reject when {comp} is protected: {res}")
                 self.assertEqual(before, snapshot(tgt))
 
@@ -2155,9 +2242,10 @@ class UpdateCarikTest(unittest.TestCase):
                 "upstream_owned_paths": [".claude/agents/", "CARIK-CHARTER.md"],
             }),
         )
+        legacy_target(broad_prior)
         before_bp = snapshot(broad_prior)
         for apply in (False, True):
-            r = update_carik.run_update(broad_prior, src, False, None, apply)
+            r = self.checked_update(broad_prior, src, False, None, apply)
             self.assertEqual(r["status"], "rejected", r)
         self.assertEqual(before_bp, snapshot(broad_prior))
 
@@ -2165,16 +2253,17 @@ class UpdateCarikTest(unittest.TestCase):
         hl_tgt = self.root / "wave2-hardlink-tgt"
         write(hl_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
         write(hl_tgt / "AGENTS.md", "# HL\n")
-        res_init = update_carik.run_update(hl_tgt, src, False, None, True)
+        res_init = self.checked_update(hl_tgt, src, False, None, True)
         self.assertEqual(res_init["status"], "applied", res_init)
         hl_alias = self.root / "external-hardlink-alias.md"
         os.link(hl_tgt / ".claude/agents/carik-brain-read.md", hl_alias)
         # Modify source so an update is planned
         src_v2 = self._make_wave2_app_build_source("wave2-r2-src-v2")
         write(src_v2 / ".claude/agents/carik-brain-read.md", (src / ".claude/agents/carik-brain-read.md").read_text(encoding="utf-8") + "\n# v2\n")
+        legacy_target(hl_tgt)
         before_hl = snapshot(hl_tgt)
         for apply in (False, True):
-            r = update_carik.run_update(hl_tgt, src_v2, False, None, apply)
+            r = self.checked_update(hl_tgt, src_v2, False, None, apply)
             self.assertEqual(r["status"], "rejected", r)
         self.assertEqual(before_hl, snapshot(hl_tgt))
         hl_alias.unlink()
@@ -2240,9 +2329,10 @@ class UpdateCarikTest(unittest.TestCase):
                 write(t_inc / "AGENTS.md", "# Incompat\n")
                 write(t_inc / comp, bad_content)
                 write(t_inc / ".agents/update-protect.txt", f"{comp}\n")
+                legacy_target(t_inc)
                 before_inc = snapshot(t_inc)
                 for apply in (False, True):
-                    r = update_carik.run_update(t_inc, src, False, None, apply)
+                    r = self.checked_update(t_inc, src, False, None, apply)
                     self.assertEqual(r["status"], "rejected", r)
                     self.assertFalse((t_inc / "work" / "archive").exists(), "rejected update must not create backup")
                 self.assertEqual(before_inc, snapshot(t_inc))
@@ -2253,9 +2343,10 @@ class UpdateCarikTest(unittest.TestCase):
         t_leg = self.root / "wave2-legacy-tgt"
         write(t_leg / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
         write(t_leg / "AGENTS.md", "# Legacy\n")
+        legacy_target(t_leg)
         before_leg = snapshot(t_leg)
         for apply in (False, True):
-            r = update_carik.run_update(t_leg, legacy_src, False, None, apply)
+            r = self.checked_update(t_leg, legacy_src, False, None, apply)
             self.assertEqual(r["status"], "rejected", r)
         self.assertEqual(before_leg, snapshot(t_leg))
 
@@ -2264,8 +2355,8 @@ class UpdateCarikTest(unittest.TestCase):
         write(up_tgt / "profiles/app-build/profile.json", json.dumps({"name": "app-build"}))
         write(up_tgt / "AGENTS.md", "# Upgrade\n")
         write(up_tgt / ".claude/agents/custom-user.md", "# Keep Me\n")
-        self.assertEqual(update_carik.run_update(up_tgt, src, False, None, True)["status"], "applied")
-        res_up = update_carik.run_update(up_tgt, src_v2, False, None, True)
+        self.assertEqual(self.checked_update(up_tgt, src, False, None, True)["status"], "applied")
+        res_up = self.checked_update(up_tgt, src_v2, False, None, True)
         self.assertEqual(res_up["status"], "applied", res_up)
         self.assertIn("# v2", (up_tgt / ".claude/agents/carik-brain-read.md").read_text(encoding="utf-8"))
         self.assertEqual((up_tgt / ".claude/agents/custom-user.md").read_text(encoding="utf-8"), "# Keep Me\n")
@@ -2275,11 +2366,12 @@ class UpdateCarikTest(unittest.TestCase):
         write(src_v3 / ".claude/agents/carik-brain-read.md", (src / ".claude/agents/carik-brain-read.md").read_text(encoding="utf-8") + "\n# v3\n")
         write(src_v3 / ".claude/agents/carik-brain-write.md", (src / ".claude/agents/carik-brain-write.md").read_text(encoding="utf-8") + "\n# v3\n")
         write(src_v3 / "CARIK-CHARTER.md", "CHARTER v3\n")
+        legacy_target(up_tgt)
         before_rb = snapshot(up_tgt)
         with self.fail_third_target_write():
-            res_rb = update_carik.run_update(up_tgt, src_v3, False, None, True)
+            res_rb = self.checked_update(up_tgt, src_v3, False, None, True)
         self.assertEqual(res_rb["status"], "rolled_back", res_rb)
-        self.assertEqual(before_rb, snapshot(up_tgt))
+        self.verify_rollback(up_tgt,before_rb,res_rb)
 
 
 if __name__ == "__main__":

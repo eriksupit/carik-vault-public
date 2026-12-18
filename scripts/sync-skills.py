@@ -606,10 +606,18 @@ def build_plugin(root, output, skill_set):
     skills = canonical(root)
     factory = local(root, 'work/build/carik-manifest.json')
     overrides = []
+    version = None
     if skill_set == 'public':
+        if local(root, '.agents/carik-release.json').exists():
+            raise ValueError('public plugin requires a factory checkout')
         if not factory.is_file():
             raise ValueError('public plugin requires work/build/carik-manifest.json')
         spec = json.loads(factory.read_bytes())
+        version = spec.get('release_version')
+        if (type(spec.get('schema_version')) is not int or spec['schema_version'] != 1
+                or not isinstance(version, str)
+                or not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', version)):
+            raise ValueError('invalid schema_version or release_version')
         skills = {name: skills[name] for name in spec['skills']}
         overrides = spec['skill_overrides']
     payload = {f'skills/{name}/{rel}': raw for name, folder in skills.items()
@@ -627,8 +635,9 @@ def build_plugin(root, output, skill_set):
             if re.search(r'<[^>]+>', description):
                 raise ValueError(f'{name}: description cannot contain XML tags')
     pairs = sorted((name, digest(raw)) for name, raw in payload.items())
-    date = (release_date(root) or '00000000').replace('-', '')
-    version = f'1.0.0-{date}.g{digest(json.dumps(pairs).encode())[:7]}'
+    build_digest = digest(json.dumps(pairs).encode())[:7]
+    if version is None:
+        version = f'0.0.0-local.{build_digest}'
     payload['.claude-plugin/plugin.json'] = json.dumps(dict(name='carik-vault', version=version,
         description='Portable Carik Vault skills bundle for Claude Cowork.')).encode()
     parent = (root / output).parent.resolve()
@@ -643,10 +652,10 @@ def build_plugin(root, output, skill_set):
             for name, raw in sorted(payload.items()):
                 info = zipfile.ZipInfo(name, (2026, 12, 2, 0, 0, 0))
                 info.create_system = 3
-                info.external_attr = 0o100644 << 16
-                z.writestr(info, raw, compress_type=zipfile.ZIP_DEFLATED)
+                info.external_attr = (0o100755 if name.endswith(('.sh', '.py')) else 0o100644) << 16
+                z.writestr(info, raw, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
         archive.replace(output)
-    print(f'{output} version={version} sha256={hashlib.sha256(output.read_bytes()).hexdigest()}')
+    print(f'{output} version={version} build_digest={build_digest} sha256={hashlib.sha256(output.read_bytes()).hexdigest()}')
     return 0
 
 
