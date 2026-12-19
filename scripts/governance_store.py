@@ -49,6 +49,7 @@ CANONICAL_LESSON_INC_RE = re.compile(
     re.ASCII,
 )
 OCCURRENCE_LINE_RE = re.compile(r"^[ \t]*Occurrence:[ \t]*(.*)$", re.MULTILINE)
+RECURRENCE_LINE_RE = re.compile(r"^[ \t]*Recurrence:[ \t]*(.*)$", re.MULTILINE)
 DEBT_HEADING_RE = re.compile(r"^## (DEBT-([0-9]{4}))$", re.ASCII)
 DEBT_ARCHIVE_FILENAME_RE = re.compile(r"^(DEBT-([0-9]{4}))\.md$", re.ASCII)
 DEBT_FIELDS = ("status", "origin", "summary", "unblock_condition", "source_evidence", "resolved_by")
@@ -1562,6 +1563,10 @@ def _parse_incident_record(path: Path) -> tuple[str, str, str]:
         raise StoreError("AMBIGUOUS_OCCURRENCE_REF", path, f"multiple Occurrence: lines in ## WHEN ({len(raw_occ)})")
     if len(raw_occ) == 1 and not raw_occ[0]:
         raise StoreError("INVALID_OCCURRENCE_REF", path, "empty Occurrence: reference in ## WHEN")
+    # Recurrence: lines log later events of the same rule; any count is allowed, but each needs a value.
+    # They never feed occurrence_ref, so they never take part in INCIDENT_DUPLICATE_OCCURRENCE.
+    if any(not m.group(1).strip() for m in RECURRENCE_LINE_RE.finditer(when_body)):
+        raise StoreError("INVALID_RECURRENCE_REF", path, "empty Recurrence: reference in ## WHEN")
     occ_ref = raw_occ[0] if raw_occ else ""
     return expected_id, status, h1s[0], occ_ref, tclass, frozenset(meta.keys())
 

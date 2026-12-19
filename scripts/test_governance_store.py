@@ -1018,6 +1018,54 @@ class WaveAT1IncidentAndLockTest(unittest.TestCase):
         # Serialized: either a completes before b enters, or b completes before a enters
         self.assertIn(events, (["enter-a", "exit-a", "enter-b", "exit-b"], ["enter-b", "exit-b", "enter-a", "exit-a"]))
 
+    def test_recurrence_lines_accepted_and_never_counted_as_duplicate_occurrence(self) -> None:
+        inc_dir = self.root / ".agents/incidents"
+        inc_dir.mkdir(parents=True)
+
+        def record(inc_id: str, title: str, when_lines: str) -> str:
+            return (
+                f"---\nid: {inc_id}\nstatus: active\ntrigger_class: rule_only\n---\n\n# {title}\n\n"
+                f"## WHEN\n\nA recurring mistake occurs.\n{when_lines}\n## DO\n\nD\n\n## VERIFY\n\nV\n"
+            )
+
+        # One Occurrence: plus N Recurrence: lines is accepted; shared Recurrence: values never collide.
+        (inc_dir / "INC-0001-first.md").write_text(
+            record(
+                "INC-0001",
+                "First",
+                "Occurrence: 2026-12-16 s1\nRecurrence: 2026-12-17 s2\nRecurrence: 2026-12-18 s3\n",
+            ),
+            encoding="utf-8",
+        )
+        (inc_dir / "INC-0002-second.md").write_text(
+            record("INC-0002", "Second", "Occurrence: 2026-12-16 s9\nRecurrence: 2026-12-17 s2\n"),
+            encoding="utf-8",
+        )
+        # Zero Recurrence: lines stays valid.
+        (inc_dir / "INC-0003-third.md").write_text(
+            record("INC-0003", "Third", "Occurrence: 2026-12-16 s10\n"),
+            encoding="utf-8",
+        )
+        self.cli("refresh-incidents")
+        res_ok = self.cli("check-incidents")
+        self.assertNotIn("INCIDENT_DUPLICATE_OCCURRENCE", res_ok.stdout)
+        self.assertNotIn("RECURRENCE_REF", res_ok.stdout)
+
+        # Two Occurrence: lines still fail closed.
+        (inc_dir / "INC-0004-two-occ.md").write_text(
+            record("INC-0004", "Two occ", "Occurrence: 2026-12-16 a\nOccurrence: 2026-12-17 b\nRecurrence: 2026-12-18 c\n"),
+            encoding="utf-8",
+        )
+        self.assertIn("AMBIGUOUS_OCCURRENCE_REF", self.cli("check-incidents", ok=False).stdout)
+        (inc_dir / "INC-0004-two-occ.md").unlink()
+
+        # An empty Recurrence: value fails closed and never captures the next line.
+        (inc_dir / "INC-0004-empty-rec.md").write_text(
+            record("INC-0004", "Empty rec", "Occurrence: 2026-12-16 a\nRecurrence:\nOrdinary prose line.\n"),
+            encoding="utf-8",
+        )
+        self.assertIn("INVALID_RECURRENCE_REF", self.cli("check-incidents", ok=False).stdout)
+
 
 class WaveAT2DebtArchiveTest(unittest.TestCase):
     def setUp(self) -> None:

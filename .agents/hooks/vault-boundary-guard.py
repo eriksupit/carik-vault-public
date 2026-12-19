@@ -1094,12 +1094,120 @@ def _parse_cli_mode() -> tuple[bool, str]:
     return interactive, runtime
 
 
+INTERPRETER_ARG_FLAGS = {"-W", "-X", "-I", "--include", "-r", "--require"}
+
+
+def _expand_home_and_pwd(tok: str, current_dir: Path) -> str:
+    return (
+        tok.replace("${HOME}", str(Path.home()))
+        .replace("$HOME", str(Path.home()))
+        .replace("~", str(Path.home()))
+        .replace("${PWD}", str(current_dir))
+        .replace("$PWD", str(current_dir))
+        .replace("$(pwd)", str(current_dir))
+        .replace("`pwd`", str(current_dir))
+    )
+
+
+def _interpreter_script_token(tokens: list[str]) -> str:
+    """Return the script operand of `<interpreter> [flags] <script> ...`, or "" (e.g. `python3 -m mod`)."""
+    index = 1
+    while index < len(tokens):
+        tok = tokens[index]
+        if tok == "-m":
+            return ""
+        if tok == "--":
+            return tokens[index + 1] if index + 1 < len(tokens) else ""
+        if tok in INTERPRETER_ARG_FLAGS:
+            index += 2
+            continue
+        if tok.startswith("-"):
+            index += 1
+            continue
+        return tok
+    return ""
+
+
+def _vault_local_twin(script_path: str) -> str | None:
+    """Map `<anywhere>/skills/<name>/<rest>` to this vault's own copy, when one exists."""
+    match = re.search(r"/skills/([^/]+)/(.+)$", script_path.replace("\\", "/"))
+    if not match:
+        return None
+    try:
+        vault_root = VAULT.resolve()
+        for base in (".agents/skills", ".claude/skills"):
+            rel = f"{base}/{match.group(1)}/{match.group(2)}"
+            candidate = VAULT / rel
+            if not candidate.is_file() or candidate.is_symlink():
+                continue
+            resolved = candidate.resolve()
+            if resolved == vault_root or vault_root not in resolved.parents:
+                continue  # a `..` in the operand must never point the hint outside the vault
+            return resolved.relative_to(vault_root).as_posix()
+    except (OSError, ValueError, RuntimeError):
+        # e.g. ENAMETOOLONG from an attacker-padded operand on Python <= 3.13: no hint, never a crash.
+        return None
+    return None
+
+
+def _external_execution_message(
+    offenders: list[str],
+    exec_external: list[tuple[str, str]],
+    deferred_external: list[str],
+    command: str,
+) -> str | None:
+    """Label a denial as EXECUTION only when every offender is an external interpreter script operand.
+
+    The allow/deny decision is unchanged; this only selects the message. The WRITES label is kept
+    when the command names any non-script external path, when a script path is itself a write
+    target (redirect, copy destination, mutating command), or when a script path appears anywhere
+    in the command besides its own interpreter operand (e.g. `curl -o`, `python3 f.py f.py`).
+    """
+    if not exec_external:
+        return None
+
+    def _norm(p: str) -> str:
+        return os.path.normpath(os.path.expanduser(p.strip("'\"")))
+
+    scripts = {_norm(path): (interp, path) for interp, path in exec_external}
+    if any(_norm(o) not in scripts for o in offenders):
+        return None
+    if any(_norm(d) in scripts for d in deferred_external):
+        return None
+    mentions: dict[str, int] = {key: 0 for key in scripts}
+    for segment in SEGMENT_SPLIT.split(command):
+        try:
+            tokens = shlex.split(segment)
+        except ValueError:
+            return None
+        for tok in tokens:
+            for piece in re.split(r"[<>=]", tok):
+                if not piece:
+                    continue
+                expanded_piece = _expand_home_and_pwd(piece, VAULT)
+                if not os.path.isabs(expanded_piece):
+                    expanded_piece = str(VAULT / expanded_piece)
+                key = _norm(expanded_piece)
+                if key in mentions:
+                    mentions[key] += 1
+    if any(count != 1 for count in mentions.values()):
+        return None
+    lines = ["Blocked: this tool call EXECUTES a script outside the vault; the guard cannot verify what that script writes."]
+    for interp, path in scripts.values():
+        lines.append(f"  {path}")
+        twin = _vault_local_twin(path)
+        if twin:
+            lines.append(f"  This vault ships its own copy. Run it instead: {interp} {twin}")
+    return "\n".join(lines) + "\n"
+
+
 def _handle_external_write(
     targets: list[str],
     payload: dict,
     interactive: bool,
     runtime: str,
     deny_message: str,
+    ask_action: str = "menulis ke folder",
 ) -> int:
     """Apply hard-deny or interactive-approval policy for external write targets."""
     if not interactive or not targets or any(_is_sensitive_external_path(t) for t in targets):
@@ -1123,7 +1231,7 @@ def _handle_external_write(
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "ask",
                 "permissionDecisionReason": (
-                    f"Agen ingin menulis ke folder di luar vault ({target_label}). "
+                    f"Agen ingin {ask_action} di luar vault ({target_label}). "
                     "Klik Allow jika Anda mengizinkan tindakan ini."
                 ),
             }
@@ -1202,6 +1310,7 @@ def main() -> int:
             current_dir = VAULT
             prefixes = allowed_prefixes()
             deferred_external: list[str] = []
+            exec_external: list[tuple[str, str]] = []
             for segment in SEGMENT_SPLIT.split(command):
                 # Evaluate shell redirections within this segment against current_dir
                 for target in REDIRECT_TARGET.findall(segment):
@@ -1348,6 +1457,12 @@ def main() -> int:
                                 return 2
                             if expanded_tok not in deferred_external:
                                 deferred_external.append(expanded_tok)
+                elif head in INTERPRETERS and not any(f in tokens for f in INTERPRETER_EVAL_FLAGS):
+                    script = _interpreter_script_token(tokens)
+                    if script:
+                        script_exp = _expand_home_and_pwd(script, current_dir)
+                        if is_external(script_exp, prefixes, cwd=current_dir):
+                            exec_external.append((head, script_exp))
                 elif head in INTERPRETERS and any(f in tokens for f in INTERPRETER_EVAL_FLAGS):
                     code_str = " ".join(tokens)
                     if any(marker in code_str for marker in INLINE_EXTERNAL_WRITE_MARKERS):
@@ -1371,6 +1486,21 @@ def main() -> int:
                     offenders.append(item)
             if offenders:
                 listed = "\n".join(f"  {p}" for p in offenders[:5])
+                try:
+                    exec_message = _external_execution_message(offenders, exec_external, deferred_external, command)
+                except Exception:
+                    # Label selection must never turn a deny into a crash (exit 1 is non-blocking in
+                    # Claude Code). Any failure falls back to the WRITES message and the same decision.
+                    exec_message = None
+                if exec_message:
+                    return _handle_external_write(
+                        offenders,
+                        payload,
+                        interactive,
+                        runtime,
+                        exec_message,
+                        ask_action="menjalankan script",
+                    )
                 return _handle_external_write(
                     offenders,
                     payload,

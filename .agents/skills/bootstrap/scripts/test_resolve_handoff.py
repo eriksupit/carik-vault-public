@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,11 +33,11 @@ tags:
 """
 
 
-def run_resolver(root: Path, initial: str | None = None) -> subprocess.CompletedProcess[str]:
+def run_resolver(root: Path, initial: str | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     command = [sys.executable, str(SCRIPT), "--root", str(root)]
     if initial is not None:
         command.extend(["--initial-prompt", initial])
-    return subprocess.run(command, text=True, capture_output=True, check=False)
+    return subprocess.run(command, text=True, capture_output=True, check=False, env=env)
 
 
 class ResolveHandoffTests(unittest.TestCase):
@@ -56,6 +58,7 @@ class ResolveHandoffTests(unittest.TestCase):
         bootstrap_lines: list[str] | None = None,
         status: str = "active",
         priority: str | None = None,
+        branch: str | None = None,
     ) -> tuple[Path, Path]:
         initial = self.root / "handoff" / f"INITIAL-PROMPT-{suffix}.txt"
         handoff = self.root / "handoff" / f"HANDOFF-{suffix}.md"
@@ -68,6 +71,10 @@ class ResolveHandoffTests(unittest.TestCase):
             initial_parts.extend(["## Bootstrap Reading", *bootstrap_lines])
         initial.write_text("\n\n".join(part for part in initial_parts if part), encoding="utf-8")
         handoff_body = handoff_goal or "# Handoff without a goal\n"
+        if branch is not None:
+            handoff_body = (
+                f"**Date:** 2026-08-10 | **Worktree:** main | **Branch:** {branch} | **HEAD:** abc1234\n\n" + handoff_body
+            )
         fm = HANDOFF_FRONTMATTER.replace("status: active", f"status: {status}", 1)
         if priority is not None:
             fm = fm.replace(f"status: {status}\n", f"status: {status}\npriority: {priority}\n", 1)
@@ -438,6 +445,120 @@ class ResolveHandoffTests(unittest.TestCase):
         self.assertEqual(payload["priority"], "high")
         self.assertEqual(payload["queue"], [])
         self.assertEqual(payload["completed_pending_archive"], [])
+
+
+@unittest.skipUnless(shutil.which("git"), "git is required for branch-check tests")
+class BranchCheckTests(unittest.TestCase):
+    """Branch guard: the handoff's **Branch:** value must match the checked-out branch."""
+
+    # Reuse the shared fixtures without re-running the inherited suite.
+    setUp = ResolveHandoffTests.setUp
+    write_pair = ResolveHandoffTests.write_pair
+    assert_passes = ResolveHandoffTests.assert_passes
+    assert_fails = ResolveHandoffTests.assert_fails
+
+    def git(self, *args: str) -> None:
+        subprocess.run(
+            [
+                "git", "-C", str(self.root),
+                "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+                *args,
+            ],
+            text=True, capture_output=True, check=True,
+        )
+
+    def init_repo(self, branch: str) -> None:
+        self.git("init", "-q")
+        self.git("symbolic-ref", "HEAD", f"refs/heads/{branch}")
+
+    def isolated_env(self) -> dict[str, str]:
+        # Stop git discovery above the temp root so a non-repo root is never inside a parent repo.
+        return {**os.environ, "GIT_CEILING_DIRECTORIES": str(self.root.resolve().parent)}
+
+    def test_branch_match_passes(self) -> None:
+        self.init_repo("feature/x")
+        initial, handoff = self.write_pair(branch="`feature/x`")
+        self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
+
+    def test_branch_mismatch_fails_with_recovery_hint(self) -> None:
+        self.init_repo("main")
+        _, handoff = self.write_pair(branch="`feature/x`")
+        self.assert_fails(
+            run_resolver(self.root, env=self.isolated_env()),
+            f"BRANCH_MISMATCH: {handoff.relative_to(self.root)} expects branch 'feature/x' but current branch is 'main'; recover with: git checkout feature/x",
+        )
+
+    def test_detached_head_counts_as_mismatch(self) -> None:
+        self.init_repo("feature/x")
+        self.git("commit", "-q", "--allow-empty", "-m", "init")
+        self.git("checkout", "-q", "--detach")
+        _, handoff = self.write_pair(branch="feature/x")
+        self.assert_fails(
+            run_resolver(self.root, env=self.isolated_env()),
+            f"BRANCH_MISMATCH: {handoff.relative_to(self.root)} expects branch 'feature/x' but current branch is '(detached HEAD)'; recover with: git checkout feature/x",
+        )
+
+    def test_legacy_handoff_without_branch_field_skips_check(self) -> None:
+        self.init_repo("main")
+        initial, handoff = self.write_pair()
+        self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
+
+    def test_empty_na_and_placeholder_branch_skip_check(self) -> None:
+        self.init_repo("main")
+        for value in ("", "n/a", "`N/A`", "<branch>", "`<branch>`"):
+            with self.subTest(value=value):
+                initial, handoff = self.write_pair(branch=value)
+                self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
+
+    def test_non_repo_root_skips_check(self) -> None:
+        initial, handoff = self.write_pair(branch="feature/x")
+        self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
+
+    def test_missing_git_binary_skips_check(self) -> None:
+        self.init_repo("main")
+        initial, handoff = self.write_pair(branch="feature/x")
+        env = {**self.isolated_env(), "PATH": ""}
+        self.assert_passes(run_resolver(self.root, env=env), initial, handoff)
+
+    def test_quoted_na_branch_skips_check(self) -> None:
+        self.init_repo("main")
+        for value in ('"n/a"', "\u201cN/A\u201d", "'n/a'"):
+            with self.subTest(value=value):
+                initial, handoff = self.write_pair(branch=value)
+                self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
+
+    def test_branch_with_trailing_note_normalizes_to_first_token(self) -> None:
+        for value in ("`feat/x` (pushed)", "feat/x (to be created)"):
+            with self.subTest(value=value, repo_branch="feat/x"):
+                self.init_repo("feat/x")
+                initial, handoff = self.write_pair(branch=value)
+                self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
+            with self.subTest(value=value, repo_branch="main"):
+                self.init_repo("main")
+                _, handoff = self.write_pair(branch=value)
+                result = run_resolver(self.root, env=self.isolated_env())
+                self.assert_fails(
+                    result,
+                    f"BRANCH_MISMATCH: {handoff.relative_to(self.root)} expects branch 'feat/x' but current branch is 'main'; recover with: git checkout feat/x",
+                )
+                hint = result.stderr.split("recover with:", 1)[1]
+                for char in "()`":
+                    self.assertNotIn(char, hint)
+
+    def test_branch_checked_out_in_other_worktree_hints_cd(self) -> None:
+        self.init_repo("main")
+        self.git("commit", "-q", "--allow-empty", "-m", "init")
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        worktree = Path(other.name) / "wt"
+        self.git("worktree", "add", "-q", "-b", "feature/x", str(worktree))
+        _, handoff = self.write_pair(branch="feature/x")
+        self.assert_fails(
+            run_resolver(self.root, env=self.isolated_env()),
+            f"BRANCH_MISMATCH: {handoff.relative_to(self.root)} expects branch 'feature/x' but current branch is 'main'; recover with: cd {worktree.resolve()}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
+import subprocess
 import sys
 from datetime import date, time as clock_time
 from pathlib import Path
@@ -31,6 +33,8 @@ NEW_SUFFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})--(.+)$")
 LEGACY_SUFFIX_RE = re.compile(r"^(.+)-(\d{4}-\d{2}-\d{2})-(\d{6})$")
 TERMINAL_STATUSES = frozenset({"completed", "superseded", "archived"})
 PRIORITY_RANKS = {"low": 0, "normal": 1, "high": 2}
+BRANCH_FIELD_RE = re.compile(r"\*\*Branch:\*\*[ \t]*([^|\r\n]*)")
+BRANCH_QUOTES = "`'\"\u2018\u2019\u201c\u201d"
 
 
 class ResolutionError(Exception):
@@ -220,6 +224,65 @@ def validate_handoff_frontmatter(text: str, label: str) -> dict[str, str]:
     return {"status": status, "priority": priority}
 
 
+def expected_branch(handoff_text: str) -> str | None:
+    """Return the handoff's `**Branch:**` value, or None when absent, empty, `n/a`, or a `<placeholder>`."""
+    match = BRANCH_FIELD_RE.search(handoff_text)  # first line carrying **Branch:** wins
+    if not match:
+        return None  # legacy package without a Branch field
+    value = match.group(1).strip().strip(BRANCH_QUOTES).strip()
+    # Branch names never contain spaces: keep the first token and drop notes like "(pushed)".
+    tokens = value.split()
+    value = tokens[0].strip(BRANCH_QUOTES) if tokens else ""
+    if not value or value.lower() == "n/a" or value.startswith("<"):
+        return None
+    return value
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
+    try:
+        return subprocess.run(["git", "-C", str(root), *args], text=True, capture_output=True, check=False, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def check_branch(root: Path, handoff_text: str, label: str) -> None:
+    """Refuse to resume when the handoff names a branch other than the one checked out."""
+    expected = expected_branch(handoff_text)
+    if expected is None or shutil.which("git") is None:
+        return
+    inside = _git(root, "rev-parse", "--is-inside-work-tree")
+    if inside is None or inside.returncode != 0 or inside.stdout.strip() != "true":
+        return  # not a git work tree
+    current = _git(root, "branch", "--show-current")
+    if current is None or current.returncode != 0:
+        return  # git too old or unusable to report the branch
+    name = current.stdout.strip()
+    if name != expected:
+        shown = name or "(detached HEAD)"
+        other = _worktree_for_branch(root, expected)
+        hint = f"cd {other}" if other else f"git checkout {expected}"
+        raise ResolutionError(
+            f"BRANCH_MISMATCH: {label} expects branch '{expected}' but current branch is '{shown}'; recover with: {hint}"
+        )
+
+
+def _worktree_for_branch(root: Path, branch: str) -> str | None:
+    """Best effort: path of another worktree that already has `branch` checked out (checkout would fail there)."""
+    listing = _git(root, "worktree", "list", "--porcelain")
+    if listing is None or listing.returncode != 0:
+        return None
+    path: str | None = None
+    for line in listing.stdout.splitlines():
+        if line.startswith("worktree "):
+            path = line[len("worktree ") :]
+        elif line == f"branch refs/heads/{branch}" and path:
+            try:
+                return str(Path(path).resolve())
+            except (OSError, RuntimeError):
+                return path
+    return None
+
+
 def bootstrap_paths(initial_text: str, root: Path) -> list[str]:
     section = BOOTSTRAP_RE.search(initial_text)
     if not section:
@@ -383,6 +446,7 @@ def resolve(root: Path, initial_prompt: Path | None = None) -> dict[str, object]
     handoff_text = str(selected["handoff_text"])
     if goal_block(initial_text, str(initial.relative_to(root))) != goal_block(handoff_text, str(handoff.relative_to(root))):
         raise ResolutionError("paired ## Goal blocks do not match exactly")
+    check_branch(root, handoff_text, str(handoff.relative_to(root)))
     return {
         "root": str(root),
         "initial_prompt": str(initial),
