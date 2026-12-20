@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 import pathlib
@@ -249,6 +250,22 @@ def validate_goal_contract(contract: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        obj[key] = value
+    return obj
+
+
+def _read_json_object(path: pathlib.Path) -> dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_json_object)
+    if not isinstance(data, dict):
+        raise ValueError("top-level JSON must be an object")
+    return data
+
+
 def load_manifest_skills(repo_root: pathlib.Path | None) -> set[str] | None:
     """Load local skill names from .agents/skills/manifest.json when present."""
     if repo_root is None:
@@ -256,13 +273,112 @@ def load_manifest_skills(repo_root: pathlib.Path | None) -> set[str] | None:
     manifest_path = repo_root / ".agents" / "skills" / "manifest.json"
     if not manifest_path.is_file():
         return None
-    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    data = _read_json_object(manifest_path)
     skills: set[str] = set()
     for section in ("harness_owned", "vault_owned"):
         block = data.get(section)
         if isinstance(block, dict):
             skills.update(k for k in block if isinstance(k, str))
     return skills
+
+
+VENDOR_SOURCE_PARTS = ("profiles", "app-build", "vendor")
+VENDOR_SKILL_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _retired_names(data: dict[str, Any], label: str) -> list[str]:
+    retired = data.get("retired", [])
+    if not isinstance(retired, list) or not all(
+        isinstance(r, str) and VENDOR_SKILL_RE.fullmatch(r) and SKILL_NAME_RE.fullmatch(r) for r in retired
+    ):
+        raise ValueError(f"{label} 'retired' must be a list of kebab-case skill names")
+    return retired
+
+
+def _vendor_skill_digest(directory: pathlib.Path) -> str:
+    """Same bytes as scripts/skill_store.py implementation_digest(directory) with no live_data."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        relative_path = path.relative_to(directory)
+        if "__pycache__" in relative_path.parts or path.suffix == ".pyc" or path.name == ".DS_Store":
+            continue
+        relative = relative_path.as_posix().encode("utf-8")
+        data = path.read_bytes()
+        digest.update(len(relative).to_bytes(8, "big"))
+        digest.update(relative)
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+    return digest.hexdigest()
+
+
+def _has_instructions(skill_md: pathlib.Path) -> bool:
+    try:
+        return bool(skill_md.read_bytes().decode("utf-8-sig").strip())
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def load_vendor_skills(repo_root: pathlib.Path) -> tuple[set[str], list[str]]:
+    """Verify profiles/app-build/vendor/ as a read-only skill source; any defect rejects the whole source."""
+    vendor = repo_root
+    for part in VENDOR_SOURCE_PARTS:
+        vendor = vendor / part
+        if vendor.is_symlink():
+            return set(), [f"vendor skill source has symlink component: {vendor}"]
+        if not vendor.exists():
+            return set(), []
+    links = sorted(p for p in vendor.rglob("*") if p.is_symlink())
+    if links:
+        return set(), [f"vendor skill source contains symlink: {links[0]}"]
+    base_path = repo_root
+    for part in (".agents", "skills", "manifest.json"):
+        base_path = base_path / part
+        if base_path.is_symlink():
+            return set(), [f"vendor skill source requires a non-symlinked .agents/skills/manifest.json: {base_path}"]
+    if not base_path.is_file():
+        return set(), [f"vendor skill source requires .agents/skills/manifest.json: {base_path}"]
+    manifest_path = vendor / "manifest.json"
+    try:
+        base = _read_json_object(base_path)
+        base_active = {
+            k for section in ("harness_owned", "vault_owned")
+            if isinstance(base.get(section), dict) for k in base[section] if isinstance(k, str)
+        }
+        base_retired = _retired_names(base, ".agents/skills/manifest.json")
+        data = _read_json_object(manifest_path)
+        vendor_retired = _retired_names(data, "vendor skill manifest")
+    except (OSError, ValueError) as exc:
+        return set(), [f"skill manifest unreadable or malformed: {exc}"]
+    if type(data.get("schema_version")) is not int or data["schema_version"] != 1:
+        return set(), [f"vendor skill manifest schema_version must be integer 1: {manifest_path}"]
+    skills = data.get("skills")
+    if not isinstance(skills, dict) or not skills:
+        return set(), [f"vendor skill manifest needs a non-empty 'skills' object: {manifest_path}"]
+    base_folded = {s.casefold() for s in base_active}
+    retired_folded = {r.casefold() for r in base_retired + vendor_retired}
+    errors = [
+        f"active .agents/skills/manifest.json skill {b!r}: listed as retired"
+        for b in sorted(base_active) if b.casefold() in retired_folded
+    ]
+    for name, rule in sorted(skills.items()):
+        folder = vendor / "skills" / name
+        sha = rule.get("post_filter_sha256") if isinstance(rule, dict) else None
+        if not (VENDOR_SKILL_RE.fullmatch(name) and SKILL_NAME_RE.fullmatch(name)) or "ephemeral" in name:
+            errors.append(f"vendor skill {name!r}: invalid skill name")
+        elif name.casefold() in base_folded:
+            errors.append(f"vendor skill {name!r}: collides with .agents/skills/manifest.json")
+        elif name.casefold() in retired_folded:
+            errors.append(f"vendor skill {name!r}: listed as retired")
+        elif not isinstance(sha, str) or not SHA256_RE.fullmatch(sha):
+            errors.append(f"vendor skill {name!r}: missing post_filter_sha256")
+        elif not (folder / "SKILL.md").is_file() or not _has_instructions(folder / "SKILL.md"):
+            errors.append(f"vendor skill {name!r}: missing, unreadable or empty SKILL.md")
+        elif _vendor_skill_digest(folder) != sha:
+            errors.append(f"vendor skill {name!r}: digest mismatch")
+    if errors:
+        return set(), errors
+    return set(skills), []
 
 
 def validate_skills(
@@ -285,7 +401,7 @@ def validate_skills(
         if "/" in raw or "\\" in raw or ".." in raw or "ephemeral" in raw.casefold():
             errors.append(f"brain {owner}: path or EPHEMERAL skill refused: {raw!r}")
             continue
-        if not SKILL_NAME_RE.match(raw):
+        if not SKILL_NAME_RE.fullmatch(raw):
             errors.append(f"brain {owner}: invalid skill name {raw!r} (must be kebab-case)")
             continue
         if raw in seen:
@@ -294,7 +410,7 @@ def validate_skills(
         seen.add(raw)
         if manifest_skills is not None and raw not in manifest_skills and raw not in allowed_global:
             errors.append(
-                f"brain {owner}: skill {raw!r} not in .agents/skills/manifest.json or allowed_global_skills"
+                f"brain {owner}: skill {raw!r} not in .agents/skills/manifest.json, the verified vendor skill source, or allowed_global_skills"
             )
     if "brave" not in seen:
         errors.append(f"brain {owner}: mandatory skill 'brave' is required for every peer brain")
@@ -519,7 +635,7 @@ def validate_roster_extensions(
         errors.append("roster.allowed_global_skills must be a list of skill names")
     else:
         for item in allowed_global_raw:
-            if not isinstance(item, str) or not SKILL_NAME_RE.match(item) or "ephemeral" in item.casefold():
+            if not isinstance(item, str) or not SKILL_NAME_RE.fullmatch(item) or "ephemeral" in item.casefold():
                 errors.append(f"invalid allowed_global_skills entry: {item!r}")
             else:
                 allowed_global.add(item)
@@ -547,7 +663,16 @@ def validate_roster_extensions(
         errors.append("roster.brains must be a non-empty list")
         return errors
 
-    manifest_skills = load_manifest_skills(repo_root)
+    try:
+        manifest_skills = load_manifest_skills(repo_root)
+    except (OSError, ValueError) as exc:
+        errors.append(f"local skill manifest unreadable or malformed: {exc}")
+        manifest_skills = set()
+    if repo_root is not None:
+        vendor_skills, vendor_errors = load_vendor_skills(repo_root)
+        errors.extend(vendor_errors)
+        if manifest_skills is not None:
+            manifest_skills |= vendor_skills
     all_brain_writes: list[tuple[str, str]] = []
     for b_entry in brains:
         if isinstance(b_entry, dict) and isinstance(b_entry.get("write"), list):
@@ -564,7 +689,7 @@ def validate_roster_extensions(
         if "role" in brain:
             errors.append(f"legacy 'role' key rejected on brain {brain.get('id', brain.get('role', '<unknown>'))}; use 'id' and 'skills'")
         bid = brain.get("id")
-        if not isinstance(bid, str) or not BRAIN_ID_RE.match(bid):
+        if not isinstance(bid, str) or not BRAIN_ID_RE.fullmatch(bid):
             errors.append(f"brain id {bid!r} must be kebab-case")
             bid_label = str(bid)
         elif bid in RESERVED_BRAIN_IDS:
