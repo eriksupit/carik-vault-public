@@ -2,13 +2,21 @@
 # Close every pane and tab of a peer-brain run spawned by spawn-team.sh — including any
 # remaining panes labeled <prefix>-* and tabs labeled <prefix>-team-* — and clear the
 # monitor pane name when renamed. Session Briefs, profiles, and the pane map stay.
-# Usage: teardown-team.sh <roster.json>      (run from the project root)
+# Usage: teardown-team.sh --owner-approved-teardown <roster.json>      (run from the project root)
 # Compatible with macOS /bin/bash 3.2.
 set -o pipefail
 
 die() { echo "teardown-team: $*" >&2; exit 1; }
-[ $# -eq 1 ] || die "usage: teardown-team.sh <roster.json>"
-roster=$1
+approved=0
+if [ $# -eq 2 ] && [ "$1" = "--owner-approved-teardown" ]; then
+  approved=1
+  roster=$2
+elif [ $# -eq 1 ]; then
+  die "refused (INC-0028): explicit --owner-approved-teardown flag required after owner instruction"
+else
+  die "usage: teardown-team.sh --owner-approved-teardown <roster.json>"
+fi
+[ "$approved" -eq 1 ] || die "owner approval flag missing"
 [ -f "$roster" ] || die "roster not found: $roster"
 state_dir=$(jq -r '.state_dir // empty' "$roster" | sed 's:/*$::') || die "cannot read $roster"
 prefix=$(jq -r '.prefix // empty' "$roster") || die "cannot read prefix from $roster"
