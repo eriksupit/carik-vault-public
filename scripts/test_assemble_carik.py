@@ -149,9 +149,9 @@ class TestAssembleCarik(unittest.TestCase):
                 "Committed ZIP .agents/incidents/ must be strictly empty",
             )
             self.assertEqual(
-                [],
+                ["carik-vault/.agents/hooks/checks/"],
                 [n for n in names if "carik-vault/.agents/hooks/checks" in n],
-                "Committed ZIP must contain no .agents/hooks/checks/ entries (pre_tool_check is factory-only)",
+                "Committed ZIP .agents/hooks/checks/ must be an empty owner check store",
             )
             self.assertEqual(
                 [],
@@ -269,9 +269,9 @@ class TestAssembleCarik(unittest.TestCase):
                 "ZIP .agents/incidents/ must be strictly empty (no .gitkeep or factory records)",
             )
             self.assertEqual(
-                [],
+                ["carik-vault/.agents/hooks/checks/"],
                 [n for n in names if "carik-vault/.agents/hooks/checks" in n],
-                "ZIP must contain no .agents/hooks/checks/ entries (pre_tool_check is factory-only)",
+                "ZIP .agents/hooks/checks/ must be an empty owner check store (factory checks never ship)",
             )
             self.assertEqual(
                 [],
@@ -414,6 +414,8 @@ class TestAssembleCarik(unittest.TestCase):
         ignored = (TARGET / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn(".agents/sessions/workers/", ignored)
         self.assertIn(".DS_Store", ignored)
+        for rule in (".agents/approvals/", ".agents/.update.lock", ".agents/.update-in-progress.json"):
+            self.assertIn(rule, ignored)
 
         law = (TARGET / "CREATIVE-LAW.md").read_text(encoding="utf-8")
         for principle in ("Human-Sovereign, File-First, Intelligence-First", "Three Pillars", "Four Challenge Gates", "## 3. Absolute Invariants", "Daily Work Zone", "Support Zone"):
@@ -434,6 +436,8 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertIn(".agents/SOUL.md", meta["protected_user_paths"])
         self.assertIn(".agents/Incidents.md", meta["protected_user_paths"])
         self.assertIn(".agents/incidents/", meta["protected_user_paths"])
+        for rule in ("writing-style/", ".agents/hooks/checks/", ".agents/approvals/"):
+            self.assertIn(rule, meta["protected_user_paths"])
         self.assertTrue((TARGET / ".agents" / "SOUL.md").is_file(), "Missing assembled .agents/SOUL.md")
         self.assertEqual([], [p for p in meta["upstream_owned_paths"] if p.casefold().startswith("persona-pemilik")])
         expected_docs = (
@@ -740,6 +744,24 @@ class TestAssembleCarik(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'harness'):
                     assembler._verify_zip(archive, package, 'carik-vault')
 
+    def test_verify_zip_requires_empty_check_store(self) -> None:
+        assembler = self._import_assembler()
+        for folder, leaked in ((
+                'checks', None), ('checks', '.gitkeep'), ('checks', 'custom_check.py'), ('Checks', 'private.py')):
+            with self.subTest(folder=folder, leaked=leaked), tempfile.TemporaryDirectory() as tmp:
+                package = Path(tmp) / 'package'
+                checks = package / '.agents/hooks' / folder
+                checks.mkdir(parents=True)
+                if leaked:
+                    (checks / leaked).write_text('factory check')
+                archive = Path(tmp) / 'release.zip'
+                assembler._build_deterministic_zip(package, archive, 'carik-vault', (2026, 1, 1, 0, 0, 0))
+                if leaked:
+                    with self.assertRaisesRegex(ValueError, 'check scripts leaked'):
+                        assembler._verify_zip(archive, package, 'carik-vault')
+                else:
+                    assembler._verify_zip(archive, package, 'carik-vault')
+
     def test_participant_fit_has_no_factory_heal_instructions(self) -> None:
         self._run_assemble()
         action = r'\b(?:heal|create|restore|install|wire|add|enable|register|generate)\b'
@@ -798,6 +820,8 @@ class TestAssembleCarik(unittest.TestCase):
             'docs/02-PANDUAN-HARNESS-POPULER.md': '76be23df00c1e3d50de62bafa55a001e2108747ffecdfa2f7269da3b9e65eabd',
             'docs/03-KATALOG-SKILL-VAULT.md': 'b770068ed77c6b6e694d13d16af0486a394144ca0958958530917b551f299c79',
             'scripts/sync-skills.py': 'b58527c4654aa57aa2672519f800f71d8020e17508ff28c2107d266ea48327d6',
+            'README.md': '1c4d134219a6d4d3d4bc319e8341b3aec6f9452ea4eb836cff2b513b5ffc141d',
+            'docs/01-CARA-KERJA-DAN-DIAGNOSIS.md': 'db549e3bbbc1ab827a861163ed6d83c509ff5690c78d363dff5c7e2a4bc8d1eb',
         }
         self.assertIsNotNone(INITIAL_COMMITTED_ZIP_BYTES, f"Missing committed release ZIP: {ZIP_OUT}")
         assert INITIAL_COMMITTED_ZIP_BYTES is not None
@@ -843,6 +867,8 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertRegex(meta['release_digest'], r'^[0-9a-f]{64}$')
             for key in ('release_version', 'release_digest', 'seed_files', 'retired_skills'):
                 del meta[key]
+            meta['protected_user_paths'] = [rule for rule in meta['protected_user_paths']
+                                            if rule not in ('.agents/hooks/checks/', '.agents/approvals/')]
             meta = {('release_zip_url' if key == 'releases_api_url' else key): value for key, value in meta.items()}
             meta['release_zip_url'] = 'https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip'
             meta['upstream_skills'] = sorted(set(meta['upstream_skills']) - new_skills)
@@ -860,8 +886,9 @@ class TestAssembleCarik(unittest.TestCase):
                 self.assertIn(name, members)
                 self.assertEqual(zf.read('carik-vault/' + name), (ROOT / name).read_bytes(), name)
                 members[name] = pre_change_digest
-            self.assertEqual([], [n for n in members if n.startswith('.agents/hooks/checks')],
-                             'pre_tool_check directory is factory-only')
+            self.assertEqual(['.agents/hooks/checks/'], [n for n in members if n.startswith('.agents/hooks/checks')],
+                             'factory incident checks never ship; only the empty owner check store does')
+            self.assertEqual(members.pop('.agents/hooks/checks/'), hashlib.sha256(b'').hexdigest())
             for name, digest in old_hashes.items():
                 self.assertIn(name, members)
                 self.assertNotEqual(members[name], digest, f'Missing Route A change: {name}')

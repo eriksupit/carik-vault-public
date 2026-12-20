@@ -160,6 +160,13 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
         leaked_runs = sorted(name for name in actual if name.startswith(runs_prefix))
         if leaked_runs:
             raise ValueError(f"Session runs data leaked into release ZIP: {leaked_runs[:5]}")
+        checks_prefix = f"{zip_prefix}/.agents/hooks/checks/"
+        folded_checks = checks_prefix.casefold()
+        leaked_checks = sorted(name for name in actual if name.casefold().startswith(folded_checks))
+        if leaked_checks:
+            raise ValueError(f"Incident check scripts leaked into release ZIP: {leaked_checks[:5]}")
+        if (package_dir / ".agents" / "hooks" / "checks").is_dir() and checks_prefix not in zf.namelist():
+            raise ValueError(f"Missing empty incident check directory entry in ZIP: {checks_prefix}")
         if (package_dir / ".agents" / "incidents").is_dir():
             if inc_prefix not in zf.namelist():
                 raise ValueError(f"Missing empty incident directory entry in ZIP: {inc_prefix}")
@@ -254,7 +261,13 @@ def _populate_staging(
         dst_f = staging_dir / _assert_safe_rel(entry["dst"])
         _copy_regular_file(src_f, dst_f)
 
-    # 5a. Generate exact sterile .agents/Incidents.md independently of factory registry
+    # 5a. Incident checks are owner data: the release ships only an empty check store
+    if ".agents/hooks/checks" in manifest.get("empty_dirs", []):
+        checks_dir = staging_dir / ".agents" / "hooks" / "checks"
+        if any(checks_dir.iterdir()):
+            raise ValueError(f"Staging incident check directory must be empty: {checks_dir}")
+
+    # 5b. Generate exact sterile .agents/Incidents.md independently of factory registry
     if ".agents/incidents" in manifest.get("empty_dirs", []):
         inc_dir = staging_dir / ".agents" / "incidents"
         if any(inc_dir.iterdir()):
@@ -264,7 +277,7 @@ def _populate_staging(
         inc_index.write_bytes(STERILE_INCIDENTS_INDEX.encode("utf-8"))
         inc_index.chmod(0o644)
 
-    # 5b. Deterministic release metadata for child vault updates (.agents/carik-release.json)
+    # 5c. Deterministic release metadata for child vault updates (.agents/carik-release.json)
     built_date = f"{timestamp[0]:04d}-{timestamp[1]:02d}-{timestamp[2]:02d}"
     release_meta = {
         "schema_version": 1,
@@ -313,6 +326,8 @@ def _populate_staging(
             ".agents/update-protect.txt",
             ".agents/Incidents.md",
             ".agents/incidents/",
+            ".agents/hooks/checks/",
+            ".agents/approvals/",
             ".agents/sessions/",
             ".agents/archive/",
             ".obsidian/",
@@ -335,6 +350,16 @@ def _populate_staging(
     release_meta_path.chmod(0o644)
 
 
+def _is_protected_release_path(rel: str, protected: list) -> bool:
+    """Owner-protected paths never enter the release identity, in any casing."""
+    folded = rel.casefold()
+    for rule in protected:
+        cand = rule.casefold()
+        if folded == cand.rstrip('/') or (cand.endswith('/') and folded.startswith(cand)):
+            return True
+    return False
+
+
 def public_release_digest(root: Path, metadata: dict) -> str:
     policy = {key: metadata[key] for key in ('schema_version', 'release_version', 'profile',
               'upstream_skills', 'upstream_owned_paths', 'protected_user_paths', 'seed_files', 'retired_skills')}
@@ -345,6 +370,8 @@ def public_release_digest(root: Path, metadata: dict) -> str:
     for path in root.rglob('*'):
         rel = path.relative_to(root).as_posix()
         if rel == '.agents/carik-release.json' or not (rel in rules or rel.startswith(prefixes)):
+            continue
+        if rel not in policy['seed_files'] and _is_protected_release_path(rel, policy['protected_user_paths']):
             continue
         if path.is_symlink():
             raise ValueError(f'Symlink in release projection: {rel}')

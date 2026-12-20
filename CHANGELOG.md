@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2026-12-20
+updated: 2026-12-21
 type: documentation
 status: active
 tags:
@@ -15,6 +15,21 @@ tags:
 All notable release changes to the Carik AI workspace factory (`eriksupit/carik-vault-public`) and its derived `public` and `app-build` vaults are documented in this file.
 
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
+
+## [0.9.2] - 2026-12-21
+
+- **Baseline:** `main` @ `a00f23c` (`v0.9.1`).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Protected `writing-style/` in the `DEFAULT_PROTECTED_USER_PATHS` of both updaters, closing the gap where only release metadata carried that rule.
+  - Protected `.agents/hooks/checks/` (owner incident checks) and `.agents/approvals/` (owner approval receipts) in `scripts/assemble_carik.py`, `scripts/spawn_vault.py`, and both `update_carik.py` copies. The `public` package ships an empty `.agents/hooks/checks/` directory, and `spawn_vault.py` starts each child with an empty check store instead of copying factory checks.
+  - Defined one `app-build` child script set (`APP_BUILD_CHILD_RUNTIME_SCRIPTS` in `scripts/spawn_vault.py`) shared by spawning, `profile_release_digest()`, and the factory updater. Factory-only scripts (`assemble_carik.py`, `sync_vendor_skills.py`, `release_preflight.py`, `run_lane_a.py`, `debate_forum_runner.py`, `stage_reset.py`, `verify_worktree_target.py`) no longer reach `app-build` children or their release identity.
+  - Local vendor skill links created by `scripts/sync_vendor_skills.py` no longer break spawning, updating from the factory (`--source .`), or the factory test suites.
+  - Ignored `.agents/approvals/`, `.agents/.update.lock`, and `.agents/.update-in-progress.json` in child `.gitignore` templates.
+  - Brought both `update-carik` skill copies and the public docs up to date with the protected paths, the post-update `sync-skills.py --wire-project --check-only` check, and the 39-skill public count. Also includes the factory-only pane-management, vendor-skill, and release preflight hardening from `2a1ad12` through `adaf75d`.
+- **Compatibility / Migration:**
+  - Existing `0.9.1` `public` and `app-build` child vaults upgrade to `0.9.2` via `update_carik.py` and keep their `writing-style/`, `.agents/hooks/checks/`, and `.agents/approvals/` content. Factory-only scripts that an earlier `app-build` update already wrote to a child stay in place; review and delete them by hand.
+  - `.gitignore` remains user-owned, so existing children add the new ignore rules manually if they want them.
 
 ## [0.9.1] - 2026-12-20
 

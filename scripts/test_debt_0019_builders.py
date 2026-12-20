@@ -63,13 +63,14 @@ class Builders(unittest.TestCase):
                         self.assertNotIn(token, content, name)
                 updater = 'skills/update-carik/scripts/update_carik.py'
                 self.assertEqual(z.read(prefix + updater), (a / 'work/build/carik-source/.agents' / updater).read_bytes())
+                version = json.loads((a / SPEC).read_bytes())['release_version']
                 if archive == PUBLIC:
                     meta = json.loads(z.read('carik-vault/' + META))
-                    self.assertEqual(meta['release_version'], '0.9.0')
+                    self.assertEqual(meta['release_version'], version)
                     self.assertRegex(meta['release_digest'], r'^[0-9a-f]{64}$')
                     self.assertNotIn('release_zip_url', meta)
                 else:
-                    self.assertEqual(json.loads(z.read('.claude-plugin/plugin.json'))['version'], '0.9.0')
+                    self.assertEqual(json.loads(z.read('.claude-plugin/plugin.json'))['version'], version)
 
     def test_public_projection(self):
         package = self.exports[0] / 'work/build/carik'

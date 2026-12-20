@@ -1,5 +1,8 @@
 .DS_Store
 /.agents/harness/
+.agents/approvals/
+.agents/.update.lock
+.agents/.update-in-progress.json
 .agents/sessions/workers/
 PERSONA-PEMILIK.md
 backup-*.zip

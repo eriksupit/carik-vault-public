@@ -37,6 +37,8 @@ target/
 /.agents/harness/
 .agents/allow-external
 .agents/approvals/
+.agents/.update.lock
+.agents/.update-in-progress.json
 .agents/telemetry/
 .agents/sessions/workers/
 .agents/sessions/runs/

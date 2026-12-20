@@ -27,6 +27,7 @@ DEFAULT_PROTECTED_USER_PATHS = (
     "SCOPE.md",
     "PERSONA-PEMILIK.md",
     "ATURAN-LOKAL.md",
+    "writing-style/",
     "work/",
     "notes/",
     "raw-kb/",
@@ -40,6 +41,8 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/Debt.md",
     ".agents/Incidents.md",
     ".agents/incidents/",
+    ".agents/hooks/checks/",
+    ".agents/approvals/",
     ".agents/sessions/",
     ".agents/archive/",
     ".obsidian/",
@@ -457,6 +460,16 @@ def canonical_mode(rel: str) -> int:
     return 0o755 if Path(rel).suffix in ('.sh', '.py') else 0o644
 
 
+def _is_protected_release_path(rel: str, protected: list) -> bool:
+    """Owner-protected paths never enter the release identity, in any casing."""
+    folded = rel.casefold()
+    for rule in protected:
+        cand = rule.casefold()
+        if folded == cand.rstrip('/') or (cand.endswith('/') and folded.startswith(cand)):
+            return True
+    return False
+
+
 def public_release_digest(root: Path, metadata: dict) -> str:
     policy = {key: metadata[key] for key in ('schema_version', 'release_version', 'profile',
               'upstream_skills', 'upstream_owned_paths', 'protected_user_paths', 'seed_files', 'retired_skills')}
@@ -467,6 +480,8 @@ def public_release_digest(root: Path, metadata: dict) -> str:
     for path in root.rglob('*'):
         rel = path.relative_to(root).as_posix()
         if rel == '.agents/carik-release.json' or not (rel in rules or rel.startswith(prefixes)):
+            continue
+        if rel not in policy['seed_files'] and _is_protected_release_path(rel, policy['protected_user_paths']):
             continue
         if path.is_symlink():
             raise ValueError(f'Symlink in release projection: {rel}')

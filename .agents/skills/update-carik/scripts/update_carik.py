@@ -27,7 +27,7 @@ from typing import Any
 # Import only the running vault's helpers, never code from a downloaded release.
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from scripts.skill_store import implementation_digest
-from scripts.spawn_vault import profile_skills, profile_release_metadata
+from scripts.spawn_vault import APP_BUILD_CHILD_RUNTIME_SCRIPTS, profile_skills, profile_release_metadata
 
 DEFAULT_RELEASE_ZIP_URL = (
     "https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip"
@@ -36,6 +36,7 @@ DEFAULT_PROTECTED_USER_PATHS = (
     "SCOPE.md",
     "PERSONA-PEMILIK.md",
     "ATURAN-LOKAL.md",
+    "writing-style/",
     "work/",
     "notes/",
     "raw-kb/",
@@ -49,6 +50,8 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/Debt.md",
     ".agents/Incidents.md",
     ".agents/incidents/",
+    ".agents/hooks/checks/",
+    ".agents/approvals/",
     ".agents/sessions/",
     ".agents/archive/",
     ".obsidian/",
@@ -144,11 +147,12 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     ".agents/previews/",
     ".agents/sessions/",
     ".agents/incidents/",
+    ".agents/hooks/checks/",
+    ".agents/approvals/",
     ".obsidian/",
 )
 
 APP_BUILD_EXCLUDE_PATTERNS = ("*.test.ts", "test_*.py", "__pycache__", "*.pyc", ".DS_Store", "openai.yaml", ".git")
-APP_BUILD_EXCLUDE_PATHS = ("scripts/assemble_carik.py",)
 
 # Protected continuity/asset files a migrated child vault may lack; copied only if absent.
 SEED_IF_MISSING = ("SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md", ".agents/SOUL.md")
@@ -201,7 +205,7 @@ def _is_app_build_source_root(path: Path) -> bool:
 
 
 def _is_app_build_excluded(rel_posix: str) -> bool:
-    if rel_posix in APP_BUILD_EXCLUDE_PATHS:
+    if rel_posix.startswith("scripts/") and rel_posix[len("scripts/"):] not in APP_BUILD_CHILD_RUNTIME_SCRIPTS:
         return True
     parts = rel_posix.split("/")
     for part in parts:
@@ -1114,6 +1118,16 @@ def canonical_mode(rel: str, profile: str = 'public') -> int:
     return 0o755 if executable else 0o644
 
 
+def _is_protected_release_path(rel: str, protected: list) -> bool:
+    """Owner-protected paths never enter the release identity, in any casing."""
+    folded = rel.casefold()
+    for rule in protected:
+        cand = rule.casefold()
+        if folded == cand.rstrip('/') or (cand.endswith('/') and folded.startswith(cand)):
+            return True
+    return False
+
+
 def public_release_digest(root: Path, metadata: dict) -> str:
     policy = {key: metadata[key] for key in ('schema_version', 'release_version', 'profile',
               'upstream_skills', 'upstream_owned_paths', 'protected_user_paths', 'seed_files', 'retired_skills')}
@@ -1124,6 +1138,8 @@ def public_release_digest(root: Path, metadata: dict) -> str:
     for path in root.rglob('*'):
         rel = path.relative_to(root).as_posix()
         if rel == '.agents/carik-release.json' or not (rel in rules or rel.startswith(prefixes)):
+            continue
+        if rel not in policy['seed_files'] and _is_protected_release_path(rel, policy['protected_user_paths']):
             continue
         if path.is_symlink():
             raise ValueError(f'Symlink in release projection: {rel}')
@@ -1599,24 +1615,28 @@ def run_update(
                     if source_path.is_dir():
 
                         def ignore(parent, names):
-                            rel = Path(parent).relative_to(source).as_posix()
+                            # Case-insensitive volumes alias any casing, so compare casefolded names.
+                            rel = Path(parent).relative_to(source).as_posix().casefold()
                             excluded = {".git", "__pycache__", ".lane-a-sandbox"}
                             if (source / META).is_file():
                                 return [n for n in names if n in excluded or n.startswith('.env') or Path(parent)/n == folder]
+                            folded = {n.casefold() for n in names}
                             if rel == ".":
                                 excluded.update({"notes", "raw-kb", "handoff", ".obsidian"})
                             if rel == "work":
-                                excluded.update(set(names) - {"build", "WORKFLOW.md"})
+                                excluded.update(folded - {"build", "workflow.md"})
                             if rel == "work/build":
-                                excluded.update(set(names) - {"carik-manifest.json"})
+                                excluded.update(folded - {"carik-manifest.json"})
                             if rel == ".agents":
                                 excluded.update(
-                                    {"sessions", "archive", "incidents", "harness", "Debt.md", "Incidents.md"}
+                                    {"sessions", "archive", "incidents", "approvals", "harness", "debt.md", "incidents.md"}
                                 )
+                            if rel == ".agents/hooks":
+                                excluded.add("checks")
                             return [
                                 n
                                 for n in names
-                                if n in excluded or n.startswith(".env") or Path(parent) / n == folder
+                                if n.casefold() in excluded or n.startswith(".env") or Path(parent) / n == folder
                             ]
 
                         source = shutil.copytree(source, folder / "snapshot", symlinks=True, ignore=ignore)

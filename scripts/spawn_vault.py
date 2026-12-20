@@ -49,6 +49,16 @@ REQUIRED_OBSIDIAN_FILES = (
     "core-plugins.json",
 )
 STERILE_INCIDENTS_INDEX = "# Incidents\n\n## Active incidents\n\nNo active incidents.\n"
+# The only scripts/ files an app-build child receives; every other factory script stays factory-only.
+APP_BUILD_CHILD_RUNTIME_SCRIPTS = (
+    "governance_store.py",
+    "preview_artifact.py",
+    "prose_style_audit.py",
+    "skill_store.py",
+    "spawn_vault.py",
+    "sync-skills.py",
+    "verify_activation.py",
+)
 APP_BUILD_CLAUDE_AGENT_FILES = (
     ".claude/agents/carik-brain-read.md",
     ".claude/agents/carik-brain-write.md",
@@ -624,7 +634,8 @@ def profile_release_metadata(root, profile, manifest, digests, built_date):
                       'raw-kb/', 'handoff/', 'docs/', '.agents/Memory.md', '.agents/memory/',
                       '.agents/Context.md', '.agents/Lessons.md', '.agents/SOUL.md', '.agents/update-protect.txt',
                       '.agents/Incidents.md', '.agents/archive/', '.agents/previews/', '.agents/sessions/',
-                      '.agents/incidents/', '.obsidian/'] + (['.agents/Debt.md'] if app else []))
+                      '.agents/incidents/', '.agents/hooks/checks/', '.agents/approvals/', '.obsidian/']
+                      + (['.agents/Debt.md'] if app else []))
     return dict(policy, built_date=built_date, upstream_repo='https://github.com/eriksupit/carik-vault-public',
                 releases_api_url='https://api.github.com/repos/eriksupit/carik-vault-public/releases/latest',
                 release_digest=profile_release_digest(root, policy, manifest))
@@ -649,7 +660,9 @@ def profile_release_digest(root, policy, manifest):
             raise ValueError(f'Unsafe release source: {source}')
         for path in base.rglob('*') if source.endswith('/') else [base]:
             rel = dest + path.relative_to(base).as_posix() if path != base else dest
-            if rel.startswith(vendor) or rel == 'scripts/assemble_carik.py':
+            folded = rel.casefold()
+            if rel.startswith(vendor) or folded.startswith(('.agents/hooks/checks/', '.agents/approvals/')) or (
+                    rel.startswith('scripts/') and rel[len('scripts/'):] not in APP_BUILD_CHILD_RUNTIME_SCRIPTS):
                 continue
             if any(COPY_IGNORE('', [part]) or part in ('.git', 'openai.yaml') or part.endswith('.test.ts')
                    or (part.startswith('test_') and part.endswith('.py')) for part in Path(rel).parts):
@@ -891,17 +904,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
 
     scripts_dest = target_dir / "scripts"
     scripts_dest.mkdir(exist_ok=True)
-    for sname in (
-        "prose_style_audit.py",
-        "preview_artifact.py",
-        "spawn_vault.py",
-        "test_spawn_vault.py",
-        "governance_store.py",
-        "test_governance_store.py",
-        "sync-skills.py",
-        "skill_store.py",
-        "verify_activation.py",
-    ):
+    for sname in APP_BUILD_CHILD_RUNTIME_SCRIPTS:
         src_s = vault_root / "scripts" / sname
         if src_s.is_file():
             shutil.copy2(src_s, scripts_dest / sname)
@@ -965,13 +968,19 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
                     shutil.copytree(vendor / 'agents', agents_dir / 'agent-sources', dirs_exist_ok=True)
                     (agents_dir / 'licenses').mkdir(exist_ok=True)
                     shutil.copy2(vendor / 'THIRD-PARTY-NOTICES.md', agents_dir / 'licenses')
-            elif subdir == "hooks" and profile != "app-build":
+            elif subdir == "hooks":
+                # Factory incident checks never ship; the child starts with an empty check store.
+                factory_only = {"checks"} | (set(WAVE2_NON_APP_BUILD_FILTERED_HOOKS) if profile != "app-build" else set())
                 def _hooks_ignore(directory: str, names: list[str]) -> set[str]:
                     ignored = COPY_IGNORE(directory, names)
                     if Path(directory).resolve() == src_sub.resolve():
-                        ignored.update(n for n in names if n in WAVE2_NON_APP_BUILD_FILTERED_HOOKS)
+                        ignored.update(n for n in names if n.casefold() in factory_only)
                     return ignored
                 shutil.copytree(src_sub, agents_dir / subdir, dirs_exist_ok=True, ignore=_hooks_ignore)
+                checks_dir = agents_dir / subdir / "checks"
+                if not os.path.lexists(checks_dir):
+                    checks_dir.mkdir()
+                    (checks_dir / ".gitkeep").write_bytes(b"")
             else:
                 shutil.copytree(src_sub, agents_dir / subdir, dirs_exist_ok=True, ignore=COPY_IGNORE)
 

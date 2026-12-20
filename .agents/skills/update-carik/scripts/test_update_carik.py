@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -147,8 +148,11 @@ class UpdateCarikTest(unittest.TestCase):
     def vendor_source(self):
         root = Path(__file__).resolve().parents[4]
         source = self.root / 'vendor-source'
+        def ignore(folder, names):
+            # Local vendor symlinks are rebuilt explicitly by tests that exercise them.
+            return [n for n in names if n == '__pycache__' or (Path(folder) / n).is_symlink()]
         for rel in ('profiles', 'scripts', '.agents/skills', '.agents/hooks', '.claude/agents', '.codex'):
-            shutil.copytree(root / rel, source / rel, ignore=shutil.ignore_patterns('__pycache__'))
+            shutil.copytree(root / rel, source / rel, ignore=ignore)
         for rel in ('.agents/hooks.json', '.claude/settings.json', 'CARIK-CHARTER.md'):
             shutil.copy2(root / rel, source / rel)
         write(source/'work/build/carik-manifest.json',(root/'work/build/carik-manifest.json').read_text())
@@ -301,6 +305,108 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIn('carik-guided-goal', names)
         self.assertFalse(names.intersection('catch-up restate-goal plain-language reframe-problem sharpen-brief test-premise'.split()))
         self.assertFalse((self.target / 'profiles/app-build/vendor').exists())
+
+    def test_app_build_update_from_factory_with_vendor_links_keeps_owner_paths_and_child_scripts(self):
+        source = self.vendor_source()
+        for folder in (source / 'profiles/app-build/vendor/skills').iterdir():
+            (source / '.agents/skills' / folder.name).symlink_to(
+                Path('../../profiles/app-build/vendor/skills') / folder.name, target_is_directory=True)
+        spec = source / 'work/build/carik-manifest.json'
+        write(spec, json.dumps(dict(json.loads(spec.read_bytes()), release_version='0.9.1')))
+        shutil.rmtree(source / '.agents/hooks/checks', ignore_errors=True)
+        write(source / '.agents/hooks/Checks/private.py', 'factory only\n')
+        self.target = self.root / 'linked-target'
+        subprocess.run([sys.executable, '-B', str(source / 'scripts/spawn_vault.py'), '--target',
+                        str(self.target), '--allow-external'], cwd=source, check=True, capture_output=True)
+        owner = {'writing-style/gaya.md': 'owner style\n', '.agents/hooks/checks/custom_check.py': 'owner check\n',
+                 '.agents/approvals/auth-1.json': '{"owner": true}\n'}
+        for rel, text in owner.items():
+            write(self.target / rel, text)
+        result = self.run_update(True, source)
+        self.assertEqual(result['status'], 'applied', result.get('reason'))
+        self.assertEqual((result['prior_version'], result['incoming_version']), ('0.9.1', '0.9.2'))
+        for rel, text in owner.items():
+            self.assertEqual((self.target / rel).read_text(), text, rel)
+        self.assertEqual([], [str(p) for p in self.target.rglob('private.py')])
+        self.assertEqual([p.name for p in (self.target / '.agents/hooks').iterdir() if p.name.casefold() == 'checks'],
+                         ['checks'])
+        self.assertEqual([], [str(p) for p in self.target.rglob('*') if p.is_symlink()])
+        runtime = set(update_carik.APP_BUILD_CHILD_RUNTIME_SCRIPTS)
+        self.assertEqual({p.name for p in (self.target / 'scripts').iterdir()}, runtime)
+        written = result['added'] + result['updated']
+        self.assertEqual([], [p for p in written if p.casefold().startswith('.agents/hooks/checks/')
+                              or (p.startswith('scripts/') and Path(p).name not in runtime)])
+        self.assertEqual(json.loads((self.target / update_carik.META).read_bytes())['release_version'], '0.9.2')
+
+    def test_protected_release_files_do_not_change_public_digest(self):
+        root = Path(__file__).resolve().parents[4]
+        loaded = []
+        for name, path in (('sterile', 'work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py'),
+                           ('assemble', 'scripts/assemble_carik.py')):
+            spec = importlib.util.spec_from_file_location(f'digest_{name}', root / path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            loaded.append(module)
+        sterile, assemble = loaded
+        for index, folder in enumerate(('checks', 'Checks')):  # distinct dirs on case-insensitive volumes
+            with self.subTest(folder=folder):
+                release = self.make_release(f'protected-{index}', 'AGENTS v2\n', owned_extra=['.agents/hooks/'], ship_extra=False)
+                write(release / '.agents/hooks/guard.py', 'guard\n', 0o755)
+                meta = dict(json.loads((release / update_carik.META).read_bytes()), schema_version=1, profile='public',
+                            release_version='0.9.2', seed_files=[*SEEDS], retired_skills=[],
+                            protected_user_paths=['.agents/hooks/checks/', '.agents/approvals/'])
+                meta['release_digest'] = update_carik.public_release_digest(release, meta)
+                write(release / update_carik.META, json.dumps(meta))
+                write(release / '.agents/hooks' / folder / 'custom_check.py', 'owner check\n')
+                for digest in (update_carik.public_release_digest, sterile.public_release_digest,
+                               assemble.public_release_digest):
+                    self.assertEqual(digest(release, meta), meta['release_digest'], digest.__module__)
+                for module in (update_carik, sterile):
+                    target = shutil.copytree(self.target, self.root / f'protected-{index}-{module.__name__}')
+                    result = module.run_update(target, release, False, None, False)
+                    self.assertEqual(result['status'], 'dry-run', result.get('reason'))
+                    self.assertIn('.agents/hooks/guard.py', result['added'])
+                    self.assertEqual([], [p for p in result['added'] + result['updated']
+                                          if p.casefold().startswith('.agents/hooks/checks/')])
+
+    def test_owner_policy_paths_survive_public_update_in_both_updaters(self):
+        sterile_path = Path(__file__).resolve().parents[4] / 'work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py'
+        spec = importlib.util.spec_from_file_location('sterile_update_carik', sterile_path)
+        sterile = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sterile)
+        owner = {'writing-style/gaya.md': 'owner style\n', '.agents/hooks/checks/custom_check.py': 'owner check\n',
+                 '.agents/approvals/auth-1.json': '{"owner": true}\n'}
+        claims = ['writing-style/', '.agents/hooks/', '.agents/approvals/']
+        for module in (update_carik, sterile):
+            for rule in ('writing-style/', '.agents/hooks/checks/', '.agents/approvals/'):
+                self.assertIn(rule, module.DEFAULT_PROTECTED_USER_PATHS)
+            name = 'sterile' if module is sterile else 'factory'
+            with self.subTest(updater=name), mock.patch.object(update_carik, 'run_update', module.run_update):
+                target = self.root / f'owner-{name}'
+                write(target / 'AGENTS.md', 'AGENTS v1\n')
+                write(target / update_carik.META, json.dumps(dict(schema_version=1, profile='public', upstream_skills=['alpha'],
+                      upstream_owned_paths=['AGENTS.md', 'scripts/', update_carik.META, *claims])))
+                for rel, text in owner.items():
+                    write(target / rel, text)
+                previous = self.make_release(f'{name}-1', 'AGENTS v2\n', owned_extra=claims, ship_extra=False)
+                first = self.checked_update(target, previous, False, None, True)
+                self.assertEqual(first['status'], 'applied', first)
+                release = self.make_release(f'{name}-2', 'AGENTS v3\n', owned_extra=claims, ship_extra=False)
+                for rel in (*owner, '.agents/hooks/checks/factory_check.py', '.agents/approvals/auth-2.json'):
+                    write(release / rel, 'release claims this\n')
+                meta = json.loads((release / update_carik.META).read_text())
+                write(release / update_carik.META, json.dumps(dict(meta, protected_user_paths=[])))
+                for apply in (False, True):
+                    result = self.checked_update(target, release, False, None, apply)
+                    self.assertEqual(result['status'], 'applied' if apply else 'dry-run', result)
+                    self.assertEqual((result['prior_version'], result['incoming_version']), ('0.9.1', '0.9.2'))
+                    written = result['added'] + result['updated']
+                    self.assertEqual([], [p for p in written if p.startswith(tuple(claims))], result)
+                self.assertEqual((target / 'AGENTS.md').read_text(), 'AGENTS v3\n')
+                for rel, text in owner.items():
+                    self.assertEqual((target / rel).read_text(), text, rel)
+                for rel in ('.agents/hooks/checks/factory_check.py', '.agents/approvals/auth-2.json'):
+                    self.assertFalse((target / rel).exists(), rel)
 
     def test_app_build_spawn_update_roundtrip_and_idempotence(self):
         vendor = self.vendor_child()

@@ -18,8 +18,8 @@ Daily work and read-only inspection of `.agents/carik-release.json` and `CHANGEL
 
 ## Rules & Boundaries
 
-Protect owner data, custom skills and `.agents/update-protect.txt`. Resolve dirty affected paths first. Review `retirement-conflict` with the owner; archive a conflicting retired skill only with approval. Never invent installed identity. Restore missing or corrupt metadata only together with matching payload or after verifying byte equality to that backup. Otherwise migrate owner folders and notes into a fresh vault.
+Protect owner data (`writing-style/`, `.agents/hooks/checks/`, `.agents/approvals/`, notes, memory, work), custom skills and `.agents/update-protect.txt`. App-build updates sync curated vendored skills from `profiles/app-build/vendor/` and write only child runtime scripts; factory-only scripts, factory incident checks and local vendor links never reach a child. Resolve dirty affected paths first. Review `retirement-conflict` with the owner; archive a conflicting retired skill only with approval. Never invent installed identity. Restore missing or corrupt metadata only together with matching payload or after verifying byte equality to that backup. Otherwise migrate owner folders and notes into a fresh vault.
 
 ## Output & Verification
 
-Report status, compatibility reason, versions, source trust, backup, counts and protected skips. Skips can leave local differences. Never claim success after rollback. Review `harness-aware fit` for existing projections; rebuild Cowork and verify its displayed version after owner-only upload.
+Report status, compatibility reason, versions, source trust, backup, counts and protected skips. Skips can leave local differences. Never claim success after rollback. After apply run `python3 -B scripts/sync-skills.py --wire-project --check-only` in the child and review `harness-aware fit` for existing projections; rebuild Cowork and verify its displayed version after owner-only upload.

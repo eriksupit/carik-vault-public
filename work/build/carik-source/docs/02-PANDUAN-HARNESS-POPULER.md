@@ -1,7 +1,7 @@
 ---
 title: Panduan Memakai Carik Vault di Harness Populer
 date: 2026-11-26
-updated: 2026-12-11
+updated: 2026-12-21
 type: guide
 status: active
 tags:
@@ -22,7 +22,7 @@ tags:
 - **Claude Cowork:** akses folder tidak otomatis menambahkan skill ke menu. Jika ingin memakai plugin, minta AI membuat `work/build/carik-claude-plugin.zip` dengan `python3 -B scripts/sync-skills.py --build-claude-plugin`. Tinjau isinya, termasuk skill buatan Anda. Hanya pemilik yang boleh mengunggah ZIP lewat **Plugins → Add → Upload plugin**. Di Team atau Enterprise, plugin bisa tersedia bagi seluruh organisasi. Cocokkan versi yang tampil setelah setiap pembaruan.
 - **ChatGPT Work:** untuk pilihan **Project**, buka vault di Codex Desktop. Tanpa memasang apa pun, minta AI membaca `.agents/skills/carik-guided-goal/SKILL.md` dan mengikuti prosedurnya.
 
-Carik Vault dirancang agar satu folder yang sama bisa dibuka di berbagai aplikasi AI tanpa mengubah format catatan Anda. Carik menyediakan aturan kerja (`AGENTS.md`), alur 5 folder, 33 skill (31 tanpa Python), dan 5 perintah singkat. Cara menghubungkan folder, tampilan, dan dukungan hook bergantung pada aplikasi. Informasi tentang aplikasi di bawah mengacu pada keadaan 26 November 2026.
+Carik Vault dirancang agar satu folder yang sama bisa dibuka di berbagai aplikasi AI tanpa mengubah format catatan Anda. Carik menyediakan aturan kerja (`AGENTS.md`), alur 5 folder, 39 skill (37 tanpa Python), dan 5 perintah singkat. Cara menghubungkan folder, tampilan, dan dukungan hook bergantung pada aplikasi. Informasi tentang aplikasi di bawah mengacu pada keadaan 26 November 2026.
 
 Ikuti panduan berbasis kapabilitas di bawah untuk tiga aplikasi GUI populer, lalu pastikan koneksi selalu lewat Tes Koneksi 10 Detik.
 
@@ -69,14 +69,14 @@ Perlu dicatat secara jujur bahwa untuk penulisan ke folder kerja biasa di luar f
 |---|---|---|---|
 | **Akses folder vault** | Hanya lewat aplikasi ChatGPT Desktop (bukan versi web, per 2026-11-26) | Langsung ke folder lokal lewat aplikasi Claude Desktop | Langsung sebagai workspace desktop |
 | **Pengaman otomatis lokal** | Berjalan lewat lapisan teks `AGENTS.md`; belum diuji perangkat terpisah | Hook `.claude/settings.json` tidak terbukti aktif di Cowork (berbeda dari Claude Code CLI); bertumpu pada `AGENTS.md` | Aktif lewat `.agents/hooks.json` saat `python3` tersedia (teruji di macOS; Linux dan WSL belum diuji penuh; Windows native lewat lapisan teks) |
-| **Cara update Carik (`update-carik`)** | Unduh dan ekstrak ZIP rilis baru ke subfolder `work/inbox/`, lalu minta agen memperbarui | Unduh dan ekstrak ZIP rilis baru ke subfolder `work/inbox/`, lalu minta agen memperbarui | Bisa lewat ekstraksi ZIP di subfolder `work/inbox/`, atau langsung dari GitHub publik bila terminal dan `python3` aktif |
+| **Cara update Carik (`update-carik`)** | Unduh dan ekstrak ZIP rilis baru ke subfolder `work/inbox/`, lalu minta agen memperbarui | Unduh dan ekstrak ZIP rilis baru ke subfolder `work/inbox/`, lalu minta agen memperbarui | Bisa lewat ekstraksi ZIP di subfolder `work/inbox/`, atau langsung dari GitHub publik bila terminal dan `python3` aktif; sesudahnya jalankan `python3 -B scripts/sync-skills.py --wire-project --check-only` |
 | **Kecocokan pemakaian** | User yang sudah rutin memakai ChatGPT Desktop di macOS atau Windows dan siap memverifikasi lewat Tes Koneksi 10 Detik | User desktop yang ingin membaca dan mengolah dokumen lokal lewat antarmuka Claude | User yang menginginkan ruang kerja lokal penuh, penulisan berkas rapi, dan pengaman batas folder otomatis |
 
 ## 3. Ringkasan Harness CLI dan Editor Kode
 
 Selain tiga aplikasi GUI di atas, seluruh 9 lingkungan CLI dan editor kode berikut membaca `AGENTS.md` yang sama sebagai sumber aturan kerja bersama:
 
-- **Antigravity CLI (`agy`), Claude Code, dan Codex:** mendukung lapisan teks sekaligus pengaman fisik otomatis saat `python3` tersedia. Ketiganya telah teruji di macOS; Linux dan WSL belum diuji perangkat penuh, sedangkan Windows native berjalan lewat lapisan teks. Pengguna CLI yang terhubung internet dapat menjalankan pembaruan `update-carik` langsung dari repositori GitHub publik tanpa login, serta dapat memeriksa benturan skill global secara opsional lewat `python3 -B scripts/sync-skills.py --check`.
+- **Antigravity CLI (`agy`), Claude Code, dan Codex:** mendukung lapisan teks sekaligus pengaman fisik otomatis saat `python3` tersedia. Ketiganya telah teruji di macOS; Linux dan WSL belum diuji perangkat penuh, sedangkan Windows native berjalan lewat lapisan teks. Pengguna CLI yang terhubung internet dapat menjalankan pembaruan `update-carik` langsung dari repositori GitHub publik tanpa login, serta dapat memeriksa proyeksi skill proyek secara opsional lewat `python3 -B scripts/sync-skills.py --wire-project --check-only`.
 - **OhMyPi/Pi (`omp`):** berjalan lewat lapisan teks Markdown tanpa adapter hook bawaan.
 - **Cursor, Windsurf, Kiro, Zed, dan DeepSeek Harness:** memakai `AGENTS.md` sebagai sumber aturan bersama dan belum diuji perangkat secara penuh. Paket publik tidak menyertakan berkas pointer khusus di luar berkas yang tercatat pada [README.md](../README.md).
 
@@ -91,4 +91,4 @@ Saat Anda meminta agen membuat gambar atau video di aplikasi desktop maupun CLI 
 ## Bacaan Lanjutan
 
 - Untuk memahami cara kerja empat elemen sistem dan solusi delapan kendala harian, baca [01-CARA-KERJA-DAN-DIAGNOSIS.md](01-CARA-KERJA-DAN-DIAGNOSIS.md).
-- Untuk melihat daftar lengkap 33 skill (termasuk `harness-aware` untuk mengenali kapabilitas aplikasi yang sedang aktif) dan contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).
+- Untuk melihat daftar lengkap 39 skill (termasuk `harness-aware` untuk mengenali kapabilitas aplikasi yang sedang aktif) dan contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).

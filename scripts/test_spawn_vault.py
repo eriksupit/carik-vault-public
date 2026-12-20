@@ -24,6 +24,11 @@ if str(SCRIPTS_DIR) not in sys.path:
 import spawn_vault
 
 
+def canonical_skills(root: Path) -> set[str]:
+    """Factory-owned skills; local vendor symlinks from sync_vendor_skills.py are not canonical."""
+    return {p.parent.name for p in (root / ".agents/skills").glob("*/SKILL.md") if not p.parent.is_symlink()}
+
+
 def setUpModule():
     global VAULT_ROOT, SCRIPTS_DIR
     # Lane A TMPDIR must be a sibling, never a descendant of the factory under test.
@@ -67,7 +72,8 @@ class TestSpawnVault(unittest.TestCase):
             ok, message = spawn_vault.spawn_vault(target, name, source, today=today)
             self.assertTrue(ok, message)
             meta = json.loads((target / '.agents/carik-release.json').read_bytes())
-            self.assertEqual(meta['release_version'], '0.9.0')
+            self.assertEqual(meta['release_version'], json.loads(
+                (source / 'work/build/carik-manifest.json').read_bytes())['release_version'])
             self.assertRegex(meta['release_digest'], '^[a-f0-9]{64}$')
             self.assertEqual(len(meta['upstream_skills']), 106)
             self.assertEqual(len(meta['vendor_skill_digests']), 63)
@@ -483,10 +489,7 @@ class TestSpawnVault(unittest.TestCase):
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
-        actual_skills = {
-            p.parent.name
-            for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
-        }
+        actual_skills = canonical_skills(VAULT_ROOT)
         self.assertEqual(49, len(actual_skills))
 
         target = self.temp_dir / "parity-vault"
@@ -533,10 +536,7 @@ class TestSpawnVault(unittest.TestCase):
         if spawn_vault is None:
             self.skipTest("spawn_vault not yet implemented")
 
-        actual_skills = {
-            p.parent.name
-            for p in (VAULT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
-        }
+        actual_skills = canonical_skills(VAULT_ROOT)
         self.assertEqual(49, len(actual_skills))
 
         target = self.temp_dir / "manifest-parity-vault"
@@ -629,7 +629,7 @@ class TestSpawnVault(unittest.TestCase):
         )
         self.assertTrue(ok, msg)
 
-        root_skills = {p.parent.name for p in (VAULT_ROOT / ".agents/skills").glob("*/SKILL.md")}
+        root_skills = canonical_skills(VAULT_ROOT)
         child_skills = {p.parent.name for p in (target / ".agents/skills").glob("*/SKILL.md")}
         self.assertEqual(106, len(child_skills))
         self.assertEqual(len(root_skills & child_skills), 43)
@@ -648,6 +648,47 @@ class TestSpawnVault(unittest.TestCase):
             self.assertNotIn("](../CREATIVE-LAW.md)", text, workflow)
             self.assertNotIn("hooks-hardening-plan", text, workflow)
 
+    def test_app_build_child_gets_sterile_checks_and_only_runtime_scripts(self):
+        source = self._source_with_cache_litter()
+        vendor_skills = source / 'profiles/app-build/vendor/skills'
+        for folder in vendor_skills.iterdir():
+            link = source / '.agents/skills' / folder.name
+            if link.exists():
+                shutil.rmtree(link)
+            link.symlink_to(Path('../../profiles/app-build/vendor/skills') / folder.name, target_is_directory=True)
+        hooks = source / '.agents/hooks'
+        first = self.temp_dir / 'first'
+        ok, msg = spawn_vault.spawn_vault(first, 'first', source, today='2026-12-21')
+        self.assertTrue(ok, msg)
+        prior = json.loads((first / '.agents/carik-release.json').read_bytes())
+        (source / 'scripts/new_factory_tool.py').write_text('factory only\n')
+        for index, folder in enumerate(('checks', 'Checks')):  # distinct dirs on case-insensitive volumes
+            with self.subTest(folder=folder):
+                for existing in [p for p in hooks.iterdir() if p.name.casefold() == 'checks']:
+                    shutil.rmtree(existing)
+                (hooks / folder).mkdir()
+                (hooks / folder / 'private.py').write_text('factory only\n')
+                child = self.temp_dir / f'child-{index}'
+                ok, msg = spawn_vault.spawn_vault(child, 'child', source, today='2026-12-21')
+                self.assertTrue(ok, msg)
+                checks = [p for p in (child / '.agents/hooks').iterdir() if p.name.casefold() == 'checks']
+                self.assertEqual([p.name for p in checks], ['checks'])
+                self.assertEqual([p.name for p in checks[0].iterdir()], ['.gitkeep'])
+                self.assertEqual((checks[0] / '.gitkeep').read_bytes(), b'')
+                self.assertEqual([], [str(p) for p in child.rglob('private.py')])
+                self.assertEqual({p.name for p in (child / 'scripts').iterdir()},
+                                 set(spawn_vault.APP_BUILD_CHILD_RUNTIME_SCRIPTS))
+                self.assertEqual([], [str(p) for p in child.rglob('*') if p.is_symlink()])
+                self.assertEqual(106, len(canonical_skills(child)))
+                meta = json.loads((child / '.agents/carik-release.json').read_bytes())
+                self.assertEqual(meta['release_digest'], prior['release_digest'],
+                                 'factory-only checks and scripts must not change the child release identity')
+        for rule in ('.agents/hooks/checks/', '.agents/approvals/', 'writing-style/'):
+            self.assertIn(rule, meta['protected_user_paths'])
+        ignored = (child / '.gitignore').read_text(encoding='utf-8').splitlines()
+        for rule in ('.agents/approvals/', '.agents/.update.lock', '.agents/.update-in-progress.json'):
+            self.assertIn(rule, ignored)
+
     def _run_cli(self, *args: str, extra_env: dict[str, str] | None = None):
         import subprocess
 
@@ -657,12 +698,13 @@ class TestSpawnVault(unittest.TestCase):
         )
 
     def test_outside_home_paths_are_external_too(self):
-        # The OS temp dir sits outside both the vault and the user's home on macOS/Linux.
-        self.assertFalse(self.temp_dir.resolve().is_relative_to(Path.home().resolve()))
-        result = self._run_cli("--target", str(self.temp_dir / "proj"))
+        # A path outside both the vault and the user's home; rejection must precede any mkdir.
+        outside = Path("/") / f"carik-spawn-{uuid.uuid4().hex}" / "proj"
+        self.assertFalse(outside.is_relative_to(Path.home().resolve()))
+        result = self._run_cli("--target", str(outside))
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn("Rejected", result.stderr)
-        self.assertFalse((self.temp_dir / "proj").exists())
+        self.assertFalse(outside.parent.exists())
 
     def test_cli_external_target_with_zip_writes_only_zip(self):
         zip_out = self.temp_dir / "out" / "proj.zip"

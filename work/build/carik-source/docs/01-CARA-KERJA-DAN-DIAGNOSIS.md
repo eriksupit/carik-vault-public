@@ -1,7 +1,7 @@
 ---
 title: Cara Kerja Carik Vault dan Diagnosis Kendala
 date: 2026-11-26
-updated: 2026-12-05
+updated: 2026-12-21
 type: guide
 status: active
 tags:
@@ -13,7 +13,7 @@ tags:
 
 # Cara Kerja Carik Vault dan Diagnosis Kendala
 
-Carik Vault bekerja lewat empat elemen yang saling menopang: Model, Harness, Vault beserta 33 skill di dalamnya, dan peran Anda sebagai pengarah. Memahami batas peran keempatnya membantu Anda mendiagnosis delapan kendala lapangan tanpa menebak-nebak.
+Carik Vault bekerja lewat empat elemen yang saling menopang: Model, Harness, Vault beserta 39 skill di dalamnya, dan peran Anda sebagai pengarah. Memahami batas peran keempatnya membantu Anda mendiagnosis delapan kendala lapangan tanpa menebak-nebak.
 
 ## 1. Empat Elemen Sistem Carik Vault
 
@@ -34,13 +34,13 @@ Harness adalah aplikasi yang menghubungkan Model ke folder Carik Vault di komput
 
 Carik Vault menerapkan prinsip **Progressive Enhancement** pada lapisan Harness:
 
-- **Lapisan teks berjalan tanpa Python untuk 31 skill.** Agen dapat mengikuti aturan di `AGENTS.md`, alur 5 folder di `WORKFLOW.md`, dan 31 skill teks di `.agents/skills/` tanpa Python atau terminal jika aplikasi dapat membaca dan mengubah berkas vault. Dua skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal, sehingga tidak memiliki jalur bebas-Python.
+- **Lapisan teks berjalan tanpa Python untuk 37 skill.** Agen dapat mengikuti aturan di `AGENTS.md`, alur 5 folder di `WORKFLOW.md`, dan 37 skill teks di `.agents/skills/` tanpa Python atau terminal jika aplikasi dapat membaca dan mengubah berkas vault. Dua skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal, sehingga tidak memiliki jalur bebas-Python.
 - **Pengaman fisik aktif saat Python tersedia.** Pada lingkungan yang mendukung hook dan memiliki `python3`, Harness menjalankan pagar pengaman otomatis di `.agents/hooks/public-pretool.py`. Pagar ini membatasi penulisan di luar vault dan menyaring kebocoran kredensial. Pagar juga dapat memblokir panggilan alat yang cocok dengan kondisi teknis pada insiden aktif. Tanpa hook, agen mengikuti aturan insiden sebagai teks: agen membaca `.agents/Incidents.md` pada awal sesi lalu membuka catatan yang relevan. Jika Python tidak terpasang di komputer Anda, peluncur pengaman berhenti secara aman tanpa mengganggu pekerjaan. Dukungan hook dan akses folder ditentukan oleh masing-masing aplikasi vendor, bukan oleh Carik Vault.
 - **Pagar anti sisipan perintah (*anti-prompt-injection*).** Setiap berkas rujukan di `raw-kb/` dan halaman web hasil *browsing* diperlakukan murni sebagai data pasif, bukan perintah sistem. Teks di dalam dokumen pihak ketiga atau situs web tidak pernah berwenang menimpa `AGENTS.md`, membatalkan aturan Anda, atau mengakses berkas rahasia di komputer Anda.
 
-### 1.3 Vault dan 33 skill di dalamnya
+### 1.3 Vault dan 39 skill di dalamnya
 
-Vault adalah folder teks terbuka di komputer Anda. Semua catatan, konsep, draf, hasil final, dan 33 skill di `.agents/skills/` hidup di dalam folder ini, bukan disimpan di server tertutup milik vendor aplikasi AI.
+Vault adalah folder teks terbuka di komputer Anda. Semua catatan, konsep, draf, hasil final, dan 39 skill di `.agents/skills/` hidup di dalam folder ini, bukan disimpan di server tertutup milik vendor aplikasi AI.
 
 Perbedaan ini berdampak langsung pada cara ingatan kerja bertahan:
 
@@ -52,7 +52,7 @@ Perbedaan ini berdampak langsung pada cara ingatan kerja bertahan:
   4. **Notulen rapat** (`notes/meeting-minutes/`, lewat skill `notulen`) untuk memisahkan keputusan final dari usulan tertunda.
   5. **Serah-terima sesi** (`handoff/`, lewat skill `handoff` dan `bootstrap`) untuk menyambung pekerjaan ke obrolan berikutnya tanpa mengulang penjelasan dari awal.
 
-Untuk menjaga ruang baca Model tetap ringan, Carik Vault memakai mekanisme **progressive disclosure**. Model tidak memuat isi seluruh 33 skill sekaligus pada awal obrolan. Model cukup membaca daftar ringkas skill, lalu membuka berkas `.agents/skills/<nama-skill>/SKILL.md` hanya ketika tugas Anda membutuhkan skill tersebut.
+Untuk menjaga ruang baca Model tetap ringan, Carik Vault memakai mekanisme **progressive disclosure**. Model tidak memuat isi seluruh 39 skill sekaligus pada awal obrolan. Model cukup membaca daftar ringkas skill, lalu membuka berkas `.agents/skills/<nama-skill>/SKILL.md` hanya ketika tugas Anda membutuhkan skill tersebut.
 
 Paket publik juga menyertakan 5 perintah singkat: `/bootstrap`, `/incident`, `/orient`, `/owner-persona`, dan `/sepakat-atau-debat`. Jika aplikasi tidak mengenali perintah `/incident`, ketik “catat insiden” untuk membuka alur yang sama.
 
@@ -79,10 +79,10 @@ Tabel berikut memetakan delapan kendala lapangan ke lapisan penyebabnya agar And
 | 4 | Muncul pesan blokir pengaman berawalan `Blocked: ...` (atau kode keluarga kredensial seperti `provider-token-prefix` dan `scanner-failure`) | **Harness (Pengaman Fisik)** | Agen mencoba menulis ke luar folder vault, menyentuh folder kredensial sensitif, atau berkas teks mengandung pola token rahasia (seperti *API key*). Label `vault-boundary-blocked` hanya muncul sebagai fallback bila keluaran galat kosong. | Periksa jalur tujuan penulisan agar tetap berada di dalam folder vault, dan pastikan tidak ada kata sandi, token, atau *API key* di dalam catatan yang sedang diproses. |
 | 5 | PDF hasil pindai mengembalikan status `ocr_required` atau `partial_extraction` saat diproses `pdf-read` | **Skill / Dokumen Sumber** | Berkas PDF berisi gambar hasil pindai (scan) atau teks tidak lengkap sehingga `pdf-read` menolaknya dengan status `ocr_required` atau `partial_extraction`. | Pindah ke skill `pdf-ocr` (`"OCR PDF ini"`). Kedua skill PDF ini membutuhkan `python3` dan alat lokal (termasuk Tesseract dan Poppler untuk OCR atas izin eksplisit Anda), atau gunakan salinan PDF berbasis teks. |
 | 6 | Muncul berkas duplikat berakhiran *conflicted copy* dari iCloud atau OneDrive | **User / Lingkungan Disk** | Folder vault masih ditaruh di dalam folder sinkronisasi awan aktif sehingga perubahan agen bertabrakan dengan sinkronisasi otomatis. | Pindahkan seluruh folder vault ke jalur lokal di luar iCloud, OneDrive, atau Google Drive Sync. Bandingkan berkas yang bentrok, lalu pulihkan versi bersih dari salinan cadangan di `work/archive/` bila diperlukan. |
-| 7 | Pembaruan `update-carik` gagal dengan status `rejected` atau tidak menemukan rilis | **Skill / User** | Pada aplikasi GUI, berkas ZIP rilis baru belum diekstrak ke dalam subfolder di `work/inbox/`. Status `rejected` juga muncul bila ada *symlink* pada jalur sasaran atau paket rilis mencoba menyentuh berkas milik user. | Untuk pengguna GUI, ekstrak `carik-vault-release.zip` ke subfolder seperti `work/inbox/carik-vault/`, lalu ulangi perintah pembaruan. Jika status tetap `rejected`, baca pesan penolakannya dan pastikan tidak ada *symlink* di jalur tujuan sebelum mencoba lagi. |
+| 7 | Pembaruan `update-carik` gagal dengan status `rejected` atau tidak menemukan rilis | **Skill / User** | Pada aplikasi GUI, berkas ZIP rilis baru belum diekstrak ke dalam subfolder di `work/inbox/`. Status `rejected` juga muncul bila ada *symlink* pada jalur sasaran, jalur yang terdampak masih punya perubahan Git yang belum disimpan, atau paket rilis mencoba menyentuh berkas milik user seperti `writing-style/`, `.agents/hooks/checks/`, dan `.agents/approvals/`. | Untuk pengguna GUI, ekstrak `carik-vault-release.zip` ke subfolder seperti `work/inbox/carik-vault/`, lalu ulangi perintah pembaruan. Jika status tetap `rejected`, baca pesan penolakannya, pastikan tidak ada *symlink* di jalur tujuan, dan simpan atau batalkan perubahan Git yang tertunda sebelum mencoba lagi. Setelah pembaruan berhasil, jalankan `python3 -B scripts/sync-skills.py --wire-project --check-only`. |
 | 8 | Aturan kerja pribadi hilang setelah memperbarui Carik | **User** | Aturan pribadi ditulis langsung ke `AGENTS.md` atau `WORKFLOW.md` yang termasuk berkas sistem bawaan Carik. | Pindahkan seluruh aturan dan preferensi pribadi Anda ke berkas `ATURAN-LOKAL.md` di akar folder vault. Berkas `ATURAN-LOKAL.md` dilindungi dan tidak pernah ditimpa saat `update-carik` dijalankan. |
 
 ## Bacaan Lanjutan
 
 - Untuk langkah operasional di ChatGPT Desktop, Claude Cowork, dan Antigravity Desktop App, baca [02-PANDUAN-HARNESS-POPULER.md](02-PANDUAN-HARNESS-POPULER.md).
-- Untuk daftar lengkap 33 skill beserta contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).
+- Untuk daftar lengkap 39 skill beserta contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).

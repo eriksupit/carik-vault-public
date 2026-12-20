@@ -21,8 +21,11 @@ class Projection(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / 'vault'
+        # Local vendor symlinks (sync_vendor_skills.py) are factory-only, not canonical skills.
+        links = lambda folder, names: [n for n in names if (Path(folder) / n).is_symlink()]
+        ignores = {'.claude': shutil.ignore_patterns('__pycache__', 'skills'), '.agents/skills': links}
         for rel in ('.agents/skills', '.agents/hooks', '.claude', '.codex'):
-            shutil.copytree(ROOT / rel, self.root / rel, ignore=shutil.ignore_patterns('__pycache__', 'skills') if rel == '.claude' else None)
+            shutil.copytree(ROOT / rel, self.root / rel, ignore=ignores.get(rel))
         shutil.copy(ROOT / '.agents/hooks.json', self.root / '.agents')
         (self.root / 'scripts').mkdir()
         for name in (SYNC, 'scripts/verify_activation.py', 'scripts/skill_store.py'):
@@ -194,13 +197,14 @@ class Projection(unittest.TestCase):
         shutil.copytree(ROOT / 'work/build/carik-source', self.root / 'work/build/carik-source')
         shutil.copy(ROOT / 'work/build/carik-manifest.json', self.root / 'work/build')
         output = self.root / 'plugin.zip'
+        version = json.loads((ROOT / 'work/build/carik-manifest.json').read_bytes())['release_version']
         def build():
             log = self.call(SYNC, '--build-claude-plugin', str(output), '--skill-set', 'public')
             with zipfile.ZipFile(output) as z:
                 meta = json.loads(z.read('.claude-plugin/plugin.json'))
                 self.assertNotIn('skills', meta)
-                self.assertEqual(meta['version'], '0.9.0')
-                self.assertRegex(log, r'version=0\.9\.0 build_digest=[0-9a-f]{7} sha256=[0-9a-f]{64}')
+                self.assertEqual(meta['version'], version)
+                self.assertRegex(log, rf'version={re.escape(version)} build_digest=[0-9a-f]{{7}} sha256=[0-9a-f]{{64}}')
                 return re.findall(r'build_digest=([0-9a-f]{7})', log)[0]
         first = build()
         data = output.read_bytes()

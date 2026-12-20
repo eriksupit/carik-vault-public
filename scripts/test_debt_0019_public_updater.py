@@ -132,8 +132,10 @@ class Contract(unittest.TestCase):
                     self.reject('same-version-conflict')
 
     def test_cli_baselines(self):
+        spec=self.repo/SPEC
+        original=spec.read_bytes()
+        self.addCleanup(spec.write_bytes,original)
         for mod in self.mods:
-            spec=self.repo/SPEC
             app=mod.FACTORY
             self.fixture(mod,app)
             for before,after in [('0.10.0','0.9.0'),('0.9.0','0.10.0')]:
@@ -149,8 +151,7 @@ class Contract(unittest.TestCase):
                     self.assertEqual(json.loads(proc.stdout)['compatibility_reason'], 'downgrade-rejected' if after=='0.9.0' else 'plan-digest-required' if apply else 'ok')
                     self.assertEqual(read(self.meta)['release_version'],before)
                     self.assertFalse(list(self.target.glob('work/archive/update-backup-*')))
-            if app:
-                save(spec,dict(read(spec),release_version='0.9.0'))
+            spec.write_bytes(original)
 
     def test_app_build_graduation_and_digest_parity(self):
         self.fixture(self.mods[0], True)
@@ -327,8 +328,9 @@ class Contract(unittest.TestCase):
         for mod in self.mods:
             self.fixture(mod,mod.FACTORY)
             sha='a'*40
-            tag='v0.9.0'
-            assets=release.release_assets('0.9.0',sha,{k:(self.repo/BUILD/k).read_bytes() for k in (release.VAULT,release.PLUGIN)},
+            version=read(self.repo/SPEC)['release_version']
+            tag='v'+version
+            assets=release.release_assets(version,sha,{k:(self.repo/BUILD/k).read_bytes() for k in (release.VAULT,release.PLUGIN)},
                     read(self.public/META)['release_digest'],hashlib.sha256((self.public/UPDATER).read_bytes()).hexdigest(),read(self.child/META)['release_digest'])
             prefix='https://github.com/eriksupit/carik-vault-public/'
             url=prefix+'releases/download/'+tag+'/'

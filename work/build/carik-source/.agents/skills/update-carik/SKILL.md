@@ -18,8 +18,8 @@ Daily work and read-only inspection of `.agents/carik-release.json` and `CHANGEL
 
 ## Rules & Boundaries
 
-Respect `.agents/update-protect.txt`, owner data and custom skills. Resolve dirty affected paths and any `retirement-conflict` with the owner. Never invent installed identity. Restore missing or corrupt metadata only with the matching payload snapshot or after verifying byte equality to that backup. Otherwise migrate owner folders and notes into a fresh vault.
+Respect `.agents/update-protect.txt`, owner data (`writing-style/`, `.agents/hooks/checks/`, `.agents/approvals/`, notes, memory, work) and custom skills. Resolve dirty affected paths and any `retirement-conflict` with the owner. Never invent installed identity. Restore missing or corrupt metadata only with the matching payload snapshot or after verifying byte equality to that backup. Otherwise migrate owner folders and notes into a fresh vault.
 
 ## Output & Verification
 
-Report status, compatibility reason, versions, source trust, backup, counts and protected skips. Skips can leave local differences. Never report rollback as success. Rebuild Cowork and verify the displayed version after owner-only upload.
+Report status, compatibility reason, versions, source trust, backup, counts and protected skips. Skips can leave local differences. Never report rollback as success. After apply run `python3 -B scripts/sync-skills.py --wire-project --check-only` and review `harness-aware fit`. Rebuild Cowork and verify the displayed version after owner-only upload.
