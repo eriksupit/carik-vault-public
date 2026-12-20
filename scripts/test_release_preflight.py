@@ -1,14 +1,18 @@
 """Offline Unit 0 contracts. Run with scripts/run_lane_a.py."""
+import contextlib
 import hashlib
 import importlib
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'work/build/carik-manifest.json'
@@ -16,27 +20,19 @@ PREFLIGHT = ROOT / 'scripts/release_preflight.py'
 VAULT = 'carik-vault-release.zip'
 PLUGIN = 'carik-claude-plugin.zip'
 INDEX = 'carik-release-manifest.json'
+# Fixture identity only; the live release version is read from the factory manifest.
 TAG = 'v0.9.0'
 HEADING = '## [0.9.0] - 2026-12-18\n'
+GIT_ID = ('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid')
 
 
 class Baseline(unittest.TestCase):
-    def test_factory_version(self):
-        data = json.loads((ROOT / MANIFEST).read_bytes())
-        self.assertIn('release_version', data.keys(), 'Missing release_version in carik-manifest.json')
-        self.assertEqual(data['release_version'], '0.9.0')
-        self.assertIs(type(data['schema_version']), int)
-        self.assertEqual(data['schema_version'], 1)
-
-    def test_changelog(self):
-        log = ROOT / 'CHANGELOG.md'
-        self.assertTrue(log.is_file(), 'Missing CHANGELOG.md')
-        self.assertIn(HEADING, log.read_text())
-
-    def test_preflight_entry_point(self):
+    def test_live_release_metadata(self):
         self.assertTrue(PREFLIGHT.is_file(), 'Missing scripts/release_preflight.py --check-release')
         release = importlib.import_module('release_preflight')
-        self.assertEqual(release.parse_version('0.9.0'), (0, 9, 0))
+        version = release.validate_metadata(ROOT)
+        self.assertEqual(json.loads((ROOT / MANIFEST).read_bytes())['release_version'], version)
+        release.validate_metadata(ROOT, 'v' + version)
 
 
 class Contracts(unittest.TestCase):
@@ -124,8 +120,20 @@ class Repository(unittest.TestCase):
                          skill_overrides=[dict(src='overrides/example', dst='.agents/skills/example/SKILL.md')])
         self.put(MANIFEST, json.dumps(self.spec))
         self.put('work/build/'+VAULT, 'tracked')
+        self.put('.obsidian/appearance.json', '{}')
         self.git('add', '.')
-        self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture')
+        self.git(*GIT_ID, 'commit', '-qm', 'fixture')
+
+    def run_main(self, *extra):
+        exports = self.root / 'work/build/.lane-a-sandbox/exports'
+        exports.mkdir(parents=True, exist_ok=True)
+        out = io.StringIO()
+        with (patch.object(self.api, 'ROOT', self.root),
+              patch.dict(os.environ, EXPORTS=str(exports), GIT_CEILING_DIRECTORIES=str(exports.parent)),
+              patch('sys.argv', [str(PREFLIGHT), '--check-release', '--tag', TAG, *extra]),
+              contextlib.redirect_stdout(out)):
+            self.api.main()
+        return out.getvalue()
 
     def test_metadata(self):
         validate = self.api.validate_metadata
@@ -145,17 +153,42 @@ class Repository(unittest.TestCase):
         css = '.agents/previews/style.css'
         self.put(css, 'local preview')
         self.git('check-ignore', '-q', css)
-        exports = self.root / 'work/build/.lane-a-sandbox/exports'
-        exports.mkdir(parents=True)
-        with (patch.object(self.api, 'ROOT', self.root),
-              patch.object(self.api, 'build_assets'),
-              patch.dict(os.environ, EXPORTS=str(exports), GIT_CEILING_DIRECTORIES=str(exports.parent)),
-              patch('sys.argv', [str(PREFLIGHT), '--check-release', '--tag', TAG])):
-            self.api.main()
+        with patch.object(self.api, 'build_assets', return_value={}):
+            self.run_main()
+
+    def test_release_summary_without_assets_dir(self):
+        assets = self.api.release_assets('0.9.0', 'a' * 40, {VAULT: b'participant', PLUGIN: b'plugin'},
+                                         'b' * 64, 'c' * 64, 'd' * 64)
+        with patch.object(self.api, 'build_assets', return_value=assets) as build:
+            first = self.run_main()
+            second = self.run_main()
+        self.assertEqual(build.call_count, 2)
+        self.assertEqual(first, second)
+        expected = [f'{hashlib.sha256(assets[n]).hexdigest()}  {n}' for n in sorted(assets)]
+        self.assertEqual(first.splitlines(), expected + ['release_version=0.9.0 tag=v0.9.0 tracked ZIP verified'])
+        self.assertEqual(sorted(line.split('  ')[1] for line in expected),
+                         sorted([INDEX, VAULT, PLUGIN, VAULT + '.sha256', PLUGIN + '.sha256']))
+        self.assertEqual(self.git('status', '--porcelain', '--untracked-files=all'), b'')
+        self.assertEqual(list((self.root / 'work/build/.lane-a-sandbox/exports').iterdir()), [])
+
+    def test_runtime_invariant(self):
+        self.api.check_runtime()
+        for owner, name, value in [(sys, 'version_info', (3, 14, 5, 'final', 0)),
+                                   (sys, 'version_info', (3, 13, 4, 'final', 0)),
+                                   (sys, 'version_info', (3, 14, 4, 'candidate', 1)),
+                                   (zlib, 'ZLIB_VERSION', '1.3.1'),
+                                   (zlib, 'ZLIB_RUNTIME_VERSION', '1.3.1')]:
+            err = io.StringIO()
+            with (self.subTest(**{name: value}), patch.object(owner, name, value),
+                  patch.object(self.api, 'validate_metadata', side_effect=AssertionError('gate bypassed')),
+                  contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stop):
+                self.run_main()  # EXPORTS is faked correctly; the runtime still fails closed first.
+            self.assertEqual(stop.exception.code, 1)
+            self.assertIn('runtime-mismatch', err.getvalue())
 
     def test_dirty_closure(self):
         check = self.api.check_inputs
-        self.put('.obsidian/appearance.json', '{}')
+        self.put('.obsidian/appearance.json', '{"theme": "local"}')
         check(self.root)
         for name in self.inputs:
             with self.subTest(path=name):
@@ -177,6 +210,31 @@ class Repository(unittest.TestCase):
             (self.root / name).unlink()
         check(self.root)
 
+    def test_untracked_release_adjacent(self):
+        check = self.api.check_inputs
+        (self.root / '.git/info/exclude').write_text('work/build/atlas/\n')
+        self.put('.gitignore', '*.ignored\n.agents/previews/\n.obsidian/workspace.json\n'
+                 '.obsidian/cache/\nwork/build/carik/\nwork/build/carik-claude-plugin.zip\n')
+        self.git('add', '.gitignore')
+        self.git(*GIT_ID, 'commit', '-qm', 'ignore local state')
+        for name in ['.obsidian/workspace.json', '.obsidian/cache/index', 'work/build/carik/README.md',
+                     'work/build/atlas/build_atlas.py', 'work/build/' + PLUGIN,
+                     *(f'work/build/.lane-a-sandbox/{owned}/x' for owned in ('home', 'tmp', 'exports', 'fixtures'))]:
+            self.put(name, 'local')
+        check(self.root)
+        for name in ['.obsidian/plugins/new/main.js', '.obsidian/stray.json', 'work/build/stray.zip',
+                     'work/build/atlas.extra/x', 'work/build/nested/new.md', 'work/build/.lane-a-sandbox/rogue',
+                     'work/build/.lane-a-sandbox/homework/x', 'work/build/.lane-a-sandbox/dangling']:
+            with self.subTest(path=name):
+                if name.endswith('dangling'):
+                    os.symlink('missing-target', self.root / name)
+                else:
+                    self.put(name, 'new')
+                with self.assertRaisesRegex(ValueError, 'untracked release-adjacent'):
+                    check(self.root)
+                (self.root / name).unlink()
+        check(self.root)
+
     def test_offline_release_snapshot(self):
         sha = self.git('rev-parse', 'HEAD').decode().strip()
         export = Path(os.environ['EXPORTS']) / 'snapshot'
@@ -188,7 +246,17 @@ class Repository(unittest.TestCase):
             folder = prefix + '.agents/skills/update-carik'
             shutil.copytree(ROOT / folder, export / folder, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
-        assets = self.api.build_assets(export, '0.9.0', sha)
+        version = self.api.validate_metadata(ROOT)
+        with tempfile.TemporaryFile(dir=os.environ['TMPDIR']) as captured:
+            saved = os.dup(1)
+            try:
+                os.dup2(captured.fileno(), 1)  # Child builders inherit fd 1; they must not write to it.
+                assets = self.api.build_assets(export, version, sha)
+            finally:
+                os.dup2(saved, 1)
+                os.close(saved)
+            captured.seek(0)
+            self.assertEqual(captured.read(), b'')
         self.assertEqual(assets[VAULT], (ROOT / 'work/build' / VAULT).read_bytes())
         identity = json.loads(assets[INDEX])
         desired = self.root / 'desired'
@@ -196,7 +264,7 @@ class Repository(unittest.TestCase):
         for name, data in assets.items():
             (desired / name).write_bytes(data)
         existing = self.root / 'existing'
-        self.put('existing/release.json', json.dumps(dict(tag=TAG, commit_sha=sha, draft=True)))
+        self.put('existing/release.json', json.dumps(dict(tag='v' + version, commit_sha=sha, draft=True)))
         (existing / 'assets').mkdir()
         (existing / 'assets' / VAULT).write_bytes(assets[VAULT])
         actions = self.api.check_snapshot(assets, desired, existing)
@@ -214,7 +282,7 @@ class Repository(unittest.TestCase):
                     archives[PLUGIN] = b'not a zip'
                 else:
                     archives[field] += b'drift'
-                changed = self.api.release_assets('0.9.0', sha, archives, **hashes)
+                changed = self.api.release_assets(version, sha, archives, **hashes)
                 for name, data in changed.items():
                     (desired / name).write_bytes(data)
                 with self.assertRaisesRegex(ValueError, 'clean export'):
@@ -226,13 +294,54 @@ class Repository(unittest.TestCase):
             self.api.check_snapshot(assets, desired, existing)
 
     def test_tag_target(self):
-        self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
-                 'tag', '-a', TAG, '-m', 'release', 'HEAD')
         self.api.check_tag(self.root, TAG)
-        self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
-                 'commit', '--allow-empty', '-qm', 'different target')
-        with self.assertRaises(ValueError):
+        self.git(*GIT_ID, 'tag', '-a', TAG, '-m', 'release', 'HEAD')
+        self.api.check_tag(self.root, TAG)
+        self.git(*GIT_ID, 'commit', '--allow-empty', '-qm', 'different target')
+        with self.assertRaisesRegex(ValueError, 'another commit'):
             self.api.check_tag(self.root, TAG)
+
+    def test_tag_kind_and_message(self):
+        self.git('tag', TAG)
+        with self.assertRaisesRegex(ValueError, 'lightweight'):
+            self.api.check_tag(self.root, TAG)
+        for message in ('', ' \n\t', '\u00a0', '\u3000\u2003'):
+            with self.subTest(message=message):
+                self.git(*GIT_ID, 'tag', '-f', '-a', '--cleanup=verbatim', TAG, '-m', message)
+                self.assertEqual(self.git('cat-file', '-t', TAG), b'tag\n')
+                with self.assertRaisesRegex(ValueError, 'message is empty'):
+                    self.api.check_tag(self.root, TAG)
+        self.git(*GIT_ID, 'tag', '-f', '-a', TAG, '-m', 'release')
+        self.api.check_tag(self.root, TAG)
+
+    def test_tag_remote(self):
+        check = self.api.check_tag
+        self.git('remote', 'add', 'origin', str(self.root / 'missing-origin.git'))
+        check(self.root, TAG)  # Default stays offline: an unreachable origin is never queried.
+        with self.assertRaises(subprocess.CalledProcessError):
+            check(self.root, TAG, check_remote=True)
+        with patch.object(self.api, 'build_assets', return_value={}):
+            self.run_main()
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+                self.run_main('--check-remote')
+        self.assertEqual(stop.exception.code, 1)
+        origin = Path(tempfile.mkdtemp(dir=os.environ['FIXTURES'])) / 'origin.git'
+        self.addCleanup(shutil.rmtree, origin.parent)
+        subprocess.run(['git', 'init', '-q', '--bare', str(origin)], check=True)
+        self.git('remote', 'set-url', 'origin', str(origin))
+        check(self.root, TAG, check_remote=True)
+        self.git(*GIT_ID, 'tag', '-a', TAG, '-m', 'release')
+        check(self.root, TAG, check_remote=True)
+        self.git('push', '-q', 'origin', 'refs/tags/' + TAG)
+        check(self.root, TAG, check_remote=True)
+        self.git(*GIT_ID, 'tag', '-f', '-a', TAG, '-m', 'retagged')
+        check(self.root, TAG)
+        with self.assertRaisesRegex(ValueError, 'origin tag conflicts'):
+            check(self.root, TAG, check_remote=True)
+        self.git('tag', '-d', TAG)
+        check(self.root, TAG)
+        with self.assertRaisesRegex(ValueError, 'origin tag conflicts'):
+            check(self.root, TAG, check_remote=True)
 
     def test_clean_export(self):
         dest = Path(os.environ['EXPORTS']) / 'export-a'

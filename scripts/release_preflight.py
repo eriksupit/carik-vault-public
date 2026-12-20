@@ -1,4 +1,4 @@
-"""Offline Carik release gates. No network access, tag creation or publication."""
+"""Offline Carik release gates. No tag creation or publication; network only with --check-remote."""
 import argparse
 import hashlib
 import io
@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import zipfile
+import zlib
 
 if __package__:
     from . import assemble_carik, spawn_vault, sync_vendor_skills
@@ -61,12 +62,31 @@ def git(root, *args):
     return subprocess.check_output(['git', *args], cwd=root)
 
 
-def check_tag(root, tag):
+def check_runtime():
+    """Mirror scripts/run_lane_a.py: byte-identical ZIPs need this exact runtime."""
+    if (tuple(sys.version_info[:4]) != (3, 14, 4, 'final') or zlib.ZLIB_VERSION != '1.2.12'
+            or zlib.ZLIB_RUNTIME_VERSION != '1.2.12'):
+        raise ValueError('runtime-mismatch: requires Python 3.14.4 and compiled/runtime zlib 1.2.12')
+
+
+def check_tag(root, tag, check_remote=False):
     ref = 'refs/tags/' + tag
+    local = None
     # for-each-ref distinguishes an absent tag from a failed Git query.
     if ref in git(root, 'for-each-ref', '--format=%(refname)', ref).decode().splitlines():
+        if git(root, 'cat-file', '-t', ref) != b'tag\n':
+            raise ValueError('release tag must be annotated, not lightweight')
+        subject = git(root, 'for-each-ref', '--format=%(contents:subject)', ref)
+        if not subject.decode('utf-8', 'replace').strip():  # str.strip also drops Unicode spaces.
+            raise ValueError('release tag message is empty')
         if git(root, 'rev-parse', '--verify', ref + '^{commit}') != git(root, 'rev-parse', 'HEAD'):
             raise ValueError('existing tag points to another commit')
+        local = git(root, 'rev-parse', '--verify', ref).decode().strip()
+    if check_remote:
+        listed = git(root, 'ls-remote', '--tags', 'origin', ref).decode().splitlines()
+        remote = {name: sha for sha, name in (line.split('\t', 1) for line in listed)}
+        if ref in remote and remote[ref] != local:
+            raise ValueError('origin tag conflicts with local tag')
 
 
 def check_inputs(root):
@@ -103,6 +123,13 @@ def check_inputs(root):
             if raw_rel in projections:
                 continue
         raise ValueError(f'dirty release input: {path}')
+    # Not release inputs, but untracked non-ignored files here are unreviewed release-adjacent state.
+    adjacent = git(root, 'status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--',
+                   '.obsidian', 'work/build', *(f':(exclude)work/build/.lane-a-sandbox/{owned}/'
+                                                for owned in ('home', 'tmp', 'exports', 'fixtures')))
+    for record in adjacent.split(b'\0'):
+        if record[:2] == b'??':
+            raise ValueError(f'untracked release-adjacent file: {os.fsdecode(record[3:])}')
 
 
 def clean_export(root, dest, commit='HEAD'):
@@ -170,9 +197,11 @@ def publication_plan(assets, existing):
 def build_assets(export, version, commit_sha):
     """Derive the five authoritative assets from one isolated source tree."""
     build = export / 'work/build'
-    subprocess.run([sys.executable, '-B', 'scripts/assemble_carik.py'], cwd=export, check=True)
+    # Builder logs go to stderr; stdout carries only the deterministic summary.
+    subprocess.run([sys.executable, '-B', 'scripts/assemble_carik.py'], cwd=export, check=True,
+                   stdout=sys.stderr)
     subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--build-claude-plugin',
-                    str(build / PLUGIN), '--skill-set', 'public'], cwd=export, check=True)
+                    str(build / PLUGIN), '--skill-set', 'public'], cwd=export, check=True, stdout=sys.stderr)
     archives = {name: (build / name).read_bytes() for name in (VAULT, PLUGIN)}
     updater = '.agents/skills/update-carik/scripts/update_carik.py'
     pinned = (build / 'carik-source' / updater).read_bytes()
@@ -214,13 +243,16 @@ def main():
     parser.add_argument('--tag')
     parser.add_argument('--assets-dir', type=Path, help='directory of five proposed release assets')
     parser.add_argument('--existing-release', type=Path, help='offline release.json and assets/ directory')
+    parser.add_argument('--check-remote', action='store_true',
+                        help='also query origin for a conflicting release tag (network)')
     args = parser.parse_args()
     if args.existing_release and not args.assets_dir:
         parser.error('--existing-release requires --assets-dir')
     try:
+        check_runtime()
         version = validate_metadata(ROOT, args.tag)
         check_inputs(ROOT)
-        check_tag(ROOT, 'v'+version)
+        check_tag(ROOT, 'v'+version, args.check_remote)
         exports = ROOT / 'work/build/.lane-a-sandbox/exports'
         if exports.resolve() != exports or os.environ.get('EXPORTS') != str(exports):
             raise ValueError('run through scripts/run_lane_a.py')
@@ -233,6 +265,9 @@ def main():
             verify_tracked_zip(ROOT, dest, commit)
             if args.assets_dir:
                 print(json.dumps(check_snapshot(expected, args.assets_dir, args.existing_release)))
+            else:
+                for name in sorted(expected):
+                    print(f'{hashlib.sha256(expected[name]).hexdigest()}  {name}')
     except (ValueError, TypeError, KeyError, OSError, subprocess.CalledProcessError,
             tarfile.TarError, zipfile.BadZipFile) as exc:
         parser.exit(1, f'release preflight failed: {exc}\n')
