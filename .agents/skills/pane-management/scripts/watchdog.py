@@ -118,14 +118,17 @@ def _default_ping(brain: str, pane_id: str) -> None:
         pass
 
 
-def _build_respawn_command(cfg: dict[str, Any], profile_path: pathlib.Path) -> str:
+def _build_respawn_command(cfg: dict[str, Any], profile_path: pathlib.Path, run_id: str = "") -> str:
     """Build shell-quoted respawn command preserving env, model, and Session Brief args (RT-M9r)."""
     engine = str(cfg.get("engine") or "omp")
     host_cache = pathlib.Path(cfg.get("host_cache") or "/tmp")
     tmp_dir = host_cache / "tmp"
     eng_state = host_cache / "engine-state"
     sbpl_floor = RC._parse_strict_floor(cfg.get("sbpl_floor", "0"), default="0")
-    parts = ["env", "-u", "SSH_AUTH_SOCK", f"TMPDIR={shlex.quote(str(tmp_dir))}"]
+    parts = ["env", "-u", "SSH_AUTH_SOCK"]
+    if run_id:
+        parts.append(f"CARIK_PEER_RUN={shlex.quote(run_id)}")
+    parts.append(f"TMPDIR={shlex.quote(str(tmp_dir))}")
     if sbpl_floor == "1":
         parts.extend([
             f"PI_CODING_AGENT_DIR={shlex.quote(str(eng_state / engine))}",
@@ -150,7 +153,7 @@ def _build_respawn_command(cfg: dict[str, Any], profile_path: pathlib.Path) -> s
     return " ".join(parts)
 
 
-def _make_herdr_transport(brains: list[dict[str, Any]], *, repo_root: pathlib.Path | None = None):
+def _make_herdr_transport(brains: list[dict[str, Any]], *, repo_root: pathlib.Path | None = None, run_id: str = ""):
     """Build real Herdr-backed stop/is_alive/spawn callbacks for production CLI mode (RT-M9r, RT-M10r)."""
     by_id = {b["id"]: b for b in brains}
     cwd_str = str((repo_root or pathlib.Path.cwd()).resolve())
@@ -198,7 +201,7 @@ def _make_herdr_transport(brains: list[dict[str, Any]], *, repo_root: pathlib.Pa
         if not isinstance(new_pane, str) or not new_pane:
             return {"pane_id": "", "returncode": 1, "error": "pane_split_missing_pane_id"}
 
-        cmd = _build_respawn_command(cfg, profile_path)
+        cmd = _build_respawn_command(cfg, profile_path, run_id)
         try:
             res = subprocess.run(
                 ["herdr", "pane", "run", new_pane, cmd],
@@ -718,7 +721,7 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
         try:
-            stop_fn, is_alive_fn, spawn_fn = _make_herdr_transport(brains, repo_root=repo_root)
+            stop_fn, is_alive_fn, spawn_fn = _make_herdr_transport(brains, repo_root=repo_root, run_id=args.run_id)
             wd = ReferenceMonitorWatchdog(
                 repo_root=repo_root,
                 run_id=args.run_id,

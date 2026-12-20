@@ -114,6 +114,7 @@ esac
             self.assertNotIn(rule, profile)
         cache = self.home / "Library/Caches/carik-runs/test/test-brain-a"
         self.assertIn(f"TMPDIR={cache / 'tmp'}", launch)
+        self.assertIn("CARIK_PEER_RUN=test", launch)
         self.assertFalse(any(arg.startswith(("PI_CODING_AGENT_DIR=", "XDG_STATE_HOME=", "XDG_CACHE_HOME="))
                              for arg in launch))
         self.assertFalse((cache / "engine-state/omp/config.yml").exists())

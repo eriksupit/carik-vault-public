@@ -566,9 +566,9 @@ launch_start() { # launch_start <pane> <engine> <profile> <tmp_dir> <state_dir> 
   local pane=$1 engine=$2 profile=$3 tmp_dir=$4 eng_state=$5 tail=$6 cmd got a_kind a_status i
   shift 6
   if [ "$PM_SBPL_FLOOR" = "1" ]; then
-    cmd="env -u SSH_AUTH_SOCK TMPDIR=$(printf %q "$tmp_dir") PI_CODING_AGENT_DIR=$(printf %q "$eng_state/$engine") XDG_STATE_HOME=$(printf %q "$eng_state/state") XDG_CACHE_HOME=$(printf %q "$eng_state/cache") sandbox-exec -f $(printf %q "$profile") $engine"
+    cmd="env -u SSH_AUTH_SOCK CARIK_PEER_RUN=$(printf %q "$prefix") TMPDIR=$(printf %q "$tmp_dir") PI_CODING_AGENT_DIR=$(printf %q "$eng_state/$engine") XDG_STATE_HOME=$(printf %q "$eng_state/state") XDG_CACHE_HOME=$(printf %q "$eng_state/cache") sandbox-exec -f $(printf %q "$profile") $engine"
   else
-    cmd="env -u SSH_AUTH_SOCK TMPDIR=$(printf %q "$tmp_dir") sandbox-exec -f $(printf %q "$profile") $engine"
+    cmd="env -u SSH_AUTH_SOCK CARIK_PEER_RUN=$(printf %q "$prefix") TMPDIR=$(printf %q "$tmp_dir") sandbox-exec -f $(printf %q "$profile") $engine"
   fi
   for a in "$@"; do cmd+=" $(printf %q "$a")"; done
   [ -n "$tail" ] && cmd+=" $tail"

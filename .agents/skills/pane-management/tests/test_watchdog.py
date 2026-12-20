@@ -300,7 +300,7 @@ class TestWatchdog(unittest.TestCase):
         }
         with patch.object(WD.subprocess, "run", side_effect=fake_run):
             WD._default_pane_screen("p2")
-            stop_fn, _, spawn_fn = WD._make_herdr_transport([brain_entry], repo_root=pathlib.Path("/tmp/repo"))
+            stop_fn, _, spawn_fn = WD._make_herdr_transport([brain_entry], repo_root=pathlib.Path("/tmp/repo"), run_id="run-x")
             stop_fn("brain-a")
             sp_res = spawn_fn("brain-a", pathlib.Path("/tmp/sb/brain a.sb"), pathlib.Path("/tmp/cp.md"))
 
@@ -314,6 +314,7 @@ class TestWatchdog(unittest.TestCase):
         spawn_cmd = calls[3][4]
         self.assertIn("env -u SSH_AUTH_SOCK", spawn_cmd)
         self.assertIn("TMPDIR=/tmp/cache/brain-a/tmp", spawn_cmd)
+        self.assertIn("CARIK_PEER_RUN=run-x", spawn_cmd)
         self.assertIn("--model openai-codex/gpt-5", spawn_cmd)
         self.assertIn("--append-system-prompt /tmp/briefs/brain-a.md", spawn_cmd)
         self.assertIn("'/tmp/sb/brain a.sb'", spawn_cmd)
