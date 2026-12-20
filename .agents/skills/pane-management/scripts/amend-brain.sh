@@ -221,9 +221,9 @@ esac
 [ -n "$eff_model" ] && args+=(--model "$eff_model")
 
 if [ "$eff_floor" = "1" ]; then
-  cmd="env -u SSH_AUTH_SOCK TMPDIR=$(printf %q "$host_cache/tmp") PI_CODING_AGENT_DIR=$(printf %q "$host_cache/engine-state/$eff_engine") XDG_STATE_HOME=$(printf %q "$host_cache/engine-state/state") XDG_CACHE_HOME=$(printf %q "$host_cache/engine-state/cache") sandbox-exec -f $(printf %q "$profile") $eff_engine"
+  cmd="env -u SSH_AUTH_SOCK CARIK_PEER_RUN=$(printf %q "$prefix") TMPDIR=$(printf %q "$host_cache/tmp") PI_CODING_AGENT_DIR=$(printf %q "$host_cache/engine-state/$eff_engine") XDG_STATE_HOME=$(printf %q "$host_cache/engine-state/state") XDG_CACHE_HOME=$(printf %q "$host_cache/engine-state/cache") sandbox-exec -f $(printf %q "$profile") $eff_engine"
 else
-  cmd="env -u SSH_AUTH_SOCK TMPDIR=$(printf %q "$host_cache/tmp") sandbox-exec -f $(printf %q "$profile") $eff_engine"
+  cmd="env -u SSH_AUTH_SOCK CARIK_PEER_RUN=$(printf %q "$prefix") TMPDIR=$(printf %q "$host_cache/tmp") sandbox-exec -f $(printf %q "$profile") $eff_engine"
 fi
 for a in "${args[@]}"; do cmd+=" $(printf %q "$a")"; done
 [ -n "$tail" ] && cmd+=" $tail"

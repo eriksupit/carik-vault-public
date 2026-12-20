@@ -18,7 +18,9 @@ import codecs
 import importlib.util
 import json
 import os
+import posixpath
 import re
+import shlex
 import subprocess
 import sys
 import unicodedata
@@ -265,10 +267,55 @@ def _has_active_incident_candidates() -> bool:
     return False
 
 
+_INCIDENT_ROUTED_MARKERS = (".agents/incidents", ".agents/approvals", ".agents/hooks/checks")
+
+
+_SHELL_SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\||\n")
+
+
+def _mentions_incident_routed_path(text: str, cwd: str = "") -> bool:
+    """Lexically normalize like incident-gate.py (`~`, backslashes, cwd join, `.`/`..`, repeated
+    slashes, case) and test for an incident-routed directory."""
+    raw = os.path.expanduser(text.strip()).replace("\\", "/")
+    if not raw:
+        return False
+    joined = raw if raw.startswith("/") or not cwd else f"{cwd}/{raw}"
+    forms = (re.sub(r"/+", "/", raw), posixpath.normpath(joined))
+    return any(marker in form.casefold() for form in forms for marker in _INCIDENT_ROUTED_MARKERS)
+
+
+def _shell_mentions_incident_routed_path(command: str) -> bool:
+    """Segment-level mirror of incident-gate.py's N1 normalization: tracks `cd` across chained
+    segments and normalizes every token (redirection prefixes stripped) against that directory."""
+    if _mentions_incident_routed_path(command):
+        return True
+    cwd = ""
+    for raw_seg in _SHELL_SEGMENT_SPLIT.split(command):
+        seg = raw_seg.strip()
+        if not seg:
+            continue
+        try:
+            tokens = shlex.split(seg)
+        except ValueError:
+            tokens = seg.split()
+        if tokens and tokens[0] in ("cd", "pushd") and len(tokens) >= 2:
+            target = os.path.expanduser(tokens[1].strip("'\"")).replace("\\", "/")
+            cwd = posixpath.normpath(target if target.startswith("/") or not cwd else f"{cwd}/{target}")
+            if _mentions_incident_routed_path(cwd):
+                return True
+            continue
+        for raw_tok in tokens:
+            tok = re.sub(r"^(?:\d*>>?|<|&>)", "", raw_tok.strip().strip("'\""))
+            if tok and not tok.startswith("-") and _mentions_incident_routed_path(tok, cwd):
+                return True
+    return False
+
+
 def _targets_incident_area(canon_tool: str, canon_input: dict, persist: dict) -> bool:
+    """True when the call touches incident records, the grant store, or .agents/hooks/checks/;
+    such calls always reach incident-gate.py even when the incident registry is empty."""
     if canon_tool == "Bash":
-        cmd = (canon_input.get("command") or "").casefold()
-        return ".agents/incidents" in cmd or ".agents/approvals" in cmd
+        return _shell_mentions_incident_routed_path(str(canon_input.get("command") or ""))
     candidates: list[str] = []
     raw_fp = persist.get("file_path")
     if isinstance(raw_fp, str) and raw_fp.strip():
@@ -276,11 +323,7 @@ def _targets_incident_area(canon_tool: str, canon_input: dict, persist: dict) ->
     patch_paths = persist.get("patch_paths")
     if isinstance(patch_paths, list):
         candidates.extend(p for p in patch_paths if isinstance(p, str) and p.strip())
-    for p in candidates:
-        norm = p.replace("\\", "/").casefold()
-        if ".agents/incidents" in norm or ".agents/approvals" in norm:
-            return True
-    return False
+    return any(_mentions_incident_routed_path(p) for p in candidates)
 
 
 def _build_incident_payload(canon_tool: str, canon_input: dict, persist: dict) -> dict:
@@ -308,6 +351,20 @@ def _build_incident_payload(canon_tool: str, canon_input: dict, persist: dict) -
         inc_input["new_string"] = persist["new_string"]
     if isinstance(canon_input.get("edits"), list):
         inc_input["edits"] = canon_input["edits"]
+    elif isinstance(persist.get("chunks"), list):
+        inc_input["edits"] = [
+            {
+                "old_string": c.get("TargetContent"),
+                "new_string": c.get("ReplacementContent"),
+                "replace_all": c.get("AllowMultiple") is True,
+            }
+            for c in persist["chunks"]
+            if isinstance(c, dict)
+        ]
+    if persist.get("replace_all") is True:
+        inc_input["replace_all"] = True
+    if persist.get("append") is True:
+        inc_input["append"] = True
     return {"tool_name": canon_tool, "tool_input": inc_input}
 
 
@@ -479,6 +536,8 @@ def _normalize_payload(raw: dict) -> tuple[bool, str, dict, dict]:
                 persist["chunks"] = chunks
             if args.get("Append") is True:
                 persist["append"] = True
+            if args.get("AllowMultiple") is True:
+                persist["replace_all"] = True
             persist["file_path"] = fpath
         elif canon_tool in ("Read", "Grep", "Glob"):
             fpath = str(args.get("AbsolutePath") or args.get("Path") or args.get("file_path") or "")
@@ -527,6 +586,7 @@ def _normalize_payload(raw: dict) -> tuple[bool, str, dict, dict]:
         "patch_targets": patch_targets,
         "patch_paths": patch_paths,
         "append": bool(canon_input.get("append")),
+        "replace_all": canon_input.get("replace_all") is True or canon_input.get("replaceAll") is True,
     }
     return False, canon_tool, canon_input, persist
 

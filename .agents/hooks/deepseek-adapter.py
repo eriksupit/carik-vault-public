@@ -136,7 +136,7 @@ CANONICAL_TOOL = {
 }
 
 
-def translate_tool_input(tool_name: str, args: dict) -> dict[str, str]:
+def translate_tool_input(tool_name: str, args: dict) -> dict[str, object]:
     """Map DeepSeek tool arguments to the shared Claude-shaped tool_input."""
     if tool_name == "bash":
         return {"command": str(args.get("command", ""))}
@@ -146,6 +146,7 @@ def translate_tool_input(tool_name: str, args: dict) -> dict[str, str]:
             "content": str(args.get("new_string", "")),
             "new_string": str(args.get("new_string", "")),
             "old_string": str(args.get("old_string", "")),
+            "replace_all": args.get("replace_all") is True or args.get("replaceAll") is True,
         }
     if tool_name == "write":
         return {

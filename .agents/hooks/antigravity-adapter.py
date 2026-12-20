@@ -207,12 +207,30 @@ def handle_pre_tool(payload: dict) -> int:
     elif tool_name in ("write_to_file", "replace_file_content", "multi_replace_file_content"):
         translated_input["file_path"] = str(args.get("TargetFile", ""))
         translated_input["content"] = str(args.get("CodeContent", ""))
+        if args.get("Append") is True:
+            translated_input["append"] = True
         translated_input["new_string"] = str(args.get("ReplacementContent", ""))
+        translated_input["old_string"] = str(args.get("TargetContent", ""))
+        translated_input["replace_all"] = args.get("AllowMultiple") is True
+        chunks = args.get("ReplacementChunks")
+        if isinstance(chunks, list):
+            translated_input["edits"] = [
+                {
+                    "old_string": str(c.get("TargetContent", "")),
+                    "new_string": str(c.get("ReplacementContent", "")),
+                    "replace_all": c.get("AllowMultiple") is True,
+                }
+                for c in chunks
+                if isinstance(c, dict)
+            ]
     elif tool_name in ("write_file", "edit_file"):
         translated_input["file_path"] = str(args.get("Path", ""))
         translated_input["content"] = str(args.get("Content", ""))
+        if args.get("Append") is True:
+            translated_input["append"] = True
         translated_input["target"] = str(args.get("Target", ""))
         translated_input["replacement"] = str(args.get("Replacement", ""))
+        translated_input["replace_all"] = args.get("AllowMultiple") is True or args.get("ReplaceAll") is True
     elif tool_name in ("view_file", "read_file"):
         translated_input["file_path"] = str(args.get("AbsolutePath", args.get("Path", "")))
     elif tool_name == "grep_search":

@@ -21,8 +21,12 @@ import os
 import posixpath
 import re
 import shlex
+import shutil
 import stat
+import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -36,13 +40,25 @@ VALID_STATUSES = frozenset({"active", "closed", "archived"})
 INERT_TRIGGER_CLASSES = frozenset({"rule_only", "stop_token"})
 COMMAND_CLASSES = frozenset({"pre_tool_command", "bash_command"})
 PATH_CLASSES = frozenset({"pre_tool_path", "file_path"})
-ENFORCING_CLASSES = COMMAND_CLASSES | PATH_CLASSES
+CHECK_CLASSES = frozenset({"pre_tool_check"})
+ENFORCING_CLASSES = COMMAND_CLASSES | PATH_CLASSES | CHECK_CLASSES
 ALL_TRIGGER_CLASSES = INERT_TRIGGER_CLASSES | ENFORCING_CLASSES
 
 READ_ONLY_TOOLS = frozenset({
     "Read", "Grep", "Glob", "read_file", "view_file",
     "grep_search", "find_by_name", "list_dir",
 })
+
+CHECK_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{2,47}")
+CHECK_FILE_RE = re.compile(r"[a-z0-9][a-z0-9-]{2,47}\.py")
+CHECK_ON_TOOL_ALLOWED = ("Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch")
+CHECKS_REL_PARTS = (".agents", "hooks", "checks")
+CHECK_TIMEOUT_SECONDS = 5.0
+CHECK_AGGREGATE_BUDGET_SECONDS = 15.0
+CHECK_POST_IMAGE_CAP_BYTES = 1024 * 1024
+CHECK_FILE_MAX_BYTES = 256 * 1024
+EDIT_FAMILY_TOOLS = frozenset({"Edit", "MultiEdit", "NotebookEdit"})
+CHECK_ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
 
 MIN_PREDICATE_LEN = 6
 GENERIC_COMMAND_TOKENS = frozenset({
@@ -55,6 +71,9 @@ MAINTENANCE_PROBES = (
     ".agents/incidents/2026-12-12--session/INC-0001-example.md",
     ".agents/incidents/2026-12-12--session/INDEX.md",
     ".agents/incidents/archive/INC-0001-example.md",
+    ".agents/hooks/checks/",
+    ".agents/hooks/checks/example-check.py",
+    ".agents/hooks/checks/.gitkeep",
 )
 _SHELL_SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\||\n")
 _HARMLESS_REDIR_RE = re.compile(r"(?:\b\d+)?(?:>>?\s*/dev/null\b|>&\d+)|&>\s*/dev/null\b")
@@ -143,22 +162,83 @@ def parse_simple_yaml(text: str) -> Dict[str, Any]:
     return data
 
 
-def _lint_enforcing_predicate(trigger_class: str, pred: Dict[str, Any], inc_id: str, rel_path: Optional[str] = None) -> None:
+def _read_check_bytes(check_id: str) -> Optional[bytes]:
+    """Return the exact bytes of ROOT/.agents/hooks/checks/<check_id>.py, or None when unavailable.
+
+    Pinned descriptor walk: ROOT is opened O_DIRECTORY, each of `.agents`, `hooks`, `checks` is opened
+    relative to its parent descriptor with O_DIRECTORY | O_NOFOLLOW, and the leaf is opened relative to
+    the checks descriptor with O_NOFOLLOW, verified S_ISREG, and read bounded to CHECK_FILE_MAX_BYTES.
+    No pathname is ever re-resolved, so a parent or leaf swapped for a symlink fails closed. The caller
+    executes these bytes from a private snapshot, never the live pathname."""
+    if not CHECK_ID_RE.fullmatch(check_id):
+        return None
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    fds: List[int] = []
+    try:
+        fds.append(os.open(str(ROOT), dir_flags))
+        for part in CHECKS_REL_PARTS:
+            fds.append(os.open(part, dir_flags | nofollow, dir_fd=fds[-1]))
+        leaf = os.open(check_id + ".py", os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0), dir_fd=fds[-1])
+        fds.append(leaf)
+        info = os.fstat(leaf)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > CHECK_FILE_MAX_BYTES:
+            return None
+        chunks: List[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(leaf, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > CHECK_FILE_MAX_BYTES:
+                return None
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError:
+        return None
+    finally:
+        for fd in reversed(fds):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def _lint_enforcing_predicate(
+    trigger_class: str,
+    pred: Dict[str, Any],
+    inc_id: str,
+    rel_path: Optional[str] = None,
+    *,
+    verify_check_file: bool = False,
+) -> None:
     """Reject overly broad, generic, or self-matching enforcing predicates."""
-    if trigger_class in COMMAND_CLASSES:
+    if trigger_class in CHECK_CLASSES:
+        check_id = pred.get("check", "")
+        if not isinstance(check_id, str) or not CHECK_ID_RE.fullmatch(check_id):
+            raise GateError("corrupted-record", inc_id, rel_path)
+        on_tool = pred.get("on_tool")
+        if on_tool is not None:
+            tokens = on_tool.split("|") if isinstance(on_tool, str) else [""]
+            if any(tok not in CHECK_ON_TOOL_ALLOWED for tok in tokens):
+                raise GateError("corrupted-record", inc_id, rel_path)
+        if verify_check_file and _read_check_bytes(check_id) is None:
+            raise GateError("corrupted-record", inc_id, rel_path)
+    elif trigger_class in COMMAND_CLASSES:
         tok = pred.get("token", "")
         if len(tok) < MIN_PREDICATE_LEN or tok.strip() in GENERIC_COMMAND_TOKENS:
             raise GateError("corrupted-record", inc_id, rel_path)
-        if ".agents/incidents" in tok or ".agents/Incidents.md" in tok:
+        if ".agents/incidents" in tok or ".agents/Incidents.md" in tok or ".agents/hooks/checks" in tok:
             raise GateError("corrupted-record", inc_id, rel_path)
-        for probe in (".agents/Incidents.md", ".agents/incidents/INC-0001-example.md"):
+        for probe in (".agents/Incidents.md", ".agents/incidents/INC-0001-example.md", ".agents/hooks/checks/example-check.py"):
             if tok in probe:
                 raise GateError("corrupted-record", inc_id, rel_path)
     elif trigger_class in PATH_CLASSES:
         for key, val in pred.items():
             if len(val) < MIN_PREDICATE_LEN:
                 raise GateError("corrupted-record", inc_id, rel_path)
-            if ".agents/incidents" in val or ".agents/Incidents.md" in val:
+            if ".agents/incidents" in val or ".agents/Incidents.md" in val or ".agents/hooks/checks" in val:
                 raise GateError("corrupted-record", inc_id, rel_path)
             for probe in MAINTENANCE_PROBES:
                 if key == "token" and val in probe:
@@ -167,7 +247,13 @@ def _lint_enforcing_predicate(trigger_class: str, pred: Dict[str, Any], inc_id: 
                     raise GateError("corrupted-record", inc_id, rel_path)
 
 
-def _validate_record(meta: Dict[str, Any], filename: str, rel_path: Optional[str] = None) -> Dict[str, Any]:
+def _validate_record(
+    meta: Dict[str, Any],
+    filename: str,
+    rel_path: Optional[str] = None,
+    *,
+    verify_check_file: bool = False,
+) -> Dict[str, Any]:
     inc_id = _derive_id(filename)
 
     status = meta.get("status")
@@ -206,6 +292,13 @@ def _validate_record(meta: Dict[str, Any], filename: str, rel_path: Optional[str
         for v in pred.values():
             if not isinstance(v, str) or not v:
                 raise GateError("corrupted-record", inc_id, rel_path)
+    elif trigger_class in CHECK_CLASSES:
+        keys = set(pred.keys())
+        if not ({"check"} <= keys <= {"check", "on_tool"}):
+            raise GateError("corrupted-record", inc_id, rel_path)
+        for v in pred.values():
+            if not isinstance(v, str) or not v:
+                raise GateError("corrupted-record", inc_id, rel_path)
     elif trigger_class == "file_path":
         if not set(pred.keys()).issubset({"token", "glob"}) or not pred:
             raise GateError("corrupted-record", inc_id, rel_path)
@@ -214,7 +307,13 @@ def _validate_record(meta: Dict[str, Any], filename: str, rel_path: Optional[str
                 raise GateError("corrupted-record", inc_id, rel_path)
 
     if trigger_class in ENFORCING_CLASSES:
-        _lint_enforcing_predicate(trigger_class, pred, inc_id, rel_path)
+        _lint_enforcing_predicate(
+            trigger_class,
+            pred,
+            inc_id,
+            rel_path,
+            verify_check_file=verify_check_file and status == "active",
+        )
 
     return {
         "id": inc_id,
@@ -443,6 +542,17 @@ def _is_incident_area_rel(rel: str) -> bool:
     )
 
 
+def _is_checks_area_rel(rel: str) -> bool:
+    """Return True for .agents/hooks/checks and anything beneath it (case-insensitive)."""
+    parts = tuple(p.casefold() for p in rel.split("/") if p)
+    return len(parts) >= 3 and parts[:3] == CHECKS_REL_PARTS
+
+
+def _is_peer_mode() -> bool:
+    """True when the harness exported CARIK_PEER_RUN (Tier 1 peer brain process)."""
+    return bool(os.environ.get("CARIK_PEER_RUN", "").strip())
+
+
 def _is_grant_store_rel(rel: str) -> bool:
     """Return True if path targets the grant store or Reference Monitor ledger (RT-H2)."""
     parts = tuple(p.casefold() for p in rel.split("/") if p)
@@ -586,11 +696,20 @@ def _has_owner_incident_grant(operation: str, target_rel: str, post_content: Opt
     return False
 
 
+def _authorize_enforcing(operation: str, rel: str, post_image: Optional[str]) -> bool:
+    """Authorize creating/editing an enforcing record whose post-image already passed
+    _validate_record() and _lint_enforcing_predicate(). Solo: lint-gated, no grant.
+    Peer mode (CARIK_PEER_RUN set): monitor-bound ledger grant required."""
+    if not _is_peer_mode():
+        return isinstance(post_image, str) and tuple(rel.split("/")[:2]) == (".agents", "incidents")
+    return _has_owner_incident_grant(operation, rel, post_image)
+
+
 def _segment_touches_protected(segment: str, cur_cwd: str) -> bool:
     """Return True if any normalized token in `segment` targets incident area or grant store (RT-M1, RT-M4)."""
     # Quick raw check after collapsing repeated slashes
     collapsed = re.sub(r"/+", "/", segment).casefold()
-    if ".agents/incidents" in collapsed or ".agents/approvals" in collapsed:
+    if ".agents/incidents" in collapsed or ".agents/approvals" in collapsed or ".agents/hooks/checks" in collapsed:
         return True
     try:
         tokens = shlex.split(segment)
@@ -606,7 +725,7 @@ def _segment_touches_protected(segment: str, cur_cwd: str) -> bool:
             continue
         joined = tok if tok.startswith("/") else (f"{cur_cwd}/{tok}" if cur_cwd else tok)
         rel = _lexical_vault_rel(joined)
-        if rel and (_is_incident_area_rel(rel) or _is_grant_store_rel(rel)):
+        if rel and (_is_incident_area_rel(rel) or _is_grant_store_rel(rel) or _is_checks_area_rel(rel)):
             return True
     return False
 
@@ -690,16 +809,85 @@ def _is_shell_incident_write(tool_name: str, command: str) -> bool:
     return False
 
 
-def _project_incident_post_image(disk_path: Path, tinput: Dict[str, Any]) -> Optional[str]:
-    """Compute the exact resulting text for Write/Edit/MultiEdit; return None if content-blind (RT-M2, RT-M3)."""
-    content = tinput.get("content")
-    if isinstance(content, str):
-        return content
-    if not disk_path.is_file():
+def _read_text_bounded(disk_path: Path, limit: int = CHECK_POST_IMAGE_CAP_BYTES) -> Optional[str]:
+    """Read a regular non-symlink UTF-8 file of at most `limit` bytes; None otherwise (size checked
+    with fstat before any read, so an oversized file is never loaded)."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(str(disk_path), flags)
+    except OSError:
         return None
     try:
-        existing = disk_path.read_text(encoding="utf-8-sig", errors="strict")
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            return None
+        raw = b""
+        while len(raw) <= limit:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            raw += chunk
+        if len(raw) > limit:
+            return None
+        return raw.decode("utf-8-sig", errors="strict")
+    except (OSError, ValueError):
+        return None
+    finally:
+        os.close(fd)
+
+
+def _truthy_flag(item: Dict[str, Any]) -> bool:
+    return any(item.get(k) is True for k in ("replace_all", "replaceAll", "AllowMultiple", "allow_multiple"))
+
+
+def _apply_one_edit(text: str, old_s: Any, new_s: Any, replace_all: bool) -> Optional[str]:
+    """Apply one exact edit, or None when ambiguous, absent, or when the projected text would exceed
+    CHECK_POST_IMAGE_CAP_BYTES characters (checked arithmetically before allocating the result)."""
+    if not isinstance(old_s, str) or not isinstance(new_s, str) or not old_s:
+        return None
+    count = text.count(old_s)
+    if count == 0 or (count != 1 and not replace_all):
+        return None
+    if len(text) + count * (len(new_s) - len(old_s)) > CHECK_POST_IMAGE_CAP_BYTES:
+        return None
+    return text.replace(old_s, new_s) if replace_all else text.replace(old_s, new_s, 1)
+
+
+def _project_append(disk_path: Path, suffix: str) -> Optional[str]:
+    """Existing text (empty if absent) + suffix, or None if unreadable or over the size cap."""
+    try:
+        os.lstat(disk_path)
+        exists = True
+    except FileNotFoundError:
+        exists = False
     except OSError:
+        return None
+    existing = _read_text_bounded(disk_path) if exists else ""
+    if existing is None or len(existing) + len(suffix) > CHECK_POST_IMAGE_CAP_BYTES:
+        return None
+    return existing + suffix
+
+
+def _project_incident_post_image(disk_path: Path, tinput: Dict[str, Any], tool_name: str = "") -> Optional[str]:
+    """Compute the exact resulting text of a mutating tool call, or None when it cannot be known exactly.
+
+    Write-like tools: `content` (with `append`/`Append` true: existing text + `content`). Edit/MultiEdit: apply old/new (or `edits`) to the on-disk file honoring
+    replace_all (a non-unique old string without replace_all is ambiguous -> None); `content` is ignored
+    for edit-family tools because adapters may forward replacement text there. apply_patch: only an
+    adapter-computed exact `post_image`. NotebookEdit and anything else: None (fail closed)."""
+    if tool_name == "apply_patch":
+        exact = tinput.get("post_image")
+        return exact if isinstance(exact, str) else None
+    if tool_name == "NotebookEdit":
+        return None
+    if tool_name not in EDIT_FAMILY_TOOLS:
+        content = tinput.get("content")
+        if isinstance(content, str):
+            if tinput.get("append") is True or tinput.get("Append") is True:
+                return _project_append(disk_path, content)
+            return content
+    existing = _read_text_bounded(disk_path)
+    if existing is None:
         return None
     edits = tinput.get("edits")
     if isinstance(edits, list) and edits:
@@ -709,15 +897,14 @@ def _project_incident_post_image(disk_path: Path, tinput: Dict[str, Any]) -> Opt
                 return None
             old_s = item.get("old_string") if isinstance(item.get("old_string"), str) else item.get("target")
             new_s = item.get("new_string") if isinstance(item.get("new_string"), str) else item.get("replacement")
-            if not isinstance(old_s, str) or not isinstance(new_s, str) or not old_s or old_s not in projected:
+            projected_next = _apply_one_edit(projected, old_s, new_s, _truthy_flag(item))
+            if projected_next is None:
                 return None
-            projected = projected.replace(old_s, new_s, 1)
+            projected = projected_next
         return projected
     old_s = tinput.get("old_string") if isinstance(tinput.get("old_string"), str) else tinput.get("target")
     new_s = tinput.get("new_string") if isinstance(tinput.get("new_string"), str) else tinput.get("replacement")
-    if isinstance(new_s, str) and isinstance(old_s, str) and old_s and old_s in existing:
-        return existing.replace(old_s, new_s, 1)
-    return None
+    return _apply_one_edit(existing, old_s, new_s, _truthy_flag(tinput))
 
 
 def _is_repair_exempt(
@@ -728,7 +915,8 @@ def _is_repair_exempt(
     corrupted_path: Optional[str] = None,
 ) -> bool:
     """Validate non-Bash incident-area writes with mechanical inert-only new-file cap,
-    mandatory post-image validation (RT-M2, RT-M3), and monitor-bound owner grants (RT-H2, H2)."""
+    mandatory post-image validation (RT-M2, RT-M3). Enforcing creates/edits are lint-gated in Solo
+    and require monitor-bound owner grants in peer mode (RT-H2, H2)."""
     if tool_name in ("Bash", "run_command") or not paths:
         return False
 
@@ -769,33 +957,33 @@ def _is_repair_exempt(
             # AND resulting post-image MUST be validated (RT-M3).
             if rel.casefold() != corrupted_path.casefold():
                 return False
-            post_image = _project_incident_post_image(disk_path, tinput)
+            post_image = _project_incident_post_image(disk_path, tinput, tool_name)
             if post_image is None:
                 return False
             try:
                 meta = parse_simple_yaml(post_image)
-                rec = _validate_record(meta, fname, rel)
+                rec = _validate_record(meta, fname, rel, verify_check_file=True)
             except Exception:
                 return False
             if rec["trigger_class"] in ENFORCING_CLASSES:
-                if not _has_owner_incident_grant("edit", rel, post_image):
+                if not _authorize_enforcing("edit", rel, post_image):
                     return False
             continue
 
         if not disk_path.exists():
             # New file creation: allow inert-only (rule_only / stop_token) without permission;
             # enforcing predicates or malformed frontmatter require an explicit owner grant.
-            post_image = _project_incident_post_image(disk_path, tinput)
+            post_image = _project_incident_post_image(disk_path, tinput, tool_name)
             if post_image is None:
                 return False
             try:
                 meta = parse_simple_yaml(post_image)
-                rec = _validate_record(meta, fname, rel)
+                rec = _validate_record(meta, fname, rel, verify_check_file=True)
             except Exception:
                 return False
             if rec["trigger_class"] in INERT_TRIGGER_CLASSES:
                 continue
-            if not _has_owner_incident_grant("create", rel, post_image):
+            if not _authorize_enforcing("create", rel, post_image):
                 return False
         else:
             # Existing file mutation: ALWAYS compute and validate post-image (RT-M2).
@@ -806,16 +994,16 @@ def _is_repair_exempt(
             except Exception:
                 existing_enforcing = True
 
-            post_image = _project_incident_post_image(disk_path, tinput)
+            post_image = _project_incident_post_image(disk_path, tinput, tool_name)
             if post_image is None:
                 return False
             try:
                 new_meta = parse_simple_yaml(post_image)
-                new_rec = _validate_record(new_meta, fname, rel)
+                new_rec = _validate_record(new_meta, fname, rel, verify_check_file=True)
             except Exception:
                 return False
             if existing_enforcing or new_rec["trigger_class"] in ENFORCING_CLASSES:
-                if not _has_owner_incident_grant("edit", rel, post_image):
+                if not _authorize_enforcing("edit", rel, post_image):
                     return False
 
     return True
@@ -827,6 +1015,56 @@ def _targets_incident_area(paths: List[str]) -> bool:
         if rel and (_is_incident_area_rel(rel) or _is_grant_store_rel(rel)):
             return True
     return False
+
+
+def _targets_checks_area(paths: List[str]) -> bool:
+    for raw_p in paths:
+        rel = _lexical_vault_rel(raw_p)
+        if rel and _is_checks_area_rel(rel):
+            return True
+    return False
+
+
+def _is_checks_write_authorized(tool_name: str, paths: List[str], tool_input: Dict[str, Any]) -> bool:
+    """Authorize native-tool writes into .agents/hooks/checks/ (D1/D2).
+
+    Every path that targets the checks area must be a direct child of the exact-case checks directory
+    named <check-id>.py or .gitkeep, with no symlink component. Peer mode additionally requires a
+    monitor-bound ledger grant; Solo needs none (placement, filename, and symlink safety only; script
+    semantics are not judged). Paths outside the checks area are not judged here. Shell writes never
+    reach here (N1)."""
+    if tool_name in ("Bash", "run_command") or not paths:
+        return False
+    for raw_p in paths:
+        rel = _lexical_vault_rel(raw_p)
+        if not rel or not _is_checks_area_rel(rel):
+            continue
+        parts = tuple(p for p in rel.split("/") if p)
+        if len(parts) != 4 or parts[:3] != CHECKS_REL_PARTS:
+            return False
+        if parts[3] != ".gitkeep" and not CHECK_FILE_RE.fullmatch(parts[3]):
+            return False
+        if not _has_no_symlink_components(parts):
+            return False
+        if _is_peer_mode():
+            disk_path = ROOT / rel
+            post_image = _project_incident_post_image(disk_path, tool_input, tool_name)
+            if post_image is None:
+                return False
+            operation = "edit" if disk_path.exists() else "create"
+            if not _has_owner_incident_grant(operation, rel, post_image):
+                return False
+    return True
+
+
+def _only_checks_area(paths: List[str]) -> bool:
+    if not paths:
+        return False
+    for raw_p in paths:
+        rel = _lexical_vault_rel(raw_p)
+        if not rel or not _is_checks_area_rel(rel):
+            return False
+    return True
 
 
 def _extract_pre_tool_inputs(payload: Dict[str, Any]) -> Tuple[str, str, List[str], Dict[str, Any]]:
@@ -876,7 +1114,96 @@ def handle_stop(payload: Dict[str, Any], incidents: List[Dict[str, Any]]) -> Non
     sys.exit(0)
 
 
-def handle_pre_tool(command: str, paths: List[str], incidents: List[Dict[str, Any]]) -> None:
+def _check_inputs(paths: List[str], tool_name: str, tool_input: Dict[str, Any]) -> Tuple[List[str], Optional[str]]:
+    """Lexical vault-relative paths and the exact post-image (or None). Called at most once per tool call."""
+    rels: List[str] = []
+    for raw_p in paths:
+        rel = _lexical_vault_rel(raw_p)
+        if rel:
+            rels.append(rel)
+    post_image: Optional[str] = None
+    if len(rels) == 1:
+        post_image = _project_incident_post_image(ROOT / rels[0], tool_input, tool_name)
+        if post_image is not None and len(post_image.encode("utf-8", errors="replace")) > CHECK_POST_IMAGE_CAP_BYTES:
+            post_image = None
+    return rels, post_image
+
+
+def _all_maintenance_paths(paths: List[str]) -> bool:
+    if not paths:
+        return False
+    for raw_p in paths:
+        rel = _lexical_vault_rel(raw_p)
+        if not rel or not (_is_incident_area_rel(rel) or _is_checks_area_rel(rel)):
+            return False
+    return True
+
+
+def _run_pre_tool_check(
+    inc: Dict[str, Any],
+    tool_name: str,
+    rels: List[str],
+    post_image: Optional[str],
+    deadline: float,
+) -> None:
+    """Execute one bounded pre_tool_check from a private snapshot of the verified bytes;
+    exit 2 with fixed redacted stderr on any failure."""
+    inc_id = inc["id"]
+    check_id = inc["activation_predicate"]["check"]
+
+    script_bytes = _read_check_bytes(check_id)
+    if script_bytes is None:
+        raise GateError("check-unavailable", inc_id)
+
+    blocked = f"[incident-gate] Blocked by incident gate [{inc_id}] (pre_tool_check).\n"
+    stdin_bytes = json.dumps(
+        {"check": check_id, "tool_name": tool_name, "paths": rels, "post_image": post_image},
+        ensure_ascii=False,
+    ).encode("utf-8", errors="replace")
+
+    snap_dir: Optional[str] = None
+    try:
+        snap_dir = tempfile.mkdtemp(prefix="incident-check-")
+        os.chmod(snap_dir, 0o700)
+        snap_path = os.path.join(snap_dir, check_id + ".py")
+        fd = os.open(snap_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "wb") as out:
+            out.write(script_bytes)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            sys.stderr.write(blocked)
+            sys.exit(2)
+        proc = subprocess.run(
+            [sys.executable, "-B", "-I", snap_path],
+            input=stdin_bytes,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            cwd=str(ROOT),
+            env=dict(CHECK_ENV),
+            timeout=min(CHECK_TIMEOUT_SECONDS, remaining),
+            shell=False,
+        )
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        sys.stderr.write(blocked)
+        sys.exit(2)
+    finally:
+        if snap_dir is not None:
+            shutil.rmtree(snap_dir, ignore_errors=True)
+    if proc.returncode != 0:
+        sys.stderr.write(blocked)
+        sys.exit(2)
+
+
+def handle_pre_tool(
+    command: str,
+    paths: List[str],
+    incidents: List[Dict[str, Any]],
+    tool_name: str = "",
+    tool_input: Optional[Dict[str, Any]] = None,
+) -> None:
+    deadline = time.monotonic() + CHECK_AGGREGATE_BUDGET_SECONDS
+    tinput = tool_input if isinstance(tool_input, dict) else {}
+    check_inputs: Optional[Tuple[List[str], Optional[str]]] = None
     path_candidates: List[str] = []
     for raw_p in paths:
         path_candidates.append(raw_p)
@@ -884,7 +1211,7 @@ def handle_pre_tool(command: str, paths: List[str], incidents: List[Dict[str, An
         if rel is not None and rel != raw_p:
             path_candidates.append(rel)
 
-    for inc in incidents:
+    for inc in sorted(incidents, key=lambda r: r["id"]):
         if inc["status"] != "active":
             continue
 
@@ -896,6 +1223,20 @@ def handle_pre_tool(command: str, paths: List[str], incidents: List[Dict[str, An
         token = pred.get("token")
         glob_pat = pred.get("glob")
         inc_id = inc["id"]
+
+        if tclass in CHECK_CLASSES:
+            if tool_name in READ_ONLY_TOOLS:
+                continue
+            on_tool = pred.get("on_tool")
+            allowed = on_tool.split("|") if on_tool else list(CHECK_ON_TOOL_ALLOWED)
+            if tool_name not in allowed:
+                continue
+            if _all_maintenance_paths(paths):
+                continue
+            if check_inputs is None:
+                check_inputs = _check_inputs(paths, tool_name, tinput)
+            _run_pre_tool_check(inc, tool_name, check_inputs[0], check_inputs[1], deadline)
+            continue
 
         if tclass in COMMAND_CLASSES and command:
             if token and token in command:
@@ -963,7 +1304,14 @@ def main() -> None:
                 sys.stderr.write("[incident-gate] Blocked by incident gate (incident-policy-denied).\n")
                 sys.exit(2)
 
-            handle_pre_tool(command, paths, incidents)
+            if tool_name not in READ_ONLY_TOOLS and _targets_checks_area(paths):
+                if not _is_checks_write_authorized(tool_name, paths, tool_input):
+                    sys.stderr.write("[incident-gate] Blocked by incident gate (incident-policy-denied).\n")
+                    sys.exit(2)
+                if _only_checks_area(paths):
+                    sys.exit(0)  # authorized check repair can never be locked out by a path predicate
+
+            handle_pre_tool(command, paths, incidents, tool_name, tool_input)
         else:
             incidents = load_incidents()
             handle_stop(payload, incidents)
