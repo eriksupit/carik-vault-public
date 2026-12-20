@@ -417,10 +417,28 @@ def files(folder, *, plugin=False):
     return result
 
 
+def _is_profile_skill_link(path):
+    """True only for a relative symlink to ../../profiles/<profile>/<substore>/skills/<own-name>."""
+    if not path.is_symlink():
+        return False
+    parts = Path(os.readlink(path)).parts
+    return (
+        len(parts) == 7
+        and parts[:2] == ('..', '..')
+        and parts[2] == 'profiles'
+        and bool(re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', parts[3]))
+        and bool(re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', parts[4]))
+        and parts[5] == 'skills'
+        and parts[6] == path.name
+    )
+
+
 def canonical(root):
     base = local(root, '.agents/skills')
     skills = {}
     for path in entries(base):
+        if _is_profile_skill_link(path):
+            continue
         local(base, path.name)
         if path.is_dir() and local(path, 'SKILL.md').is_file():
             if not re.fullmatch('[a-z0-9][a-z0-9-]*', path.name) or path.name in RESERVED:

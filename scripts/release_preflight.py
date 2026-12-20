@@ -13,10 +13,11 @@ import tempfile
 import zipfile
 
 if __package__:
-    from . import assemble_carik, spawn_vault
+    from . import assemble_carik, spawn_vault, sync_vendor_skills
 else:
     import assemble_carik
     import spawn_vault
+    import sync_vendor_skills
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'work/build/carik-manifest.json'
@@ -85,12 +86,22 @@ def check_inputs(root):
             raise ValueError(f'unsafe release input: {name}')
     status = git(root, '--literal-pathspecs', 'status', '--porcelain=v1', '-z', '--no-renames',
                  '--ignored', '--untracked-files=all', '--', *sorted(inputs))
+    conflicts = sync_vendor_skills.occupied_reserved_conflicts(root)
+    if conflicts:
+        raise ValueError(f'dirty release input (occupied reserved slot): {conflicts[0]}')
+    projections = None
     for record in status.split(b'\0'):
         if not record:
             continue
-        path = Path(os.fsdecode(record[3:]))
+        raw_rel = os.fsdecode(record[3:])
+        path = Path(raw_rel)
         if record[:2] == b'!!' and ('__pycache__' in path.parts or path.suffix == '.pyc' or path.name == '.DS_Store'):
             continue
+        if record[:2] == b'!!' and not raw_rel.endswith('/') and path.parent == Path('.agents/skills'):
+            if projections is None:
+                projections = sync_vendor_skills.verified_links(root)
+            if raw_rel in projections:
+                continue
         raise ValueError(f'dirty release input: {path}')
 
 
