@@ -872,7 +872,7 @@ class TestAssembleCarik(unittest.TestCase):
                 self.assertEqual(zf.read('carik-vault/' + name), src.read_bytes(), name)
                 members[name] = digest
             self.assertEqual(hashlib.sha256(json.dumps(members, sort_keys=True).encode()).hexdigest(),
-                             '1a0ad7727bcd099336e43a26b9d5cfcf4c10597971650a4bea45145bd2398eb3',
+                             '632708f356fd270e2077d0fbfa0b820a696ee0488b354bf5f758f490420ef653',
                              'Unexpected changed, added or removed member outside Route A')
             self.assertEqual(
                 zf.read("carik-vault/.claude/settings.json"),

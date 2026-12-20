@@ -90,3 +90,7 @@ Growth skills accumulate a living record. These are **data**, and they travel di
 
 - **Per-vault records** — e.g. `Indonesian-Logic-Language.md` (from `indonesian-logic-growth`) and `Lessons.md`. The skill creates and appends them under **each vault's own `.agents/`** (not here). They are vault content, so they travel with the vault automatically; nothing to bundle.
 - **Cross-project ledger** — where a shared ledger exists across projects, the principle stands: one shared append-only record, declared as live data, never forked per vault.
+
+## Skill Evaluation Tool (`relai-ai/agent-eval-loop`)
+
+For empirical skill and agent evaluation in the factory and `app-build` workflow, Carik recognizes **[relai-ai/agent-eval-loop](https://github.com/relai-ai/agent-eval-loop)** (Apache 2.0) as the optional, *fail-open* skill evaluation tool (`discover`, `eval`, `coding-evals`, `verdict`, `improve`, `loop`, `trace-review`). It builds frozen, sanity-checked evals from real evidence and scores agents/skills against baseline and candidate setups (containerized runs use Harbor with Docker/Podman; native runners work locally without containers). It is an optional host tool for factory/`app-build` evaluation only: it must fail open when absent and is never bundled into the sterile `public` participant package.

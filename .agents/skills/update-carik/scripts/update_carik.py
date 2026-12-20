@@ -114,7 +114,6 @@ APP_BUILD_UPSTREAM_OWNED_PATHS = (
     ".codex/hooks.json",
     "profiles/",
     "scripts/",
-    "writing-style/",
 )
 
 APP_BUILD_PROTECTED_USER_PATHS = (
@@ -127,6 +126,7 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     "SCOPE.md",
     "ATURAN-LOKAL.md",
     "PERSONA-PEMILIK.md",
+    "writing-style/",
     "work/",
     "notes/",
     "raw-kb/",
