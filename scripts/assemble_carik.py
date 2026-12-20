@@ -295,12 +295,12 @@ def _populate_staging(
             ".claude/settings.json",
             ".codex/hooks.json",
             "scripts/",
-            "writing-style/",
         ],
         "protected_user_paths": [
             "SCOPE.md",
             "ATURAN-LOKAL.md",
             "PERSONA-PEMILIK.md",
+            "writing-style/",
             "work/",
             "notes/",
             "raw-kb/",

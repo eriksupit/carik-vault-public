@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-20
 type: documentation
 status: active
 tags:
@@ -15,6 +15,17 @@ tags:
 All notable release changes to the Carik AI workspace factory (`eriksupit/carik-vault-public`) and its derived `public` and `app-build` vaults are documented in this file.
 
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
+
+## [0.9.1] - 2026-12-20
+
+- **Baseline:** `main` @ `e058736` (`v0.9.0`).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Reconstructed universal `id-prose` skill (`DEBT-0025`) around meaning equivalence, privacy-safe authentic Indonesian usage browsing, cumulative per-vault corpus notes (`notes/korpus-id-prose/`), semiformal-kolokial default/fallback register, Fountain action-line handling with locked dialogue, and AI-tell triage (`references/meaning-equivalence.md`, `references/corpus-protocol.md`, Class-B exit-0 `fact_diff.py` without hardcoded `"sudiro"`, and dual-layout `prose_language_lint.py`).
+  - Moved `writing-style/` from `upstream_owned_paths` to `protected_user_paths` in `scripts/assemble_carik.py`, `scripts/spawn_vault.py`, and `.agents/skills/update-carik/scripts/update_carik.py` so updates preserve owner style customizations across flat and nested layouts.
+  - Documented `relai-ai/agent-eval-loop` (Apache 2.0) as an optional fail-open skill evaluation tool for factory and `app-build` workflows in `.agents/skills/README.md`, `WORKFLOW.md`, and `AGENTS.md` (excluded from the sterile `public` package).
+- **Compatibility / Migration:**
+  - Existing `0.9.0` `public` and `app-build` child vaults upgrade cleanly to `0.9.1` via `update_carik.py` while preserving customized `writing-style/` files and `notes/korpus-id-prose/`.
 
 ## [0.9.0] - 2026-12-18
 

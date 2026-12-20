@@ -617,10 +617,10 @@ def profile_release_metadata(root, profile, manifest, digests, built_date):
                       '.agents/skills/manifest.json', '.claude/settings.json',
                       *(APP_BUILD_CLAUDE_AGENT_FILES if app else ()),
                       *(['.agents/agent-sources/', '.agents/licenses/'] if app else []),
-                      '.codex/hooks.json', 'profiles/', 'scripts/', 'writing-style/'],
+                      '.codex/hooks.json', 'profiles/', 'scripts/'],
                   protected_user_paths=[
                       'AGENTS.md', 'README.md', 'WORKFLOW.md', 'CREATIVE-LAW.md', 'MULAI-DARI-SINI.md',
-                      'CLAUDE.md', 'SCOPE.md', 'ATURAN-LOKAL.md', 'PERSONA-PEMILIK.md', 'work/', 'notes/',
+                      'CLAUDE.md', 'SCOPE.md', 'ATURAN-LOKAL.md', 'PERSONA-PEMILIK.md', 'writing-style/', 'work/', 'notes/',
                       'raw-kb/', 'handoff/', 'docs/', '.agents/Memory.md', '.agents/memory/',
                       '.agents/Context.md', '.agents/Lessons.md', '.agents/SOUL.md', '.agents/update-protect.txt',
                       '.agents/Incidents.md', '.agents/archive/', '.agents/previews/', '.agents/sessions/',
