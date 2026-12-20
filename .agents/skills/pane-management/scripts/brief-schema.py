@@ -20,6 +20,7 @@ RESERVED_BRAIN_IDS = frozenset({"supervisor", "monitor"})
 
 RISK_ORDER = {"R0": 0, "R1": 1, "R2": 2, "R3": 3}
 VALID_EVALUATOR_KINDS = {"script", "non-author-brain", "owner"}
+VALID_GIT_DELIVERY = frozenset({"local_only", "commit", "commit_and_push"})
 VALID_ENFORCEMENT_TIERS = {"tier1-sandbox", "tier2-hooks", "tier3-advisory"}
 VALID_EFFECTS = {"none", "scratch", "durable", "git", "network", "external"}
 VALID_VERDICTS = {"PASS", "FAIL", "UNDETERMINED"}
@@ -214,6 +215,12 @@ def validate_goal_contract(contract: dict[str, Any]) -> list[str]:
         val = contract.get(key)
         if not isinstance(val, str) or not val.strip():
             errors.append(f"Goal Contract missing non-empty {key!r}")
+
+    git_delivery = contract.get("git_delivery")
+    if git_delivery not in VALID_GIT_DELIVERY:
+        errors.append(
+            f"Goal Contract missing explicit git_delivery; must be one of {sorted(VALID_GIT_DELIVERY)}"
+        )
 
     ev = contract.get("evaluator")
     if not isinstance(ev, dict):

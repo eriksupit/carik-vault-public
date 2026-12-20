@@ -34,12 +34,26 @@ def _valid_contract() -> dict:
         "max_risk_class": "R2",
         "budget": {"posts": 12, "max_rounds": 4, "max_wall_seconds": 600},
         "enforcement_achieved": "tier1-sandbox",
+        "git_delivery": "local_only",
     }
 
 
 class TestBriefSchema(unittest.TestCase):
     def test_valid_goal_contract_passes(self) -> None:
         self.assertEqual(BS.validate_goal_contract(_valid_contract()), [])
+
+    def test_goal_contract_requires_valid_git_delivery(self) -> None:
+        missing = _valid_contract()
+        missing.pop("git_delivery")
+        self.assertTrue(any("git_delivery" in err for err in BS.validate_goal_contract(missing)))
+        for bad in ("", "push", None, 123):
+            invalid = _valid_contract()
+            invalid["git_delivery"] = bad
+            self.assertTrue(any("git_delivery" in err for err in BS.validate_goal_contract(invalid)))
+        for ok in ("local_only", "commit", "commit_and_push"):
+            valid = _valid_contract()
+            valid["git_delivery"] = ok
+            self.assertEqual(BS.validate_goal_contract(valid), [])
 
     def test_write_envelope_rejects_root_glob_protected_and_ancestors(self) -> None:
         for bad in (

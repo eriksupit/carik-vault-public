@@ -44,6 +44,7 @@ def _sample_contract(run_id: str = "demo") -> dict:
         "purpose": "Unit test contract",
         "material_decisions": ["Test daemon invariants"],
         "target_paths": ["work/a/out.txt", "work/b/out.txt", "work/c/out.txt"],
+        "git_delivery": "local_only",
     }
 
 

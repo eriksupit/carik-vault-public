@@ -32,6 +32,7 @@ def _contract(max_expansions: int = 2) -> dict:
         "max_risk_class": "R2",
         "budget": {"posts": 12, "max_rounds": 4, "max_wall_seconds": 300},
         "enforcement_achieved": "tier1-sandbox",
+        "git_delivery": "local_only",
     }
 
 

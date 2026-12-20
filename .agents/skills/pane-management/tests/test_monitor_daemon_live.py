@@ -193,6 +193,7 @@ class TestMonitorDaemonLive(unittest.TestCase):
                 "purpose": "Real-Herdr live acceptance test",
                 "material_decisions": ["Single CLI approval channel via reference-monitor.py"],
                 "target_paths": ["work/build/app/probe.md", "work/b/out.txt", "work/c/out.txt"],
+                "git_delivery": "local_only",
             }
             roster_file = repo / "roster.json"
             contract_file = repo / "contract.json"
