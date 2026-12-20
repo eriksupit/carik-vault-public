@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import uuid
@@ -152,16 +153,41 @@ def patch_paths(payload: dict) -> list[str]:
     return list(dict.fromkeys(paths))
 
 
-def projected_text(path: str, action: str, section: str, source_path: str = "") -> str:
-    if action == "Delete":
-        return ""
-    target = Path(source_path or path)
+MAX_PROJECTION_BYTES = 1024 * 1024
+_UNREAD = object()
+
+
+def read_source_text(path: str) -> str | None:
+    """Read a source file once, refusing (None) anything over MAX_PROJECTION_BYTES by fstat size
+    before reading, non-regular files, unreadable files, and invalid UTF-8."""
+    target = Path(path)
     if not target.is_absolute():
         target = ROOT / target
     try:
-        lines = target.read_text(encoding="utf-8").splitlines()
+        fd = os.open(str(target), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
     except OSError:
-        lines = []
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_PROJECTION_BYTES:
+            return None
+        raw = os.read(fd, MAX_PROJECTION_BYTES + 1)
+        if len(raw) > MAX_PROJECTION_BYTES:
+            return None
+        return raw.decode("utf-8")
+    except (OSError, ValueError):
+        return None
+    finally:
+        os.close(fd)
+
+
+def projected_text(path: str, action: str, section: str, source_path: str = "", text: object = _UNREAD) -> str:
+    """Approximate post-patch text for prose/citation gates (never used as an exact post-image)."""
+    if action == "Delete":
+        return ""
+    if text is _UNREAD:
+        text = read_source_text(source_path or path)
+    lines = text.splitlines() if isinstance(text, str) else []
     for line in section.splitlines():
         if line.startswith("-") and not line.startswith("---"):
             try:
@@ -173,14 +199,69 @@ def projected_text(path: str, action: str, section: str, source_path: str = "") 
     return "\n".join(lines)
 
 
+def exact_post_image(action: str, section: str, original: str | None) -> str | None:
+    """Exact resulting file text of one apply_patch section, or None when it is not knowable without
+    guessing: Delete or unknown actions, an unreadable/oversized source, `*** End of File` markers,
+    anchored `@@ <context>` hunks, hunks without old lines, or an old block that is absent or occurs
+    more than once in the file."""
+    if action == "Add":
+        body = [ln for ln in section.splitlines() if not ln.startswith("*** ")]
+        out = "".join(ln[1:] + "\n" for ln in body if ln.startswith("+"))
+        return out if len(out) <= MAX_PROJECTION_BYTES else None
+    if action != "Update" or original is None:
+        return None
+    if any(ln.strip() == "*** End of File" for ln in section.splitlines()):
+        return None
+    body = [ln for ln in section.splitlines() if not ln.startswith("*** ")]
+    lines = original.splitlines()
+    hunks: list[list[tuple[str, str]]] = [[]]
+    for ln in body:
+        if ln.startswith("@@"):
+            if ln.strip() != "@@":
+                return None
+            hunks.append([])
+        elif ln[:1] in (" ", "-", "+"):
+            hunks[-1].append((ln[0], ln[1:]))
+        elif ln == "":
+            hunks[-1].append((" ", ""))
+        else:
+            return None
+    cursor = 0
+    for hunk in hunks:
+        if not hunk:
+            continue
+        old = [text for tag, text in hunk if tag in (" ", "-")]
+        new = [text for tag, text in hunk if tag in (" ", "+")]
+        if not old:
+            return None
+        matches = [i for i in range(len(lines) - len(old) + 1) if lines[i : i + len(old)] == old]
+        if len(matches) != 1 or matches[0] < cursor:
+            return None
+        at = matches[0]
+        lines[at : at + len(old)] = new
+        cursor = at + len(new)
+    out = "\n".join(lines) + ("\n" if original.endswith("\n") or not original else "")
+    return out if len(out) <= MAX_PROJECTION_BYTES else None
+
+
 def file_payload(
-    payload: dict, path: str, action: str, section: str, source_path: str = ""
+    payload: dict, path: str, action: str, section: str, source_path: str = "", *, move_source: bool = False
 ) -> dict:
+    """Per-file payload. The source is read at most once. The vacated source endpoint of a Move
+    carries no content and no post_image (it is removed; the destination text is not its image)."""
     result = dict(payload)
-    result["tool_input"] = {
+    if move_source:
+        result["tool_input"] = {"file_path": path, "content": ""}
+        return result
+    text = read_source_text(source_path or path) if action != "Delete" else None
+    tool_input: dict = {
         "file_path": path,
-        "content": projected_text(path, action, section, source_path),
+        "content": projected_text(path, action, section, source_path, text=text),
     }
+    exact = exact_post_image(action, section, text)
+    if exact is not None:
+        tool_input["post_image"] = exact
+    result["tool_input"] = tool_input
     return result
 
 
@@ -232,7 +313,7 @@ def patch_pre(payload: dict) -> int:
             continue
 
         if source_path and source_path != result_path:
-            src_payload = file_payload(payload, source_path, action, section, source_path)
+            src_payload = file_payload(payload, source_path, action, section, source_path, move_source=True)
             for script in ("goal-contract-gate.py", "incident-gate.py"):
                 result = run_hook(script, src_payload)
                 if result is not None and result.returncode != 0:

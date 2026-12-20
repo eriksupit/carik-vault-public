@@ -2,6 +2,7 @@
 """Unit tests for antigravity-adapter.py lifecycle translations."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,16 +12,64 @@ from pathlib import Path
 HOOKS_DIR = Path(__file__).resolve().parent
 VAULT_ROOT = HOOKS_DIR.parent.parent
 ADAPTER = HOOKS_DIR / "antigravity-adapter.py"
+HOOKS_SRC = HOOKS_DIR
+
+def _make_isolated_vault(case: unittest.TestCase, adapter_name: str) -> Path:
+    """Temp vault holding only the adapter, its lib/, and incident-gate.py (never the live vault)."""
+    tmp = Path(tempfile.mkdtemp(prefix="carik_adapter_iso_"))
+    case.addCleanup(shutil.rmtree, tmp, True)
+    hooks = tmp / ".agents" / "hooks"
+    hooks.mkdir(parents=True)
+    for name in (adapter_name, "incident-gate.py"):
+        shutil.copy2(HOOKS_SRC / name, hooks / name)
+    if (HOOKS_SRC / "lib").is_dir():
+        shutil.copytree(HOOKS_SRC / "lib", hooks / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+    (hooks / "checks").mkdir()
+    return tmp
 
 
-def run_adapter(mode: str, payload: dict, env: dict | None = None) -> tuple[int, dict, str]:
-    """Helper to run antigravity-adapter.py with JSON payload on stdin."""
+def _install_check_and_record(vault: Path, inc_id: str, check_id: str, body: str) -> None:
+    (vault / ".agents" / "hooks" / "checks" / f"{check_id}.py").write_text(body, encoding="utf-8")
+    inc_dir = vault / ".agents" / "incidents"
+    inc_dir.mkdir(parents=True, exist_ok=True)
+    (inc_dir / f"{inc_id}-adapter-check.md").write_text(
+        f"---\nid: {inc_id}\nstatus: active\ntrigger_class: pre_tool_check\n"
+        f"activation_predicate:\n  check: '{check_id}'\n  on_tool: 'Write|Edit|apply_patch'\n---\n",
+        encoding="utf-8",
+    )
+
+
+SENTINEL_CHECK = (
+    "import json, sys\n"
+    "data = json.load(sys.stdin)\n"
+    "sys.exit(1 if 'docs/design/adapter-check-sentinel.md' in data['paths'] else 0)\n"
+)
+
+
+def _dump_check_body(dump: Path) -> str:
+    return (
+        "import json, sys, pathlib\n"
+        "data = json.load(sys.stdin)\n"
+        f"pathlib.Path({str(dump)!r}).write_text(json.dumps(data['post_image']))\n"
+    )
+
+
+def _snapshot_tree(root: Path) -> dict:
+    return {str(p.relative_to(root)): p.stat().st_mtime_ns for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+
+
+
+def run_adapter(mode: str, payload: dict, env: dict | None = None, vault: Path | None = None) -> tuple[int, dict, str]:
+    """Helper to run antigravity-adapter.py with JSON payload on stdin (optionally inside an isolated vault)."""
+    adapter = (vault / ".agents" / "hooks" / "antigravity-adapter.py") if vault else ADAPTER
+    if vault:
+        env = {**(env or {}), "CLAUDE_PROJECT_DIR": str(vault), "AGENT_PROJECT_DIR": str(vault)}
     proc = subprocess.run(
-        [sys.executable, str(ADAPTER), mode],
+        [sys.executable, str(adapter), mode],
         input=json.dumps(payload),
         text=True,
         capture_output=True,
-        cwd=VAULT_ROOT,
+        cwd=vault or VAULT_ROOT,
         env={**os.environ, **env} if env else None,
     )
     parsed = {}
@@ -189,7 +238,8 @@ class TestAntigravityAdapter(unittest.TestCase):
             self.assertIn("Blocked by discussion intake discipline", out.get("reason", ""))
 
     def test_pre_tool_dispatches_incident_gate(self):
-        inc_dir = VAULT_ROOT / ".agents" / "incidents"
+        vault = _make_isolated_vault(self, "antigravity-adapter.py")
+        inc_dir = vault / ".agents" / "incidents"
         inc_dir.mkdir(parents=True, exist_ok=True)
         inc_file = inc_dir / "INC-8888-adapter-test.md"
         inc_file.write_text(
@@ -210,12 +260,79 @@ class TestAntigravityAdapter(unittest.TestCase):
                     "args": {"CommandLine": "sh forbidden_adapter_token.sh"},
                 },
             }
-            rc, out, _ = run_adapter("pre-tool", payload)
+            rc, out, _ = run_adapter("pre-tool", payload, vault=vault)
             self.assertEqual(rc, 0)
             self.assertEqual(out.get("decision"), "deny")
             self.assertIn("Blocked by incident gate [INC-8888]", out.get("reason", ""))
         finally:
             inc_file.unlink(missing_ok=True)
+
+    def test_pre_tool_check_block_propagates_as_deny_in_isolated_vault(self):
+        live_inc = VAULT_ROOT / ".agents" / "incidents"
+        live_before = _snapshot_tree(live_inc) if live_inc.exists() else {}
+        vault = _make_isolated_vault(self, "antigravity-adapter.py")
+        _install_check_and_record(vault, "INC-8889", "agy-adapter-sentinel", SENTINEL_CHECK)
+        payload = {
+            "conversationId": "test-session-check",
+            "toolCall": {"name": "write_to_file", "args": {"TargetFile": "docs/design/adapter-check-sentinel.md", "CodeContent": "x"}},
+        }
+        rc, out, _ = run_adapter("pre-tool", payload, env={"CARIK_PEER_RUN": ""}, vault=vault)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn("Blocked by incident gate [INC-8889] (pre_tool_check)", out.get("reason", ""))
+        live_after = _snapshot_tree(live_inc) if live_inc.exists() else {}
+        self.assertEqual(live_before, live_after, "tests must not touch the live vault incident store")
+        self.assertFalse((VAULT_ROOT / ".agents" / "hooks" / "checks" / "agy-adapter-sentinel.py").exists())
+
+    def test_edit_and_multi_replace_post_images_match_real_resulting_text(self):
+        vault = _make_isolated_vault(self, "antigravity-adapter.py")
+        dump = vault / "dump.json"
+        _install_check_and_record(vault, "INC-8890", "agy-dump", _dump_check_body(dump))
+        target = vault / "docs" / "design" / "x.md"
+        target.parent.mkdir(parents=True)
+        original = "a b a\n"
+        target.write_text(original, encoding="utf-8")
+
+        def posted(name: str, args: dict):
+            if dump.exists():
+                dump.unlink()
+            rc, _, err = run_adapter(
+                "pre-tool",
+                {"conversationId": "c", "toolCall": {"name": name, "args": {"TargetFile": "docs/design/x.md", **args}}},
+                env={"CARIK_PEER_RUN": ""},
+                vault=vault,
+            )
+            self.assertEqual(rc, 0, err)
+            return json.loads(dump.read_text(encoding="utf-8"))
+
+        self.assertEqual(posted("replace_file_content", {"TargetContent": "a", "ReplacementContent": "Z", "AllowMultiple": True}), original.replace("a", "Z"))
+        # Empty CodeContent default must never be taken as the whole-file post-image of an Edit.
+        self.assertIsNone(posted("replace_file_content", {"TargetContent": "a", "ReplacementContent": "Z"}))
+        self.assertEqual(
+            posted("multi_replace_file_content", {"ReplacementChunks": [
+                {"TargetContent": "a", "ReplacementContent": "1", "AllowMultiple": True},
+                {"TargetContent": "b", "ReplacementContent": "2", "AllowMultiple": False},
+            ]}),
+            "1 2 1\n",
+        )
+        self.assertEqual(posted("write_to_file", {"CodeContent": "fresh\n"}), "fresh\n")
+
+    def test_append_write_post_image_is_existing_plus_suffix(self):
+        vault = _make_isolated_vault(self, "antigravity-adapter.py")
+        dump = vault / "dump.json"
+        _install_check_and_record(vault, "INC-8891", "agy-append", _dump_check_body(dump))
+        target = vault / "docs" / "design" / "x.md"
+        target.parent.mkdir(parents=True)
+        target.write_text("head\n", encoding="utf-8")
+        rc, _, err = run_adapter(
+            "pre-tool",
+            {"conversationId": "c", "toolCall": {"name": "write_to_file", "args": {
+                "TargetFile": "docs/design/x.md", "CodeContent": "tail\n", "Append": True}}},
+            env={"CARIK_PEER_RUN": ""},
+            vault=vault,
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(dump.read_text(encoding="utf-8")), "head\ntail\n")
 
     def test_post_tool_forwards_artifact_preview_stderr(self):
         payload = {
@@ -230,7 +347,8 @@ class TestAntigravityAdapter(unittest.TestCase):
         self.assertIn("Artifact preview generated:", err)
 
     def test_stop_token_incident_does_not_block_turn_end(self):
-        inc_dir = VAULT_ROOT / ".agents" / "incidents"
+        vault = _make_isolated_vault(self, "antigravity-adapter.py")
+        inc_dir = vault / ".agents" / "incidents"
         inc_dir.mkdir(parents=True, exist_ok=True)
         inc_file = inc_dir / "INC-8889-stop-test.md"
         inc_file.write_text(
@@ -248,7 +366,7 @@ class TestAntigravityAdapter(unittest.TestCase):
                 "conversationId": f"test-session-inc-stop-{os.getpid()}",
                 "lastAssistantMessage": "forbidden_adapter_stop_token message",
             }
-            rc, out, _ = run_adapter("stop", payload)
+            rc, out, _ = run_adapter("stop", payload, vault=vault)
             self.assertEqual(rc, 0)
             self.assertNotEqual(out.get("decision"), "continue")
         finally:

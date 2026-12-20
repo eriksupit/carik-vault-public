@@ -150,6 +150,11 @@ class TestAssembleCarik(unittest.TestCase):
             )
             self.assertEqual(
                 [],
+                [n for n in names if "carik-vault/.agents/hooks/checks" in n],
+                "Committed ZIP must contain no .agents/hooks/checks/ entries (pre_tool_check is factory-only)",
+            )
+            self.assertEqual(
+                [],
                 [n for n in names if "/.claude/agents/" in f"/{n.casefold()}"],
                 "Committed ZIP must not contain any .claude/agents/ entries",
             )
@@ -262,6 +267,11 @@ class TestAssembleCarik(unittest.TestCase):
                 [],
                 [n for n in names if n.startswith("carik-vault/.agents/incidents/") and n != "carik-vault/.agents/incidents/"],
                 "ZIP .agents/incidents/ must be strictly empty (no .gitkeep or factory records)",
+            )
+            self.assertEqual(
+                [],
+                [n for n in names if "carik-vault/.agents/hooks/checks" in n],
+                "ZIP must contain no .agents/hooks/checks/ entries (pre_tool_check is factory-only)",
             )
             self.assertEqual(
                 [],
@@ -837,6 +847,21 @@ class TestAssembleCarik(unittest.TestCase):
             meta['release_zip_url'] = 'https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip'
             meta['upstream_skills'] = sorted(set(meta['upstream_skills']) - new_skills)
             members[release] = hashlib.sha256((json.dumps(meta, indent=2) + '\n').encode()).hexdigest()
+            # Incident self-healing (docs/design/2026-12-20-incident-self-healing-design.md) intentionally
+            # changes these three shipped members. Each must equal its tracked source byte-for-byte; its
+            # digest is then restored to the pre-change release digest so the pin below still proves
+            # that nothing else was added, removed, or changed.
+            incident_self_healing = {
+                '.agents/hooks/incident-gate.py': '870c4021de21f82e87c45a4ffe4b7d28622e5547f71da67357d99f5d82dd7c66',
+                '.agents/hooks/public-pretool.py': '4540fe95bc1858a2d1400931daf1e55fb4dd1dc516a8d89fdddcf8991d50a6d4',
+                '.agents/skills/incident/SKILL.md': '7cc8b9e1b02c607db63744893b2d6d6f1e1c5df7b9db35183c23ef0ddacd6e78',
+            }
+            for name, pre_change_digest in incident_self_healing.items():
+                self.assertIn(name, members)
+                self.assertEqual(zf.read('carik-vault/' + name), (ROOT / name).read_bytes(), name)
+                members[name] = pre_change_digest
+            self.assertEqual([], [n for n in members if n.startswith('.agents/hooks/checks')],
+                             'pre_tool_check directory is factory-only')
             for name, digest in old_hashes.items():
                 self.assertIn(name, members)
                 self.assertNotEqual(members[name], digest, f'Missing Route A change: {name}')

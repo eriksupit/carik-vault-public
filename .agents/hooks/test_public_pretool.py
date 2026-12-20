@@ -767,6 +767,237 @@ class TestPublicPretool(unittest.TestCase):
         self.assertEqual(res_sub.returncode, 2)
         self.assertIn("[INC-0009]", res_sub.stderr.decode("utf-8"))
 
+    def _write_check_script(self, name: str, body: str) -> Path:
+        checks = self.tmp / ".agents" / "hooks" / "checks"
+        checks.mkdir(parents=True, exist_ok=True)
+        path = checks / f"{name}.py"
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def _check_record(self, inc_id: str, check: str) -> None:
+        self._write_incident(
+            f"{inc_id}-chk.md",
+            f"---\nid: {inc_id}\nstatus: active\ntrigger_class: pre_tool_check\nactivation_predicate:\n  check: '{check}'\n---\n",
+        )
+
+    def test_pre_tool_check_block_and_allow_through_wrapper(self) -> None:
+        self._write_check_script(
+            "needs-frontmatter",
+            "import json, sys\n"
+            "d = json.load(sys.stdin)\n"
+            "post = d['post_image']\n"
+            "sys.stderr.write('CHECK_PRIVATE_DETAIL')\n"
+            "sys.exit(0 if isinstance(post, str) and post.startswith('---\\n') else 1)\n",
+        )
+        self._check_record("INC-0020", "needs-frontmatter")
+        env = {"CARIK_PEER_RUN": None}
+
+        bad = self._run(
+            {"tool_name": "Write", "tool_input": {"file_path": "docs/design/x.md", "content": "# none\n"}},
+            env_overrides=env,
+        )
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("[incident-gate] Blocked by incident gate [INC-0020] (pre_tool_check).", bad.stderr.decode("utf-8"))
+        self.assertNotIn("CHECK_PRIVATE_DETAIL", bad.stderr.decode("utf-8") + bad.stdout.decode("utf-8"))
+        self.assertNotIn("incident-gate-failure", bad.stderr.decode("utf-8"))
+
+        bad_agy = self._run(
+            {"toolCall": {"name": "write_to_file", "args": {"TargetFile": str(self.tmp / "docs" / "design" / "x.md"), "CodeContent": "# none\n"}}},
+            env_overrides=env,
+        )
+        # Whatever the Antigravity payload mapping yields, a denial must be a structured deny, never a crash.
+        if bad_agy.returncode == 2:
+            self.assertEqual(json.loads(bad_agy.stdout.decode("utf-8"))["decision"], "deny")
+
+        ok = self._run(
+            {"tool_name": "Write", "tool_input": {"file_path": "docs/design/x.md", "content": "---\ntitle: x\n---\n# x\n"}},
+            env_overrides=env,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr.decode("utf-8", "replace"))
+
+    def test_sleeping_pre_tool_check_times_out_to_block_not_gate_failure(self) -> None:
+        self._write_check_script("sleepy-check", "import time\ntime.sleep(10)\n")
+        self._check_record("INC-0021", "sleepy-check")
+        res = self._run(
+            {"tool_name": "Write", "tool_input": {"file_path": "docs/design/x.md", "content": "x"}},
+            env_overrides={"CARIK_PEER_RUN": None},
+        )
+        self.assertEqual(res.returncode, 2)
+        stderr = res.stderr.decode("utf-8")
+        self.assertIn("[incident-gate] Blocked by incident gate [INC-0021] (pre_tool_check).", stderr)
+        self.assertNotIn("incident-gate-failure", stderr + res.stdout.decode("utf-8"))
+
+    def test_checks_dir_writes_reach_gate_even_with_zero_incident_records(self) -> None:
+        # No .agents/incidents/ at all: the registry is empty, yet checks/ writes must still be gated.
+        self.assertFalse((self.tmp / ".agents" / "incidents").exists())
+        body = "import sys\nsys.exit(0)\n"
+
+        def write(rel: str, peer: str | None, tool: str = "Write") -> subprocess.CompletedProcess[bytes]:
+            return self._run(
+                {"tool_name": tool, "tool_input": {"file_path": rel, "content": body}},
+                env_overrides={"CARIK_PEER_RUN": peer},
+            )
+
+        # (a) peer-mode write without a ledger grant is denied
+        peer_res = write(".agents/hooks/checks/foo.py", "r1")
+        self.assertEqual(peer_res.returncode, 2)
+        self.assertIn("incident-policy-denied", peer_res.stderr.decode("utf-8"))
+        peer_abs = write(str(self.tmp / ".agents" / "hooks" / "CHECKS" / "foo.py"), "r1")
+        self.assertEqual(peer_abs.returncode, 2, "case-aliased directory is routed to the gate too")
+        # (b) Solo invalid filename denied, valid filename allowed
+        bad = write(".agents/hooks/checks/BAD!.py", None)
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("incident-policy-denied", bad.stderr.decode("utf-8"))
+        self.assertEqual(write(".agents/hooks/checks/foo.py", None).returncode, 0)
+        # Shell writes into checks/ are denied by N1 regardless of an empty registry
+        for peer in (None, "r1"):
+            sh = self._run(
+                {"tool_name": "Bash", "tool_input": {"command": "echo x > .agents/hooks/checks/foo.py"}},
+                env_overrides={"CARIK_PEER_RUN": peer},
+            )
+            self.assertEqual(sh.returncode, 2)
+            self.assertIn("incident-shell-write-denied", sh.stderr.decode("utf-8"))
+
+    def test_unrelated_write_stays_dormant_with_zero_records_and_checks_dir(self) -> None:
+        sentinel = (
+            "import re, sys\n"
+            "INCIDENT_PATTERN = re.compile(r'^INC-\\d{4}-[\\w-]+\\.md$')\n"
+            "if __name__ == '__main__':\n"
+            "    sys.stderr.write('SHOULD_NOT_RUN\\n')\n"
+            "    sys.exit(99)\n"
+        )
+        (self.tmp / ".agents" / "hooks" / "incident-gate.py").write_text(sentinel, encoding="utf-8")
+        self._write_check_script("always-fail", "import sys\nsys.exit(1)\n")
+        res = self._run({"tool_name": "Write", "tool_input": {"file_path": "notes/ok.md", "content": "ok"}})
+        self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+        res_sh = self._run({"tool_name": "Bash", "tool_input": {"command": "echo hello"}})
+        self.assertEqual(res_sh.returncode, 0)
+
+    def test_antigravity_chunks_and_allow_multiple_reach_gate_as_exact_edits(self) -> None:
+        dump = self.tmp / "dump.json"
+        self._write_check_script(
+            "dump-check",
+            "import json, sys, pathlib\n"
+            f"pathlib.Path({str(dump)!r}).write_text(json.load(sys.stdin)['post_image'] or 'NULL')\n",
+        )
+        self._check_record("INC-0022", "dump-check")
+        target = self.tmp / "docs" / "design" / "x.md"
+        target.parent.mkdir(parents=True)
+        target.write_text("a b a\n", encoding="utf-8")
+        env = {"CARIK_PEER_RUN": None}
+
+        def agy(name: str, args: dict) -> str:
+            if dump.exists():
+                dump.unlink()
+            res = self._run({"toolCall": {"name": name, "args": {"TargetFile": str(target), **args}}}, env_overrides=env)
+            self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+            return dump.read_text(encoding="utf-8")
+
+        self.assertEqual(agy("replace_file_content", {"TargetContent": "a", "ReplacementContent": "Z", "AllowMultiple": True}), "Z b Z\n")
+        self.assertEqual(
+            agy("multi_replace_file_content", {"ReplacementChunks": [
+                {"TargetContent": "a", "ReplacementContent": "1", "AllowMultiple": True},
+                {"TargetContent": "b", "ReplacementContent": "2"},
+            ]}),
+            "1 2 1\n",
+        )
+        self.assertEqual(agy("replace_file_content", {"TargetContent": "a", "ReplacementContent": "Z"}), "NULL")
+
+    def test_claude_edit_replace_all_reaches_gate(self) -> None:
+        dump = self.tmp / "dump.json"
+        self._write_check_script(
+            "dump-check",
+            "import json, sys, pathlib\n"
+            f"pathlib.Path({str(dump)!r}).write_text(json.load(sys.stdin)['post_image'] or 'NULL')\n",
+        )
+        self._check_record("INC-0023", "dump-check")
+        target = self.tmp / "docs" / "design" / "x.md"
+        target.parent.mkdir(parents=True)
+        target.write_text("a b a\n", encoding="utf-8")
+        res = self._run(
+            {"tool_name": "Edit", "tool_input": {"file_path": str(target), "old_string": "a", "new_string": "Z", "replace_all": True}},
+            env_overrides={"CARIK_PEER_RUN": None},
+        )
+        self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+        self.assertEqual(dump.read_text(encoding="utf-8"), "Z b Z\n")
+
+    def test_equivalent_checks_spellings_route_to_gate_with_empty_store(self) -> None:
+        self.assertFalse((self.tmp / ".agents" / "incidents").exists())
+        body = "import sys\nsys.exit(0)\n"
+        peer = {"CARIK_PEER_RUN": "r1"}
+        for rel in (
+            ".agents/hooks/./checks/foo.py",
+            ".agents/hooks/../hooks/checks/foo.py",
+            ".agents//hooks/checks/foo.py",
+            str(self.tmp / ".agents" / "x" / ".." / "hooks" / "checks" / "foo.py"),
+        ):
+            with self.subTest(native=rel):
+                res = self._run({"tool_name": "Write", "tool_input": {"file_path": rel, "content": body}}, env_overrides=peer)
+                self.assertEqual(res.returncode, 2, res.stderr.decode("utf-8", "replace"))
+                self.assertIn("incident-policy-denied", res.stderr.decode("utf-8"))
+        for cmd in (
+            "cd .agents/hooks && echo x > checks/foo.py",
+            "cd .agents; cd hooks && tee checks/foo.py",
+            "echo x >.agents/hooks/./checks/foo.py",
+        ):
+            with self.subTest(shell=cmd):
+                res = self._run({"tool_name": "Bash", "tool_input": {"command": cmd}})
+                self.assertEqual(res.returncode, 2, res.stderr.decode("utf-8", "replace"))
+                self.assertIn("incident-shell-write-denied", res.stderr.decode("utf-8"))
+
+    def test_dot_and_cd_spellings_of_unrelated_paths_stay_dormant(self) -> None:
+        sentinel = (
+            "import re, sys\n"
+            "INCIDENT_PATTERN = re.compile(r'^INC-\\d{4}-[\\w-]+\\.md$')\n"
+            "if __name__ == '__main__':\n"
+            "    sys.exit(99)\n"
+        )
+        (self.tmp / ".agents" / "hooks" / "incident-gate.py").write_text(sentinel, encoding="utf-8")
+        for payload in (
+            {"tool_name": "Write", "tool_input": {"file_path": "notes/./ok.md", "content": "ok"}},
+            {"tool_name": "Bash", "tool_input": {"command": "cd notes && echo x > checks.md"}},
+            {"tool_name": "Bash", "tool_input": {"command": "cd .agents/hooks && echo hi"}},
+        ):
+            with self.subTest(payload=payload):
+                res = self._run(payload)
+                self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+
+    def test_append_reaches_gate_as_exact_combined_post_image(self) -> None:
+        dump = self.tmp / "dump.json"
+        self._write_check_script(
+            "dump-check",
+            "import json, sys, pathlib\n"
+            f"pathlib.Path({str(dump)!r}).write_text(json.load(sys.stdin)['post_image'] or 'NULL')\n",
+        )
+        self._check_record("INC-0024", "dump-check")
+        target = self.tmp / "docs" / "design" / "x.md"
+        target.parent.mkdir(parents=True)
+        target.write_text("head\n", encoding="utf-8")
+        env = {"CARIK_PEER_RUN": None}
+        res = self._run({"tool_name": "Write", "tool_input": {"file_path": str(target), "content": "tail\n", "append": True}}, env_overrides=env)
+        self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+        self.assertEqual(dump.read_text(encoding="utf-8"), "head\ntail\n")
+        res = self._run(
+            {"toolCall": {"name": "write_to_file", "args": {"TargetFile": str(target), "CodeContent": "more\n", "Append": True}}},
+            env_overrides=env,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+        self.assertEqual(dump.read_text(encoding="utf-8"), "head\nmore\n")
+
+    def test_checks_dir_without_incident_records_stays_dormant(self) -> None:
+        sentinel = (
+            "import re, sys\n"
+            "INCIDENT_PATTERN = re.compile(r'^INC-\\d{4}-[\\w-]+\\.md$')\n"
+            "if __name__ == '__main__':\n"
+            "    sys.stderr.write('SHOULD_NOT_RUN\\n')\n"
+            "    sys.exit(99)\n"
+        )
+        (self.tmp / ".agents" / "hooks" / "incident-gate.py").write_text(sentinel, encoding="utf-8")
+        self._write_check_script("always-fail", "import sys\nsys.exit(1)\n")
+        self._write_incident("notes.md", "not an incident")
+        res = self._run({"tool_name": "Write", "tool_input": {"file_path": "docs/design/x.md", "content": "x"}})
+        self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+
     def test_incident_duplicate_warning_forwarding_deny_precedence_and_archive_create_block(self) -> None:
         # Tolerated historical inert duplicate pair + separate active enforcing record
         self._write_incident(
