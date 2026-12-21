@@ -31,5 +31,28 @@ tidak ada yang bisa menghentikannya
 menunggu untuk dieksekusi
 tersisa dalam keheningan
 
+# Kalke Verba Gerak Metaforis ("come to [tool/system]")
+datang ke AI
+datang ke LLM
+datang ke sistem
+datang ke aplikasi
+datang ke alat
+datang ke perangkat
+datang ke model
+datang ke platform
+
+# Pembuka Kontras & Tujuan Non-Induktif (L3 Calques)
+Kenyataannya,
+Pada kenyataannya,
+Untuk menjawabnya sejak awal,
+Untuk menjawab pertanyaan ini sejak awal,
+Untuk memahaminya sejak awal,
+
+# Subjek Abstrak + Framing Colon (AI-tell #14)
+menyisakan satu pertanyaan mendasar:
+menyisakan pertanyaan mendasar:
+meninggalkan satu pertanyaan mendasar:
+memunculkan satu pertanyaan mendasar:
+
 # Istilah kerja yang diterjemahkan sampai maknanya bergeser (aturan pemilik 2026-08-31)
 buku besar

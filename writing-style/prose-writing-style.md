@@ -18,12 +18,12 @@ Ini adalah **dokumen hidup**. Setiap kali pengguna menetapkan atau memperbaiki p
 
 ## Keputusan gaya
 
-- Register: prosa eksplanatoris yang lugas dalam Bahasa Indonesia formal, kecuali pengguna menetapkan register lain.
+- Register: **semiformal-kolokial** sebagai default dan *fallback* (lugas, sopan, dan alami seperti tuturan kerja profesional), kecuali pengguna menetapkan register lain (formal atau informal) atau konteks jelas menuntutnya.
 - Tingkat kelugasan: aktor, tindakan, objek, sebab, dan akibat harus dapat dipahami tanpa dokumen pendamping.
 - Panjang paragraf: satu fungsi kausal utama per paragraf; panjang mengikuti kebutuhan informasi, bukan jumlah kalimat yang seragam.
 - Istilah yang harus konsisten: gunakan istilah kanonis yang telah divalidasi dalam proyek.
 - Bentuk informasi yang dilarang: metafora yang menggantikan fakta, abstraksi tanpa pelaku atau objek, kalimat bergaya terjemahan, serta detail yang tidak didukung sumber.
-- Bentuk ritme: variasikan kalimat pendek, sedang, dan panjang menurut fungsi. Kalimat pendek dipakai untuk perubahan keadaan atau akibat penting, bukan sebagai kebiasaan setiap paragraf.
+- Bentuk ritme (*Kadensi Prosa*): campurkan secara wajar lima kelas panjang kalimat di dalam paragraf — ekspresif (`1–2`), pendek (`3–5`), menengah (`6–10`), panjang (`11–15`), dan eksplanasi (`16–25` kata yang kehilangan makna bila dipotong) — sebagai heuristik operasional *advisory*, bukan kuota keras.
 - Sudut penyajian: hadirkan peristiwa atau informasi secara langsung, bukan melaporkan cara sebuah dokumen, laporan, cerita, atau pembaca mengalaminya.
 
 ## Prinsip minimum
@@ -45,9 +45,9 @@ Pilih nomina Indonesia yang tepat sebelum menyusun kalimat. Ganti istilah payung
 
 Ketepatan literal, kelengkapan informasi, kewajaran bahasa Indonesia, kejelasan sebab-akibat, kelancaran, lalu ritme. Cacat pada empat tingkat pertama bersifat fatal dan tidak dapat ditebus oleh gaya.
 
-## Register Sasaran: Formal Colloquial
+## Register Sasaran: Semiformal-Kolokial (Formal Colloquial)
 
-Tulis seperti seorang profesional yang cakap **berbicara** kepada rekan yang dia hormati: formal dalam sikap, colloquial dalam konstruksi. Formal berarti tanpa slang, tanpa lelucon yang merendahkan pembaca, klaim dinyatakan bertanggung jawab. Colloquial berarti kalimatnya disusun seperti orang menyusunnya saat bicara, bukan seperti buku tata bahasa merakitnya.
+Tulis seperti seorang profesional yang cakap **berbicara** kepada rekan yang dia hormati: sikap profesional, konstruksi kolokial yang wajar. **Semiformal-kolokial** berlaku sebagai register default dan *fallback* saat sinyal konteks tidak lengkap atau saling bertentangan. Formal berarti tanpa slang merendahkan dan klaim dinyatakan bertanggung jawab; kolokial berarti kalimatnya disusun seperti orang menyusunnya saat bicara, bukan seperti buku tata bahasa merakitnya.
 
 Menamai sasaran ini adalah obatnya, sebab penyakitnya berupa kewajiban palsu. Bahasa Indonesia formal-kamus terasa sebagai kewajiban etis — sopan, patut, hormat — dan rasa wajib itulah yang melahirkan cacatnya. **Tidak ada kewajiban etis menulis Indonesia formal-kamus. Dipahami itulah bentuk hormatnya.**
 
@@ -95,11 +95,11 @@ Ini lantai, bukan kuota — jangan pula memaksa kata **keluar** dari bahasa Indo
 
 Dua jebakan khusus. **Istilah ciptaan sendiri:** istilah teknis yang dicetak agen dalam bahasa Inggris tidak boleh diterjemahkan hanya karena kalimatnya berbahasa Indonesia — sebutkan tindakannya, jangan menamai konsepnya. Periksa setiap kata Indonesia yang mirip kata Inggrisnya terhadap apa yang sebenarnya dia tunjuk.
 
-**4. S-P-O-K — sasaran positifnya.** Bentuk klausa bakunya subjek, predikat, objek, keterangan: satu proposisi per klausa, pelaku dinamai di depan, keterangan keadaan di belakang. Yang diperbaiki: subjek terkubur di balik keterangan panjang di awal; pelaku tidak pernah dinamai; objek terputus dari kata kerjanya oleh rantai pemodifikasi; dua proposisi dilas jadi satu klausa. Ini baku, bukan pasung — pendepanan untuk penekanan dan pelesapan dalam dialog tetap sah, tetapi beban pembenaran ada pada penyimpangannya, dan penyimpangan itu harus pilihan penekanan, bukan kecelakaan penulisan.
+**4. S-P-O-K — alat cek logika tuturan (bukan *template* wajib per kalimat).** Gunakan S-P-O-K sebagai pemeriksaan kejelasan alur informasi (*given-new*): pastikan pembaca dapat melacak pelaku/subjek, tindakan, objek, dan relasi dari konteks aktif. Pelesapan subjek (*zero anaphora*/elipsis), inversi P-S, topikalisasi, Pasif Tipe 2, dan klausa kolokial/ekspresif pendek **sah secara default** selama pelaku atau topiknya sudah tertanam jelas di kalimat/paragraf sebelumnya. Jangan memaksa setiap kalimat mengulang S-P-O-K lengkap bila pengulangan itu justru membuat kalimat memanjang dan mengulang kata yang sama. **Pagar kejelasan:** tetap tandai dan perbaiki pelaku yang benar-benar hilang atau ambigu pada kalimat pembuka, saat berpindah aktor baru, atau saat pernyataan pertanggungjawaban mewajibkan penyebutan pelaku secara eksplisit.
 
-**Kata ganti pihak ketiga tunggal untuk manusia:** pakai bentuk penuh `dia`, bukan bentuk pendeknya. Kalau ada dua pelaku aktif, sebut namanya. Untuk rujukan bukan-manusia, sebut subyeknya secara eksplisit.
+**Kata ganti pihak ketiga tunggal untuk manusia:** pakai bentuk penuh `dia`, bukan bentuk pendeknya. Kalau ada dua pelaku aktif, sebut namanya. Untuk rujukan bukan-manusia, sebut subyeknya secara eksplisit, gunakan elipsis kontekstual, atau pakai klitik `-nya`.
 
-**Lingkup percakapan.** Ketika agen berbicara kepada pengguna, bukan menyunting berkas, bagian "Register Sasaran", "Anti-Kalke", dan "Larangan Register" tetap berlaku penuh dan selebihnya tidak. Setiap balasan berbahasa Indonesia harus berurutan S-P-O-K, bersih dari sastrawi dan bahasa mesin, dan mempertahankan istilah kerja asing dalam bentuk aslinya.
+**Lingkup percakapan.** Ketika agen berbicara kepada pengguna, bukan menyunting berkas, bagian "Register Sasaran", "Anti-Kalke", dan "Larangan Register" tetap berlaku penuh dan selebihnya tidak. Setiap balasan berbahasa Indonesia mengikuti register semiformal-kolokial (kecuali diminta lain), menjaga kejelasan pelaku dan logika tuturan (elipsis, inversi, dan klausa ringkas sah selama konteksnya jelas), bersih dari sastrawi dan bahasa mesin, dan mempertahankan istilah kerja asing dalam bentuk aslinya.
 
 ## Pembukaan Induktif
 
@@ -129,23 +129,31 @@ Dua jebakan khusus. **Istilah ciptaan sendiri:** istilah teknis yang dicetak age
 
 Sinonim tidak boleh menjadi hiasan. Kata pengganti wajib mempertahankan makna literal dan register. Jika sinonim yang tepat tidak tersedia, ulangi istilah kanonis dan catat alasan semantiknya dalam audit manual.
 
-## Transisi Antarparagraf
+## Transisi Antarkalimat dan Antarparagraf
 
-- Anggap pembaca belum mengetahui pelaku, lembaga, peristiwa, atau tujuan yang baru diperkenalkan. Jangan memasukkan pokok baru tanpa menjelaskan mengapa pokok itu diperlukan oleh akibat pada paragraf sebelumnya.
+- **Jembatan antarkalimat (intra-paragraf):** setiap perpindahan eskalasi, kontras, atau sebab-akibat di dalam paragraf harus memiliki penanda ringkas yang wajar (mis. `Bahkan, ...`, `...tapi tentang...`, `...karena...`). Hindari lompatan logika tanpa jembatan maupun konektor mekanis bertele-tele (`Sementara itu`, `Lebih jauh lagi`, `Dalam kaitannya dengan hal tersebut`).
+- **Jembatan konteks antarparagraf:** anggap pembaca belum mengetahui pelaku, lembaga, peristiwa, atau tujuan yang baru diperkenalkan. Jangan memasukkan pokok baru tanpa menjelaskan mengapa pokok itu diperlukan oleh akibat pada paragraf sebelumnya.
 - Gunakan pola utama: tindakan atau keadaan sebelumnya → keterbatasan atau akibat → kebutuhan baru → pelaku, lembaga, atau peristiwa yang relevan.
-- Kalimat pertama paragraf baru harus meneruskan pertanyaan, tekanan, akibat, waktu, pelaku, objek, atau tujuan yang sudah tersedia. Jangan memakai pengulangan kata sebagai satu-satunya pengikat.
+- Kalimat pertama paragraf baru harus meneruskan pertanyaan, tekanan, akibat, waktu, pelaku, objek, atau tujuan yang sudah tersedia. Jangan memakai pengulangan kata acak di tengah paragraf sebagai pengganti jembatan batas paragraf.
 - Saat memperkenalkan pelaku atau lembaga, sebutkan fungsi yang membuatnya relevan pada saat nama itu pertama kali muncul.
 - Transisi boleh memakai konjungsi seperti `namun`, tetapi hubungan sebab-akibat tetap harus dinyatakan. Konjungsi tanpa perkembangan makna bukan transisi.
-- Periksa kalimat terakhir paragraf lama bersama dua kalimat pertama paragraf baru. Pastikan tidak ada lompatan pengetahuan yang hanya dapat dijembatani oleh pembaca yang sudah mengenal proyek.
+- Periksa **kalimat terakhir paragraf lama** bersama **satu sampai dua kalimat pertama paragraf baru**. Pastikan tidak ada lompatan pengetahuan yang hanya dapat dijembatani oleh pembaca yang sudah mengenal proyek.
 
-## Audit Ritme dan Ekspresi
+## Audit Ritme dan Ekspresi (Kadensi Prosa)
 
-- Nilai panjang kalimat berdasarkan fungsi, bukan angka tunggal. Bedakan kalimat mikro satu–dua kata, kalimat pendek tiga–lima kata, dan kalimat panjang sekurang-kurangnya dua puluh enam kata.
-- Gunakan kalimat mikro satu–dua kata ketika konteks sebelumnya sudah lengkap dan sebuah sikap, tekanan, perubahan keadaan, atau resolusi perlu ditegaskan. Kalimat mikro harus menambah denyut, bukan mengulang informasi sebagai slogan.
-- Jangan memaksakan jumlah kalimat mikro. Jika tidak ada titik yang layak diberi tekanan, pertahankan kejelasan tanpa menambah fragmen buatan.
+- **Prinsip Kadensi Prosa (*Prose Cadence*):** susun kalimat di dalam paragraf mengikuti irama napas (*satuan napas*) dan tekanan tuturan manusia yang wajar. Kesetaraan makna dan keutuhan rantai sebab-akibat selalu mengalahkan metrik angka.
+- **Lima kelas panjang kalimat (heuristik operasional *advisory*, bukan kuota keras):**
+  - `1–2 kata` (**ekspresif**): penekanan sikap, perubahan keadaan, jeda tajam, atau resolusi setelah konteks lengkap (bukan slogan hampa).
+  - `3–5 kata` (**pendek**): pijakan fakta cepat, akibat langsung, atau pemutus kepadatan setelah kalimat panjang/eksplanasi.
+  - `6–10 kata` (**menengah**): tulang punggung gerak informasi yang ringan dalam satu satuan napas.
+  - `11–15 kata` (**panjang**): uraian satu proposisi beserta keterangan atau relasi langsung tanpa tumpukan anak kalimat.
+  - `16–25 kata` (**eksplanasi**): penjelasan kompleks yang **kehilangan makna, syarat, atau rantai sebab-akibat bila dipotong** (mis. hipotaksis Indonesia bersih dengan `yang`/`sehingga`/`sedangkan`).
+  - `≥26 kata` (**kandidat tinjau batas atas**): periksa apakah perlu dipecah pada batas relasi; pertahankan hanya bila hipotaksis bersih dan pemotongan merusak makna.
+- **Pencampuran intra-paragraf:** hindari deretan kalimat seragam di kelas panjang yang sama (terutama `11–15` dan `16–25` kata berturut-turut, termasuk pada paragraf 2–3 kalimat). Tidak ada kuota bahwa setiap paragraf wajib memuat kelima kelas; bangun gelombang ritme mengikuti fungsi makna.
+- Jangan memaksakan jumlah kalimat ekspresif (`1–2` kata). Jika tidak ada titik yang layak diberi tekanan, pertahankan kejelasan tanpa menambah fragmen buatan.
 - Tempatkan kalimat ekspresif pada titik perubahan penting, lalu pastikan kalimat itu tetap menyebut keadaan konkret yang berubah.
 - Jangan memakai metafora, personifikasi, atau ketegangan buatan untuk memperindah uraian faktual.
-- Baca setiap paragraf dengan suara keras untuk menemukan deretan kalimat yang panjangnya seragam, jeda yang tidak alami, dan penekanan yang salah tempat.
+- Baca setiap paragraf dengan suara keras (*aloud-to-colleague check*) untuk menemukan deretan kalimat yang datar, kehabisan napas, jeda tidak alami, atau penekanan salah tempat.
 
 ## Larangan Perspektif Meta-Laporan
 
@@ -154,13 +162,13 @@ Sinonim tidak boleh menjadi hiasan. Kata pengganti wajib mempertahankan makna li
 - Nyatakan akhir melalui kejadian terakhir dan akibatnya. Jangan menerangkan bahwa dokumen atau bagian sedang berakhir.
 - Istilah meta tetap boleh dipakai dalam bagian fungsional seperti status dokumen, batas penggunaan, atau audit, selama tidak menyusup ke tubuh prosa.
 
-## Alat Bantu
+## Alat Bantu (Opsional)
 
-Jalankan `python3 scripts/prose_style_audit.py <path>` setelah audit makna literal. Skrip memeriksa pembukaan paragraf, ritme kalimat, pengulangan kata isi dan kata penentu dalam jendela tiga kalimat, pengulangan akar kata dalam bentuk berimbuhan, serta keberadaan kait leksikal atau konjungsi pada perpindahan paragraf. Setiap temuan wajib diperiksa manual, tetapi tidak otomatis membuktikan kesalahan. Hubungan semantik dan sebab-akibat tetap harus dinilai manusia. Ikuti urutan perbaikan yang dicetak skrip: hapus → susun ulang → rujukan atau pelesapan → sinonim tepat → pengulangan kanonis yang beralasan.
+Audit gaya dilakukan **secara manual terlebih dahulu** setelah audit makna literal dengan memeriksa pembukaan paragraf, ritme 5 kelas Kadensi Prosa, pengulangan dekat (kata isi, akar kata berimbuhan, dan kata penentu dalam jendela tiga kalimat), serta jembatan batas paragraf (`writing-style/prose-audit-checklist.md`; 100% bebas Python). Hanya bila `python3` tersedia dan skrip opsional terpasang di vault ini — `scripts/prose_style_audit.py` (opsional hanya di proyek yang memasangnya; tidak disertakan di paket publik) atau skrip pembantu di `.agents/skills/id-prose/scripts/` — skrip dapat dijalankan sebagai telemetri Class B *advisory* untuk membantu pemeriksaan permukaan. Setiap temuan wajib diperiksa manual dan tidak otomatis membuktikan kesalahan; hubungan semantik dan sebab-akibat tetap dinilai manusia. Ikuti urutan perbaikan: hapus → susun ulang → rujukan atau pelesapan → sinonim tepat → pengulangan kanonis yang beralasan.
 
 ## Preferensi Gaya (Akumulatif)
 
-Bagian ini adalah memori preferensi gaya prosa proyek ini. Ketika pengguna menetapkan atau memperbaiki preferensi, tambahkan satu entri bertanggal di sini; jangan menghapus entri lama.
+Bagian ini adalah memori preferensi gaya prosa proyek ini (berstatus dilindungi pada `writing-style/`). Ketika pengguna menetapkan atau memperbaiki preferensi, tambahkan satu entri bertanggal di sini; jangan menghapus entri lama tanpa konsolidasi. **Batas konteks terkelola (*bounded context* — plafon jumlah dan ukuran teks):** jaga bagian ini tetap ringkas dengan batas **maksimal 12 entri aktif**, **≤ 450 karakter per entri**, dan **≤ 5.500 karakter total** untuk seluruh bagian ini. Sebelum membaca penuh atau menambah entri baru (termasuk di mode GUI tanpa skrip), periksa apakah jumlah entri atau ukuran teks akan melewati batas. **Jangan pernah memangkas atau menghapus entri milik pengguna secara diam-diam:** ringkas draf entri baru agar masuk batas `≤ 450` karakter, alihkan frasa kalke beku ke `universal-calques.txt` / `frasa-terlarang.txt` dan contoh pola berpasangan ke `notes/korpus-id-prose/<kategori>.md`, atau ajukan konsolidasi/pengarsipan dan pembaruan `SKILL.md` yang disetujui pemilik serta diuji regresi.
 
 ### [2026-09-22] Pembatasan pemakaian kata `daya`
 

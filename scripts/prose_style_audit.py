@@ -18,6 +18,11 @@ STOPWORDS = {
     "setelah", "serta", "tanpa", "telah", "tetapi", "tidak", "untuk", "yang",
 }
 WATCHED_NEARBY = {"sebuah", "suatu", "itu", "tersebut"}
+BRIDGE_STOPWORDS = STOPWORDS | {
+    "kita", "kami", "saya", "anda", "kamu", "dia",
+    "bukan", "sudah", "belum", "masih", "bisa", "dapat", "harus", "hanya", "semua", "seluruh",
+    "kerja", "cara", "orang", "hal",
+}
 ROOT_EXCLUSIONS = {"dapat"}
 PREFIXES = ("meng", "peng", "meny", "peny", "mem", "pem", "men", "pen", "per", "ber", "ter", "di", "ke", "se")
 SUFFIXES = ("kan", "an", "nya", "i")
@@ -37,7 +42,26 @@ NON_INDUCTIVE_OPENING = re.compile(
     r"(?:dokumen|teks|tulisan|laporan|artikel|cerita|narasi)\s+ini\s+(?:dimulai|bermula|membuka|mengisahkan))",
     re.I,
 )
-TRANSITION_OPENING = re.compile(r"^(?:namun|karena itu|akibatnya|sebaliknya|meski demikian)\b", re.I)
+TRANSITION_OPENING = re.compile(
+    r"^(?:namun|karena itu|akibatnya|sebaliknya|meski demikian|bahkan|padahal|masalahnya|alasannya|artinya|itu sebabnya|dari situ)\b",
+    re.I,
+)
+CADENCE_ORDER = ("ekspresif", "pendek", "menengah", "panjang", "eksplanasi", "over-limit")
+
+
+def sentence_cadence_class(word_count: int) -> str:
+    """Classify sentence length under the 5-class Prose Cadence functional heuristics (advisory)."""
+    if word_count <= 2:
+        return "ekspresif"
+    if word_count <= 5:
+        return "pendek"
+    if word_count <= 10:
+        return "menengah"
+    if word_count <= 15:
+        return "panjang"
+    if word_count <= 25:
+        return "eksplanasi"
+    return "over-limit"
 
 
 def prose_body(text: str) -> str:
@@ -107,6 +131,17 @@ def paragraph_terms(paragraph: str) -> set[str]:
     return terms
 
 
+def boundary_terms(sentence: str) -> set[str]:
+    """Substantive lexical terms/stems for paragraph-boundary bridge checks (excludes generic pronouns/auxiliaries)."""
+    filtered = [w for w in content_words(sentence) if w not in BRIDGE_STOPWORDS]
+    terms = set(filtered)
+    for word in filtered:
+        root = rough_stem(word)
+        if root not in ROOT_EXCLUSIONS and root not in BRIDGE_STOPWORDS:
+            terms.add(root)
+    return terms
+
+
 def audit(text: str) -> list[tuple[str, int, str]]:
     # One tokenization pass, paragraph-aligned. Sentence numbers are derived from a
     # paragraph's position in that pass, never by searching a re-tokenized string in
@@ -131,15 +166,28 @@ def audit(text: str) -> list[tuple[str, int, str]]:
         if NON_INDUCTIVE_OPENING.search(opening):
             number = paragraph_offsets[paragraph_index] + 1
             findings.append(("non-inductive-paragraph-opening", number, opening))
+        if len(group) >= 2:
+            heavy = sum(1 for sent in group if len(words(sent)) >= 11)
+            if (len(group) >= 4 and heavy * 2 > len(group)) or (len(group) < 4 and heavy == len(group)):
+                number = paragraph_offsets[paragraph_index] + 1
+                findings.append(
+                    (
+                        "cadence-monotone-long",
+                        number,
+                        f"paragraph {paragraph_index + 1}: {heavy}/{len(group)} sentences panjang/eksplanasi (>=11 words) — review intra-paragraph cadence",
+                    )
+                )
 
     for paragraph_index in range(1, len(paragraphs)):
+        prev_group = paragraph_sentences[paragraph_index - 1]
         group = paragraph_sentences[paragraph_index]
-        if not group:
+        if not prev_group or not group:
             continue
-        previous_paragraph = paragraphs[paragraph_index - 1]
-        current_paragraph = paragraphs[paragraph_index]
+        # Compare boundary sentences (last sentence of P1 -> first sentence of P2)
+        # so incidental shared words mid-paragraph cannot mask a missing boundary bridge.
+        previous_tail = prev_group[-1]
         opening = group[0]
-        if not paragraph_terms(previous_paragraph) & paragraph_terms(current_paragraph):
+        if not boundary_terms(previous_tail) & boundary_terms(opening):
             if not TRANSITION_OPENING.search(opening):
                 number = paragraph_offsets[paragraph_index] + 1
                 findings.append(
@@ -148,12 +196,13 @@ def audit(text: str) -> list[tuple[str, int, str]]:
     for index, sentence in enumerate(items):
         number = index + 1
         word_count = len(words(sentence))
-        if word_count <= 2:
-            findings.append(("micro-sentence-review", number, f"{word_count} words: {sentence}"))
-        elif word_count <= 5:
-            findings.append(("short-sentence", number, f"{word_count} words: {sentence}"))
-        elif word_count >= 26:
-            findings.append(("long-sentence", number, f"{word_count} words: {sentence}"))
+        cadence_class = sentence_cadence_class(word_count)
+        if cadence_class == "ekspresif":
+            findings.append(("micro-sentence-review", number, f"{word_count} words [ekspresif]: {sentence}"))
+        elif cadence_class == "pendek":
+            findings.append(("short-sentence", number, f"{word_count} words [pendek]: {sentence}"))
+        elif cadence_class == "over-limit":
+            findings.append(("long-sentence", number, f"{word_count} words [over-limit >=26]: {sentence}"))
 
         if sentence in narrative_items and META_REPORT.search(sentence):
             findings.append(("meta-reporting-language", number, sentence))
@@ -258,6 +307,66 @@ def self_test() -> int:
     if any(label == "weak-paragraph-bridge" for label, _, _ in audit(linked_bridge)):
         print("SELF-TEST FAILED: explicit paragraph bridge produced a finding")
         return 2
+    # IDP-DEBT-01: 5-class functional boundaries + monotone-long intra-paragraph cadence
+    expected_classes = [
+        (1, "ekspresif"), (2, "ekspresif"),
+        (3, "pendek"), (5, "pendek"),
+        (6, "menengah"), (10, "menengah"),
+        (11, "panjang"), (15, "panjang"),
+        (16, "eksplanasi"), (25, "eksplanasi"),
+        (26, "over-limit"),
+    ]
+    for count, cls in expected_classes:
+        if sentence_cadence_class(count) != cls:
+            print(f"SELF-TEST FAILED: cadence class mismatch for {count}: got {sentence_cadence_class(count)}, expected {cls}")
+            return 2
+    monotone_long = (
+        "## Draf\n\n"
+        "Pengalaman itu sering membuat tim menghabiskan waktu tambahan untuk memeriksa ulang setiap paragraf dari mesin secara menyeluruh. "
+        "Ketika hasil awal tidak sesuai konteks kerja mereka, penulis akhirnya mengulang seluruh instruksi dari awal dengan penuh kelelahan."
+    )
+    if not any(label == "cadence-monotone-long" for label, _, _ in audit(monotone_long)):
+        print("SELF-TEST FAILED: 2-sentence all-eksplanasi paragraph did not flag cadence-monotone-long")
+        return 2
+    # IDP-DEBT-07: shared pronouns ('kita'), generic nouns ('kerja'/'cara'), and mid-P2 words ('manusia')
+    # must NOT mask missing P1-tail -> P2-head bridges (owner fixtures F02 & F03 + disconnected negative).
+    f02_bridge = (
+        "## Draf\n\n"
+        "Anda tidak sendirian. Staf dan pimpinan pun mengalaminya. Mahir coding belum tentu berarti paham cara kerja AI. "
+        "Ini bukan soal kepandaian user. Kita semua, termasuk yang mahir coding, perlu belajar menyesuaikan cara kerja saat memakai Large Language Model (LLM).\n\n"
+        "Saat rapat, kita sering tidak menjelaskan seluruh tujuan karena mengira rekan kerja sudah tahu latar belakangnya. "
+        "Mereka bisa menangkap maksud kita atau bertanya kalau belum paham. AI bukan manusia."
+    )
+    if not any(label == "weak-paragraph-bridge" for label, _, _ in audit(f02_bridge)):
+        print("SELF-TEST FAILED: F02 original P1->P2 missing bridge was masked (e.g., by generic 'kerja')")
+        return 2
+    f03_bridge = (
+        "## Draf\n\n"
+        "Anda tidak sendirian. Staf dan pimpinan pun mengalaminya. Bahkan, yang mahir coding pun belum tentu berarti paham cara kerja AI. "
+        "Ini bukan soal kepandaian user, tapi tentang beradaptasi dengan teknologi baru. "
+        "Kita perlu belajar menyesuaikan cara kerja saat memakai Large Language Model (LLM), karena yang dihadapi bukan manusia, melainkan mesin.\n\n"
+        "Saat rapat, kita sering tidak menjelaskan seluruh tujuan karena mengira rekan kerja sudah tahu latar belakangnya. "
+        "Mereka bisa menangkap maksud kita atau bertanya kalau belum paham. AI bukan manusia."
+    )
+    if not any(label == "weak-paragraph-bridge" for label, _, _ in audit(f03_bridge)):
+        print("SELF-TEST FAILED: F03 revised P1->P2 missing bridge was masked (e.g., by generic 'kerja')")
+        return 2
+    disconnected_generic = (
+        "## Draf\n\n"
+        "Tim produk menyusun cara kerja baru.\n\n"
+        "Rekan kerja di gudang memindahkan rak besi sejak pagi."
+    )
+    if not any(label == "weak-paragraph-bridge" for label, _, _ in audit(disconnected_generic)):
+        print("SELF-TEST FAILED: disconnected paragraphs sharing only generic 'kerja' did not flag weak-paragraph-bridge")
+        return 2
+    direct_boundary_bridge = (
+        "## Draf\n\n"
+        "Kita perlu belajar menyesuaikan cara kerja saat memakai Large Language Model (LLM), karena yang dihadapi bukan manusia, melainkan mesin.\n\n"
+        "Kebiasaan berbicara dengan manusia itu ikut terbawa saat kita memberi perintah kepada mesin."
+    )
+    if any(label == "weak-paragraph-bridge" for label, _, _ in audit(direct_boundary_bridge)):
+        print("SELF-TEST FAILED: direct boundary bridge produced false weak-paragraph-bridge")
+        return 2
     print("SELF-TEST PASSED")
     return 0
 
@@ -276,9 +385,14 @@ def main() -> int:
         print(f"ERROR: file not found: {args.path}", file=sys.stderr)
         return 1
 
-    findings = audit(args.path.read_text(encoding="utf-8"))
+    text = args.path.read_text(encoding="utf-8")
+    findings = audit(text)
+    all_sents = [sent for par in narrative_paragraphs(text) for sent in sentences(par)]
+    cadence_counts = Counter(sentence_cadence_class(len(words(s))) for s in all_sents)
+    ordered_cadence = {k: cadence_counts[k] for k in CADENCE_ORDER if k in cadence_counts}
     for label, number, detail in findings:
         print(f"{args.path}: sentence {number}: [{label}] {detail}")
+    print(f"CADENCE (5-class advisory): sentences={len(all_sents)}, classes={ordered_cadence}")
     if findings:
         print(f"ADVISORY (Class B): {len(findings)} style observation(s) for human review (non-blocking).")
         print("REPAIR ORDER (Advisory): delete -> restructure -> reference or ellipsis -> precise synonym -> justified canonical repetition")

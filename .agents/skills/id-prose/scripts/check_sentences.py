@@ -1,37 +1,43 @@
 #!/usr/bin/env python3
-"""Indonesian prose sentence checker v3 — deterministic signals and advisory telemetry for id-prose.
+"""Indonesian prose sentence checker — deterministic signals and advisory telemetry for id-prose.
 
-Genre-aware length + redundancy + pronoun + discourse/syntax diagnostics for the
-2-stage rewrite loop. It VERIFIES text; it does not generate. Harness-agnostic
-(Claude '/', Codex '$', DeepSeek governance runner, or Antigravity native).
+Genre-aware 5-class Prose Cadence (Kadensi Prosa) + redundancy + pronoun +
+discourse/syntax diagnostics for the 9-step id-prose workflow. It VERIFIES text;
+it does not generate. Harness-agnostic across CLI and desktop runtimes.
+
+Five-class functional operational heuristics (advisory, never hard quotas):
+  1–2 words  : ekspresif  (attitude, state change, sharp pause, resolution)
+  3–5 words  : pendek     (quick fact anchor, direct effect, density breaker)
+  6–10 words : menengah   (light narrative/expository backbone)
+  11–15 words: panjang    (one proposition with direct qualifier/relation)
+  16–25 words: eksplanasi (complex explanation that loses meaning if cut)
+  >=26 words : OVER       (over-limit review candidate; narrative flags >20)
 
 Findings are split into two channels, and NEITHER blocks:
-  ADVISORY — clear defects the script can size: over-cap sentence
-                   (genre-scaled flag), long-dominance (>half 'panjang'),
-                   staircase, repeated opener, forced terms.
-  REVIEW — heuristics the agent must judge: weak length-spread (vary across
-                   the SECTION, not per paragraph), window word-repetition, flat
-                   'X adalah Y' copula, ambiguous 'dia', standalone 'ia',
-                   function-word bundles ('dalam rangka untuk'), cleft focus triggers
-                   ('apa yang membuat X adalah Y'), reference marker density
-                   ('sebuah'/'tersebut'), and nonhuman pronoun hints.
+  ADVISORY — clear surface signals the script can size: over-cap sentence
+                   (narrative >20, expository >=26), long-dominance (monotone
+                   panjang/eksplanasi paragraphs, including 2-3 sentence paragraphs),
+                   staircase, repeated opener, forced Indonesianizations.
+  REVIEW — heuristics the agent must judge: intra-paragraph cadence mixing,
+                   window word-repetition, flat 'X adalah Y' copula, ambiguous
+                   'dia', standalone 'ia', function-word bundles, metaphorical
+                   motion-verb calques, L3 contrast/purpose openers, abstract-
+                   subject framing colons, cleft triggers, reference marker
+                   density, and nonhuman pronoun hints.
 
-Length cap is GENRE-SCALED: narrative 20, expository 30.
-It is a strong DEFAULT flag (split the sentence), NOT an absolute law — length is a
-proxy; the real target is English STRUCTURE (calque), which a script cannot see. The
-agent MAY keep an over-cap sentence when it is clean native hypotaxis (yang /
-apposition / sehingga / sedangkan, zero L2-calque markers) AND splitting would
-manufacture a worse artifact. Default remedy stays: split at a relational boundary.
+Length classes and caps (narrative 20, expository 25 / >=26 over-limit) are
+ADVISORY functional heuristics under Prose Cadence (Kadensi Prosa), NOT hard
+blocking quotas. Meaning equivalence and clean native Indonesian hypotaxis
+(yang / apposition / sehingga / sedangkan) always outrank metrics.
 
 Usage:
-  python3 .agents/skills/id-prose/scripts/check_sentences.py <file> [--genre narrative|expository]
+  python3 -B .agents/skills/id-prose/scripts/check_sentences.py <file | -> [--genre narrative|expository] [--json]
+  python3 -B .agents/skills/id-prose/scripts/check_sentences.py --help
 
 Class B under the Carik Charter: this script ALWAYS exits 0. Every finding is a
-question, never a command. The sentence-length cap, long-sentence dominance,
-staircase detection, and the FORCED vocabulary list are proxies, not defects —
-meaning outranks metrics, and the agent may override any of them with a stated
-reason. Word quotas and vocabulary bans are Class A per CARIK-CHARTER.md:150, so
-they may inform and must not block.
+question, never a command. Sentence-length classes, long-dominance, staircase,
+and the FORCED vocabulary list are proxies, not defects — meaning outranks
+metrics, and the agent may override any of them with a stated reason.
 """
 import json
 import re
@@ -41,8 +47,9 @@ from collections import Counter
 # Grouped-digit figures keep their thousand/decimal separators as ONE token
 # ("3.500", "1,5") so a figure-dense sentence is not over-counted past the cap.
 WORD_RE = re.compile(r"\d+(?:[.,]\d+)+|[0-9A-Za-zÀ-ÿ]+(?:-[0-9A-Za-zÀ-ÿ]+)*")
-CAP = {"narrative": 20, "expository": 30}
+CAP = {"narrative": 20, "expository": 25}
 CAP_DEFAULT = 20
+CADENCE_ORDER = ("ekspresif", "pendek", "menengah", "panjang", "eksplanasi", "OVER")
 STOP = set(
     "yang dan di ke dari itu ini pada untuk dengan dalam akan atau juga tidak tak "
     "ada adalah telah sudah para oleh sebagai agar karena saat ketika lalu kemudian "
@@ -56,8 +63,8 @@ STOP = set(
 # train the operator to ignore the channel.
 SASTRAWI = ["nan", "sang", "tatkala", "sejatinya", "bagai", "kian"]
 
-# FORCED: Indonesianizations of standard foreign working terms. HARD — no context
-# outside a direct quotation justifies them (Register section 3).
+# FORCED: Class B advisory — flag forced Indonesianizations of established foreign
+# working terms for manual review (meaning and corpus context outrank word lists).
 FORCED = {
     "keluaran": "output", "masukan": "input", "unduh": "download", "unggah": "upload",
     "galat": "error", "tetikus": "mouse", "daring": "online", "luring": "offline",
@@ -118,6 +125,25 @@ CLEFT_PATTERNS = [
     (re.compile(r"\bhal\s+ini\s+(?:menunjukkan|membuktikan)\s+bahwa\b", re.I),
      "dummy subject scaffold: 'hal ini menunjukkan bahwa' -> check certainty & recast"),
 ]
+
+# Anti-translationese patterns surfaced from IDP-DEBT-02 (REVIEW channel)
+MOTION_VERB_CALQUE = [
+    (re.compile(r"\bdatang\s+ke\s+(?:AI|LLM|sistem|aplikasi|alat|perangkat|model|platform|teknologi|mesin)\b", re.I),
+     "metaphorical motion-verb calque ('datang ke [tool/system]' <- 'come to') -> use native verb ('memakai', 'beralih ke', 'mengandalkan')"),
+]
+
+CONTRAST_PURPOSE_OPENERS = [
+    (re.compile(r"^(?:Kenyataannya|Pada\s+kenyataannya|Realitanya),", re.I),
+     "L3 contrast opener ('Kenyataannya, ...' <- 'In reality, ...') -> anchor contrast directly to concrete actor/fact"),
+    (re.compile(r"^Untuk\s+(?:menjawab|memahami|melihat|menjelaskan)\w*(?:\s+\w+){0,4},", re.I),
+     "non-inductive purpose opener ('Untuk menjawabnya...,') -> open with the concrete point or answer first"),
+]
+
+ABSTRACT_FRAMING_COLON = re.compile(
+    r"\b(?:pengalaman|temuan|kondisi|situasi|fenomena|masalah|fakta|perubahan)\s+"
+    r"(?:itu|ini|tersebut)\s+(?:menyisakan|meninggalkan|memunculkan|melahirkan|menghadirkan)\b[^.!?]*:",
+    re.I,
+)
 
 # Nonhuman system/document keywords for pronoun animacy screening (REVIEW channel)
 NONHUMAN_KEYWORDS = {"sistem", "algoritma", "dokumen", "model", "mesin", "program", "perangkat", "aplikasi", "data", "server", "pipeline"}
@@ -201,15 +227,17 @@ def words(s):
 def classify(n, cap):
     if n <= 0:
         return None
+    if n > cap or n >= 26:
+        return "OVER"
     if n <= 2:
         return "ekspresif"
-    if n <= 6:
+    if n <= 5:
         return "pendek"
-    if n <= 11:
+    if n <= 10:
         return "menengah"
-    if n <= cap:
+    if n <= 15:
         return "panjang"
-    return "OVER"
+    return "eksplanasi"
 
 
 def content_tokens(s):
@@ -221,17 +249,17 @@ def find_ia(text):
 
 
 def redundancy(sents):
-    hard, review = [], []
-    # (a) staircase: last content token of sentence i == first of i+1  [HARD]
+    advisory, review = [], []
+    # (a) staircase: last content token of sentence i == first of i+1  [ADVISORY]
     for i in range(len(sents) - 1):
         a, b = content_tokens(sents[i]), content_tokens(sents[i + 1])
         if a and b and a[-1] == b[0]:
-            hard.append(("staircase", a[-1]))
-    # (c) repeated opener: two consecutive sentences share first word  [HARD]
+            advisory.append(("staircase", a[-1]))
+    # (c) repeated opener: two consecutive sentences share first word  [ADVISORY]
     openers = [words(s)[0].lower() if words(s) else "" for s in sents]
     for i in range(len(openers) - 1):
         if openers[i] and openers[i] == openers[i + 1]:
-            hard.append(("repeat-opener", openers[i]))
+            advisory.append(("repeat-opener", openers[i]))
     # (b) window repetition: a content word appears >=3x in the paragraph [REVIEW]
     allc = [t for s in sents for t in content_tokens(s)]
     for w, c in Counter(allc).items():
@@ -241,7 +269,7 @@ def redundancy(sents):
     for s in sents:
         if re.search(r"\badalah\b", s):
             review.append(("flat-copula", s[:44]))
-    return hard, review
+    return advisory, review
 
 
 def named_refs(par):
@@ -292,6 +320,18 @@ def check_discourse_syntax(par):
         m = pat.findall(par)
         if m:
             review.append(("cleft-or-scaffold", f"{desc} (x{len(m)})"))
+    # Metaphorical motion-verb calques
+    for pat, desc in MOTION_VERB_CALQUE:
+        m = pat.findall(par)
+        if m:
+            review.append(("motion-verb-calque", f"{desc} (x{len(m)})"))
+    # Contrast/purpose openers & abstract-subject framing colons (sentence-level)
+    for sent in sentences(par):
+        for pat, desc in CONTRAST_PURPOSE_OPENERS:
+            if pat.search(sent):
+                review.append(("discourse-opener-calque", desc))
+        if ABSTRACT_FRAMING_COLON.search(sent):
+            review.append(("abstract-framing-colon", f"abstract subject + framing colon (#14): {sent[:56]}"))
     # Reference marker density
     all_w = words(par)
     if len(all_w) >= 25:
@@ -312,47 +352,57 @@ def check_discourse_syntax(par):
 
 def analyze(text, genre):
     cap = CAP.get(genre, CAP_DEFAULT)
-    blocks, hard_fail = [], False
+    blocks, has_advisory = [], False
     structured_findings = []
     all_sent_lens = []
-    
+    all_classes = Counter()
+
     for pi, par in enumerate(paragraphs(text), 1):
         sents = sentences(par)
         rows = [(len(words(s)), classify(len(words(s)), cap), s) for s in sents]
-        for n, _, _ in rows:
+        for n, t, _ in rows:
             all_sent_lens.append(n)
+            if t:
+                all_classes[t] += 1
         over = [(n, s) for n, t, s in rows if t == "OVER"]
         type_list = [t for _, t, _ in rows if t and t != "OVER"]
         type_counts = Counter(type_list)
         n_grade = len(type_list)
-        need = min(n_grade, 4)
-        red_hard, red_review = redundancy(sents)
+        n_total = len(rows)
+        heavy_count = sum(1 for n, _, _ in rows if n >= 11)
+        need = 2 if n_grade in (2, 3) else min(n_grade, 3)
+        red_advisory, red_review = redundancy(sents)
         disc_review = check_discourse_syntax(par)
         refs = named_refs(par)
         amb = len(refs) >= 2 and bool(re.search(r"\bdia\b", par, re.IGNORECASE))
 
-        lines = [f"P{pi}: {len(sents)} sents, types={sorted(type_counts)}"]
+        ordered_counts = {k: type_counts[k] for k in CADENCE_ORDER if k in type_counts}
         if over:
-            hard_fail = True
-            lines.append(f"  ADVISORY over-{cap} ({len(over)}) — split by default; keep "
-                         f"only if clean native hypotaxis & splitting would hurt: "
+            ordered_counts["OVER"] = len(over)
+        lines = [f"P{pi}: {len(sents)} sents, classes={ordered_counts}"]
+        if over:
+            has_advisory = True
+            lines.append(f"  ADVISORY over-{cap} ({len(over)}) — over-limit review candidate; keep "
+                         f"only if clean native hypotaxis & splitting would lose meaning: "
                          + "; ".join(f"[{n}] {s[:40]}" for n, s in over[:3]))
             for n, s in over:
                 structured_findings.append({"channel": "ADVISORY", "category": f"over-cap-{cap}", "paragraph": pi, "span": s[:60], "words": n})
-        if n_grade and len(type_counts) < need:
-            lines.append(f"  review length-spread: {len(type_counts)} of {need} "
-                         f"types here — vary across the SECTION, not per paragraph")
-            structured_findings.append({"channel": "REVIEW", "category": "length-spread", "paragraph": pi, "details": f"{len(type_counts)}/{need} types"})
-        if n_grade >= 4 and type_counts.get("panjang", 0) * 2 > n_grade:
-            hard_fail = True
-            lines.append(f"  ADVISORY long-dominance: {type_counts['panjang']}/{n_grade} "
-                         f"sentences 'panjang' (>half) — vary down, don't default to the cap")
-            structured_findings.append({"channel": "ADVISORY", "category": "long-dominance", "paragraph": pi, "ratio": f"{type_counts['panjang']}/{n_grade}"})
-        if red_hard:
-            hard_fail = True
+        if n_grade >= 2 and len(type_counts) < need:
+            lines.append(f"  review cadence-mix: {len(type_counts)} of {need} "
+                         f"cadence classes here — mix functional classes within the paragraph "
+                         f"(advisory Prose Cadence; meaning outranks metrics)")
+            structured_findings.append({"channel": "REVIEW", "category": "cadence-mix", "paragraph": pi, "details": f"{len(type_counts)}/{need} classes"})
+        if (n_total >= 4 and heavy_count * 2 > n_total) or (2 <= n_total < 4 and heavy_count == n_total):
+            has_advisory = True
+            lines.append(f"  ADVISORY long-dominance: {heavy_count}/{n_total} "
+                         f"sentences panjang/eksplanasi (>=11 words) — mix shorter functional "
+                         f"classes within the paragraph when meaning permits (advisory)")
+            structured_findings.append({"channel": "ADVISORY", "category": "long-dominance", "paragraph": pi, "ratio": f"{heavy_count}/{n_total}"})
+        if red_advisory:
+            has_advisory = True
             lines.append("  ADVISORY redundancy: "
-                         + "; ".join(f"{k}:{d}" for k, d in red_hard[:5]))
-            for k, d in red_hard:
+                         + "; ".join(f"{k}:{d}" for k, d in red_advisory[:5]))
+            for k, d in red_advisory:
                 structured_findings.append({"channel": "ADVISORY", "category": k, "paragraph": pi, "span": d})
         if red_review:
             lines.append("  review: "
@@ -370,21 +420,21 @@ def analyze(text, genre):
             structured_findings.append({"channel": "REVIEW", "category": "ambiguous-dia", "paragraph": pi, "refs": sorted(refs)[:4]})
         blocks.append("\n".join(lines))
 
-    # 'ia' is now REVIEW (advisory) for narrative/human contexts, not HARD fail
+    # 'ia' is REVIEW (advisory) for expository prose, not a blocking rule
     ia = find_ia(text)
     tail = []
     if ia and genre == "expository":
         tail.append(f"review 'ia' x{len(ia)} — in expository prose, verify 'dia' is preferred or if antecedent is human")
         structured_findings.append({"channel": "REVIEW", "category": "ia-expository-review", "count": len(ia)})
-    
+
     forced = wordlist_hits(text, FORCED, affixed=True)
     if forced:
-        hard_fail = True
+        has_advisory = True
         tail.append("ADVISORY forced-Indonesianization — keep the foreign term: "
                     + "; ".join(f"{t}(x{n})->{FORCED[t]}" for t, n in forced))
         for t, n in forced:
             structured_findings.append({"channel": "ADVISORY", "category": "forced-indonesianization", "term": t, "count": n, "replacement": FORCED[t]})
-    
+
     sastra = wordlist_hits(text, SASTRAWI)
     if sastra:
         tail.append("review sastrawi diction: "
@@ -392,16 +442,21 @@ def analyze(text, genre):
                     + " — plain it unless deliberate fiction earns it")
         for t, n in sastra:
             structured_findings.append({"channel": "REVIEW", "category": "sastrawi-diction", "term": t, "count": n})
-    
-    tail.append(f"STATUS: {'FINDINGS (advisory)' if hard_fail else 'CLEAN'} "
-                f"(genre={genre}, cap={cap})")
-    
+
     mean_len = (sum(all_sent_lens) / len(all_sent_lens)) if all_sent_lens else 0
     std_len = (sum((x - mean_len) ** 2 for x in all_sent_lens) / len(all_sent_lens)) ** 0.5 if all_sent_lens else 0
     cv = (std_len / mean_len) if mean_len > 0 else 0
-    
+    class_summary = {k: all_classes[k] for k in CADENCE_ORDER if k in all_classes}
+
+    tail.append(
+        f"METRICS: sentences={len(all_sent_lens)}, mean={mean_len:.2f}, std={std_len:.2f}, "
+        f"CV={cv:.2f}, classes={class_summary} (advisory Prose Cadence telemetry)"
+    )
+    tail.append(f"STATUS: {'FINDINGS (advisory)' if has_advisory else 'CLEAN'} "
+                f"(genre={genre}, cap={cap})")
+
     json_payload = {
-        "status": "FINDINGS" if hard_fail else "PASS",
+        "status": "FINDINGS" if has_advisory else "PASS",
         "exit_code": 0,
         "genre": genre,
         "cap": cap,
@@ -411,57 +466,98 @@ def analyze(text, genre):
             "mean_sentence_length": round(mean_len, 2),
             "std_sentence_length": round(std_len, 2),
             "coefficient_of_variation": round(cv, 2),
+            "class_counts": class_summary,
         },
         "findings": structured_findings
     }
-    
-    return "\n\n".join(blocks + ["\n".join(tail)]), not hard_fail, json_payload
+
+    return "\n\n".join(blocks + ["\n".join(tail)]), not has_advisory, json_payload
 
 
 def _selftest():
+    # 5-class functional operational heuristics (expository cap=25, narrative cap=20)
+    assert classify(1, 25) == "ekspresif" and classify(2, 25) == "ekspresif"
+    assert classify(3, 25) == "pendek" and classify(5, 25) == "pendek"
+    assert classify(6, 25) == "menengah" and classify(10, 25) == "menengah"
+    assert classify(11, 25) == "panjang" and classify(15, 25) == "panjang"
+    assert classify(16, 25) == "eksplanasi" and classify(25, 25) == "eksplanasi"
+    assert classify(26, 25) == "OVER"
+    assert classify(21, 20) == "OVER"
+
     bad = ("Dia mengurus kegiatan harian organisasi itu. Organisasi ini berada "
            "di bawah Soekarno. Soekarno adalah tokoh pergerakan nasional.")
     _, ok, _ = analyze(bad, "expository")
-    assert not ok, "staircase must HARD-fail"
-    # word-lists: forced Indonesianization HARD-fails, incl. affixed forms
+    assert not ok, "staircase must emit ADVISORY finding"
+    # word-lists: forced Indonesianization emits ADVISORY, incl. affixed forms
     out, ok_f, _ = analyze("Pengguna mengunduh berkas itu.", "expository")
-    assert not ok_f and "unduh" in out, "affixed 'mengunduh' must HARD-fail"
+    assert not ok_f and "unduh" in out, "affixed 'mengunduh' must emit ADVISORY"
     out, _, _ = analyze("Sistem menampilkan keluaran dan galat.", "expository")
     assert "keluaran" in out and "galat" in out, "both forced terms must report"
-    # sastrawi is REVIEW only — must be reported without failing the run
+    # sastrawi is REVIEW only — must be reported without setting ADVISORY status
     out, ok_s, _ = analyze("Sang waktu nan panjang berlalu.", "narrative")
-    assert ok_s and "sastrawi" in out, "sastrawi must REVIEW, not HARD-fail"
+    assert ok_s and "sastrawi" in out, "sastrawi must REVIEW only"
     # no false positive on plain prose that merely contains similar strings
     out, ok_p, _ = analyze("Dia berjalan pulang. Kereta itu sudah berangkat.", "narrative")
     assert "sastrawi" not in out and "forced" not in out, "clean prose must stay clean"
     _, ok2, _ = analyze("Dia datang. Dia pergi. Semua diam.", "narrative")
-    assert not ok2, "repeated opener must HARD-fail"
-    # genre-scaled cap: narrative ~20, expository ~30 (a strong default flag).
+    assert not ok2, "repeated opener must emit ADVISORY"
+    # genre-scaled cap: narrative 20, expository 25 (>=26 over-limit review candidate)
     over_n = ("Perempuan tua itu berjalan pelan menyusuri lorong gelap yang panjang dan "
               "sepi menuju sebuah pintu besar tua di ujung bangunan kosong itu.")
-    assert len(words(over_n)) > 20, "narrative over-cap fixture must exceed 20 words"
+    assert 20 < len(words(over_n)) <= 25, "narrative over-cap fixture must be 21..25 words"
     _, okn, _ = analyze(over_n, "narrative")
     assert not okn, "sentence over the narrative cap (20) must flag"
     _, okn_e, _ = analyze(over_n, "expository")
-    assert okn_e, "22 words is within the expository cap (30) — must not flag on length"
+    assert okn_e, "22 words is within expository eksplanasi (16-25) — must not flag over-cap"
     over_e = ("Ketika pemerintah kolonial memberlakukan tanam paksa pada tahun 1830, "
               "beban yang ditanggung oleh para petani di seluruh Jawa meningkat sangat "
               "tajam, sehingga banyak sekali desa mengalami kelaparan hebat yang "
               "menewaskan ribuan orang.")
-    assert len(words(over_e)) > 30, "expository over-cap fixture must exceed 30 words"
+    assert len(words(over_e)) >= 26, "expository over-limit fixture must be >=26 words"
     _, oke, _ = analyze(over_e, "expository")
-    assert not oke, "sentence over the expository cap (30) must flag"
-    
+    assert not oke, "sentence >=26 words must flag over-limit in expository"
+
+    # <4-sentence long-dominance + intra-paragraph mixing + CV in human-readable text output
+    two_long = (
+        "Pengalaman itu sering membuat tim menghabiskan waktu tambahan untuk memeriksa ulang setiap paragraf yang dihasilkan mesin secara menyeluruh. "
+        "Ketika hasil awal tidak sesuai konteks kerja mereka, penulis akhirnya mengulang seluruh instruksi dari awal dengan penuh kelelahan."
+    )
+    out_two, ok_two, payload_two = analyze(two_long, "expository")
+    assert not ok_two, "2-sentence all-eksplanasi paragraph must trigger ADVISORY long-dominance"
+    assert "ADVISORY long-dominance" in out_two
+    assert "within the paragraph" in out_two
+    assert "CV=" in out_two, "CV must appear in human-readable text output"
+    assert "eksplanasi" in payload_two["metrics"]["class_counts"]
+
+    # Mixed 2-sentence paragraph (eksplanasi + pendek) must NOT trigger long-dominance
+    mixed_two = (
+        "Pengalaman itu sering membuat tim menghabiskan waktu tambahan untuk memeriksa ulang setiap paragraf yang dihasilkan mesin secara menyeluruh. "
+        "Tim akhirnya kelelahan."
+    )
+    out_mix, ok_mix, _ = analyze(mixed_two, "expository")
+    assert ok_mix and "long-dominance" not in out_mix, "eksplanasi + pendek must not trigger long-dominance"
+
+    # Anti-translationese telemetry (IDP-DEBT-02)
+    calque_txt = (
+        "Banyak orang datang ke AI setiap pagi. "
+        "Kenyataannya, pengalaman itu menyisakan satu pertanyaan mendasar: apa tujuan mereka? "
+        "Untuk menjawabnya sejak awal, tim memeriksa alur kerja harian."
+    )
+    out_cq, _, _ = analyze(calque_txt, "expository")
+    assert "motion-verb-calque" in out_cq
+    assert "discourse-opener-calque" in out_cq
+    assert "abstract-framing-colon" in out_cq
+
     # Universal sentence splitting with quotes and unquoted plain sentences
     quoted_txt = '“Merdeka!” serunya. Pemuda itu berdiri tegak. Dia melangkah maju.'
     s_q = sentences(quoted_txt)
     assert len(s_q) == 3, f"Quoted sentences must split into 3, got {len(s_q)}"
-    
+
     unquoted_txt = "Sistem memproses data. Latensi turun drastis. Pengujian berhasil."
     s_uq = sentences(unquoted_txt)
     assert len(s_uq) == 3, f"Plain unquoted sentences must split into 3, got {len(s_uq)}"
 
-    # 'ia' in narrative must PASS exit 0 (demoted from HARD)
+    # 'ia' in narrative must PASS exit 0
     lit_ia = "Ia menatap cakrawala dengan tenang. Angin berembus sepoi."
     _, ok_ia, _ = analyze(lit_ia, "narrative")
     assert ok_ia, "'ia' in narrative prose must pass exit 0"
@@ -491,12 +587,16 @@ def _selftest():
     # JSON payload structure check
     _, _, j_payload = analyze(faktor_sample, "expository")
     assert "metrics" in j_payload and "findings" in j_payload, "JSON payload must contain metrics & findings"
+    assert "class_counts" in j_payload["metrics"]
 
-    print("selftest OK (check_sentences v4 with hardened morfosintaksis & universal boundary)")
+    print("selftest OK (check_sentences v5 with 5-class Prose Cadence, CV output & anti-translationese telemetry)")
 
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:]]
+    if "--help" in args or "-h" in args:
+        print(__doc__.strip())
+        sys.exit(0)
     genre = "narrative"
     json_mode = "--json" in args
     if json_mode:

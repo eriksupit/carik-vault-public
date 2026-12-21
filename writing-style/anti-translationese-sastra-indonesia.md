@@ -58,7 +58,7 @@ Aturan mekanis mengoptimalkan **proksi** (jumlah kata, pengulangan token), bukan
 Karena itu, beban kerja dibagi menjadi tiga peran:
 
 * **Agent (Memimpin) — Pemilik MAKNA**: Memahami proposisi, rantai kausal/temporal, dan relasi aktor; menjaga, menjembatani, dan merekonstruksi kalimat. Agent menggerakkan setiap keputusan suntingan.
-* **Checker Script (Pembantu) — Penjaga PERMUKAAN & Telemetri**: Menandai cacat objektif (panjang kalimat melampaui batas, staircase kasar, repeat-opener, kata terlarang kaku) serta menyajikan peringatan *advisory* (kepadatan kata fungsi, konstruksi *cleft*, kepadatan demonstrativa). Ini adalah detektor asap, bukan penentu eksekusi.
+* **Checker Script (Pembantu) — Penjaga PERMUKAAN & Telemetri (Class B Advisory)**: Menandai sinyal permukaan (lima kelas Kadensi Prosa, kandidat batas atas `≥26` kata atau `>20` naratif, `long-dominance`, `CV`, staircase, repeat-opener, kalke terdaftar) serta peringatan *review* (kepadatan kata fungsi, konstruksi *cleft*, kepadatan demonstrativa, verba gerak metaforis, pembuka kontras/tujuan, *framing colon*). Semua temuan skrip bersifat **Class B advisory** (selalu keluar `0` pada peringatan) — detektor asap, bukan perintah blokir.
 * **Native Reader (Pengesah) — Validasi Akhir**: Mengesahkan kelayakan register dan ritme alami.
 
 > **Makna mengalahkan metrik.** Semua tanda dari skrip (termasuk batas panjang) boleh di-override oleh agent dengan alasan berbasis makna. Status Exit-0 pada skrip hanyalah lantai minimal permukaan, bukan bukti bahwa penyuntingan telah selesai.
@@ -76,12 +76,15 @@ Penyuntingan mengubah **gaya dan struktur interferensi**, tanpa pernah merusak e
 
 ---
 
-## 3. Gerbang Genre (Ditentukan per Paragraf)
+## 3. Kadensi Prosa 5 Kelas & Gerbang Genre (Heuristik Advisory)
 
-Panjang kalimat adalah tuas kendali yang **bersyarat genre**, bukan hukum absolut:
+Panjang kalimat adalah **heuristik operasional berbasis fungsi** di bawah prinsip **Kadensi Prosa (*Prose Cadence*)**, bukan kuota keras:
 
-* **Naratif / Adegan / Aksi** $\rightarrow$ Utamakan $\le 20$ kata. Penyakit utamanya adalah over-elaborasi sastrawi dan metafora abstrak; kalimat ramping dan tindakan konkret adalah obatnya.
-* **Ekspositoris / Sinopsis / Analitis** $\rightarrow$ Plafon longgar ($\le 30$ kata). Klausa subordinatif (`yang`, aposisi berkoma, `ketika`, `sehingga`, `sedangkan`) adalah **alat asli bahasa Indonesia** untuk kepadatan dan kohesi konseptual. Jangan memenggal kalimat subordinatif bersih menjadi fragmen kopula pendek yang kaku. Tunduk pada [[prose-writing-style]] sebagai lapisan otoritatif.
+* **Lima kelas fungsional:** `1–2 kata` (**ekspresif**), `3–5 kata` (**pendek**), `6–10 kata` (**menengah**), `11–15 kata` (**panjang**), dan `16–25 kata` (**eksplanasi** — kehilangan makna/syarat bila dipotong). Kalimat `≥26 kata` ditandai sebagai kandidat tinjau batas atas (`OVER`).
+* **Pencampuran intra-paragraf:** hindari deretan kalimat seragam di kelas `11–15` dan `16–25` (termasuk paragraf pendek 2–3 kalimat) agar *CV* tidak datar dan pembaca tidak kehabisan napas.
+* **Gerbang genre:**
+  * **Naratif / Adegan / Aksi** $\rightarrow$ Utamakan $\le 20$ kata (sinyal tinjau `>20`). Penyakit utamanya adalah over-elaborasi sastrawi dan metafora abstrak; kalimat ramping dan tindakan konkret adalah obatnya.
+  * **Ekspositoris / Sinopsis / Analitis** $\rightarrow$ Rentang eksplanasi hingga `25` kata (`≥26` kandidat tinjau). Klausa subordinatif (`yang`, aposisi berkoma, `ketika`, `sehingga`, `sedangkan`) adalah **alat asli bahasa Indonesia** untuk kepadatan dan kohesi konseptual. Jangan memenggal kalimat subordinatif bersih menjadi fragmen kopula pendek yang kaku. Tunduk pada [[prose-writing-style]] sebagai lapisan otoritatif.
 
 ---
 
@@ -121,7 +124,7 @@ Taksonomi sebelas kategori dari `my-articles/llm-translationese-behavior.md` dis
 
 | Tier | Kategori | Target Audit | Pola Translationese | Versi Native Indonesia |
 |---|---|---|---|---|
-| **L1** | `CALQUE` | Idiom/frasa beku sumber | *Dia membuat jalannya ke pintu.* | *Dia berjalan ke pintu.* |
+| **L1** | `CALQUE` | Idiom/verba gerak metaforis beku | *Dia membuat jalannya ke pintu.* / *Banyak orang datang ke AI.* | *Dia berjalan ke pintu.* / *Banyak orang memakai AI.* |
 | **L1** | `NONNATIVE-COLLOCATION` | Pasangan kata modern janggal | *Ongkos perbaikan ini adalah 2 file.* | *Perbaikan ini mengubah 2 file.* |
 | **L1** | `ANGLO-LITERARY-METAPHOR` | Template citraan generik abstrak | *Kemerdekaan menemukan suaranya.* | *Rakyat menyuarakan kemerdekaan.* |
 | **L1** | `FUNCTION-WORD-CARRYOVER` | Paket kata fungsi/preposisi | *dalam rangka untuk mencapai...* | *untuk mencapai...* |
@@ -175,35 +178,33 @@ ANTESEDEN NONMANUSIA
 
 ---
 
-## 6. Arsitektur Siklus Penyuntingan 2-Stage
+## 6. Arsitektur Siklus Penyuntingan 9 Langkah (`id-prose`)
 
-Untuk mencegah *Cascading Semantic Drift* dan latensi berlebih, proses penyuntingan dipisahkan secara tegas menjadi 2 tahap:
+Kontrak operasional aktif berjalan melalui **siklus 9 langkah `id-prose`** (`.agents/skills/id-prose/SKILL.md`), 100% bebas-Python sebagai jalur utama dengan skrip pembantu Class B opsional (*fail-open*):
 
 ```mermaid
 flowchart TD
-    A[Naskah Masukan] --> B[STAGE 1: Audit & Telemetri]
-    B --> B1[check_sentences.py: Floor & Review Flags + --json]
-    B --> B2[Agent: Peta Makna + Diagnosis 3-Tier L1-L3]
-    B1 & B2 --> C[STAGE 2: Single-Pass Adaptive Reconstruction]
-    C --> C1[Rekonstruksi Sintaksis Berterima Indonesia]
-    C --> C2[Validasi Invarian: fact_diff.py Channel A & P + check_sentences.py]
-    C2 --> D[Naskah Bersih Terverifikasi]
+    S1[Langkah 1: Kunci Mode, Baseline & Register Semiformal-Kolokial] --> S2[Langkah 2: Peta Makna D02, Snapshot Baseline & Asersi Regresi]
+    S2 --> S3[Langkah 3: Browsing Oracle Berarah Tandingan & Aman Privasi]
+    S3 --> S4[Langkah 4: Catat Pasangan Pola ke notes/korpus-id-prose/ + Readback]
+    S4 --> S5[Langkah 5: Rekonstruksi Kohesif vs Baseline Tetap]
+    S5 --> S6[Langkah 6: Cold Review, Counterfactual D03-D04, Diff & Skrip Class B Opsional]
+    S6 --> S7{Langkah 7: Sudah Sempurna?}
+    S7 -- Cacat terperbaiki --> S3
+    S7 -- Maks 3 putaran tanpa bukti baru --> STALLED[STALLED]
+    S7 -- Bersih --> S8[Langkah 8: 5 Gerbang Kualitatif G1-G5]
+    S8 --> S9[Langkah 9: Serahkan Teks Final + Jejak + Belajar Bertingkat]
 ```
 
-* **Stage 1 (Audit & Telemetri)**:
-  * Skrip Python membaca file dan melaporkan pelanggaran lantai permukaan (`HARD`) serta sinyal skrining (`REVIEW`) dalam format teks atau `--json`.
-  * Agent membangun peta makna (proposisi, rantai kausal, derajat kepastian) dan mendiagnosis span bermasalah berdasarkan taksonomi 3-Tier (L1–L3).
-* **Stage 2 (Single-Pass Adaptive Reconstruction & Verification)**:
-  * Agent merekonstruksi kalimat: menyelesaikan kalk leksikal, membuang agensi abstrak artifisial, dan menata ulang sintaksis berterima Indonesia (S-P-O-K, Inversi P-S bermarkah `-lah/-pun`, Topikalisasi, Pasif Tipe 2).
-  * Memverifikasi preservasi fakta (entitas/angka via Channel A) dan polaritas negasi (Channel P via `fact_diff.py`), serta lantai permukaan via `check_sentences.py`.
-  * Merekam temuan kalk baru ke `.agents/Indonesian-Logic-Language.md` melalui skill `indonesian-logic-growth`.
+* **Langkah 1–2 (Baseline & Diagnosis):** Mengunci mode tugas, *fixed baseline* (`D01`), register default **semiformal-kolokial**, peta makna tingkat pernyataan (`D02`), *baseline snapshot* (sebaran 5 kelas Kadensi Prosa, `CV`, kalke/AI-tell, pengulangan dekat, jembatan kalimat/paragraf), dan daftar *regression assertion* per temuan.
+* **Langkah 3–4 (Oracle & Korpus):** Menelusuri penggunaan Indonesia autentik secara aman privasi dengan *contrary search* wajib untuk *span* pemicu, lalu mencatat pasangan **ditolak → dipakai + konteks + alasan** (Field 1–5) ke `notes/korpus-id-prose/<kategori>.md` (diindeks oleh `notes/korpus-id-prose/INDEX.md`) dengan verifikasi baca ulang sebelum menyunting.
+* **Langkah 5–7 (Rekonstruksi, Uji Dua Lapis & Putaran):** Merekonstruksi kalimat ke sintaksis berterima Indonesia (cek logika tuturan S-P-O-K, elipsis/*zero anaphora*, inversi P-S, topikalisasi, Pasif Tipe 2), lalu menjalankan *blind/cold review*, uji *counterfactual* dua arah (`D03`–`D04`), perbandingan *before/after diff*, serta skrip pembantu opsional Class B (`check_sentences.py`, `prose_language_lint.py`, `fact_diff.py`, dan `scripts/prose_style_audit.py` bila tersedia). Setiap cacat yang dapat diperbaiki kembali ke Langkah 3 (bukan melompat ke Langkah 5), dibatasi maksimal 3 putaran buntu (`STALLED`).
+* **Langkah 8–9 (Gerbang G1–G5 & Belajar Bertingkat):** Menilai lima gerbang kualitatif (`G1 Content` s.d. `G5 Process`), menyerahkan teks final beserta jejak ringkas, serta menyalurkan pembelajaran berulang lewat arsitektur *bounded context* tiga lapis: *deterministic offload* (`universal-calques.txt` / `frasa-terlarang.txt`), korpus berkategori (`notes/korpus-id-prose/`), dan konsolidasi berplafon menuju pembaruan `SKILL.md` atas persetujuan pemilik.
 
 ---
 
 ## 7. Cross-Harness Governance
 
-Spesifikasi dan skill ini dirancang portable dan dapat dieksekusi secara identik lintas harness:
-* **Antigravity**: Membaca langsung `.agents/skills/id-prose/` sebagai native workspace skill.
-* **Claude Code**: Membaca langsung `.agents/skills/id-prose/` sebagai project skill (tanpa symlink `.claude/skills/`).
-* **Codex**: Mengakses via registrasi skill di `.codex/hooks.json` / `config.toml`.
-* **DeepSeek Harness**: Dieksekusi melalui runner `.agents/skills/deepseek-governance-runner/` dan `.agents/hooks/deepseek-adapter.py`.
+Spesifikasi dan skill ini dirancang portabel dan dapat dieksekusi lintas runtime CLI maupun desktop tanpa bergantung pada direktori global atau Python:
+* Sumber kanonis skill berada di `.agents/skills/id-prose/` beserta `references/` dan `scripts/` (opsional, Class B *fail-open*).
+* Pedoman lokal di `writing-style/` dan korpus di `notes/korpus-id-prose/` berstatus milik pengguna (`protected_user_paths`), sehingga pembaruan rilis hulu tidak menimpa kustomisasi lokal vault anak.

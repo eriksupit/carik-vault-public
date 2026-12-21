@@ -35,10 +35,12 @@ Checklist ini menurunkan `writing-style/prose-writing-style.md`. Berlaku untuk s
 - [ ] Pokok baru diperkenalkan melalui keterbatasan, akibat, atau kebutuhan yang dibangun pada paragraf sebelumnya.
 - [ ] Transisi mengikuti perkembangan makna, bukan sekadar mengulang kata.
 - [ ] Pelaku atau lembaga baru langsung disertai fungsi yang membuatnya relevan.
-- [ ] Kalimat terakhir paragraf lama dan dua kalimat pertama paragraf baru membentuk hubungan yang dapat dijelaskan secara literal.
+- [ ] Transisi antarkalimat (intra-paragraf) memakai jembatan ringkas saat terjadi eskalasi, kontras, atau sebab-akibat tanpa melompat maupun bertele-tele.
+- [ ] Kalimat terakhir paragraf lama dan satu–dua kalimat pertama paragraf baru membentuk hubungan konteks yang dapat dijelaskan secara literal (tidak sekadar mengandalkan kata sama di tengah paragraf).
 - [ ] Konjungsi transisi memiliki hubungan sebab-akibat yang nyata dan bukan hiasan.
 - [ ] Pembuka dan struktur kalimat tidak berulang secara mekanis.
-- [ ] Kalimat pendek menandai tekanan atau perubahan; kalimat panjang tetap memiliki satu hubungan utama yang mudah diikuti.
+- [ ] Kadensi Prosa (5 kelas fungsional *advisory*: `1–2` ekspresif, `3–5` pendek, `6–10` menengah, `11–15` panjang, `16–25` eksplanasi; `≥26` kandidat tinjau) dicampurkan secara wajar di dalam paragraf tanpa mengorbankan kesetaraan makna.
+- [ ] Pelesapan subjek (*zero anaphora*), inversi, dan klausa ringkas diterima selama pelaku/topik jelas dari konteks; pelaku tetap disebut eksplisit saat pembukaan, perpindahan aktor, atau pernyataan tanggung jawab.
 - [ ] Kalimat mikro satu–dua kata dipakai hanya setelah konteksnya lengkap dan benar-benar menambah tekanan, sikap, keadaan, atau resolusi.
 - [ ] Kalimat mikro tidak berubah menjadi slogan, fragmen kabur, atau pengulangan informasi sebelumnya.
 - [ ] Kalimat ekspresif tetap literal dan tidak menggantikan fakta dengan metafora.
@@ -47,9 +49,9 @@ Checklist ini menurunkan `writing-style/prose-writing-style.md`. Berlaku untuk s
 - [ ] Perpindahan waktu dinyatakan melalui penanda kronologis dari dalam peristiwa.
 - [ ] Akhir prosa dinyatakan melalui kejadian dan akibat terakhir, bukan komentar bahwa dokumen berakhir.
 - [ ] Daftar tidak mengulang fungsi yang sudah dijelaskan pada kalimat sebelumnya.
-- [ ] `python3 scripts/prose_style_audit.py <path>` telah dijalankan dan setiap temuannya telah ditinjau secara manual.
-- [ ] Lulusnya skrip tidak diperlakukan sebagai bukti tunggal bahwa prosa bebas redundansi.
-- [ ] Preferensi gaya baru dari pengguna telah dicatat ke bagian "Preferensi Gaya (Akumulatif)" pedoman.
+- [ ] Audit manual atas pembukaan paragraf, ritme 5 kelas, pengulangan dekat, dan jembatan batas paragraf telah selesai; bila `python3` tersedia dan skrip opsional `scripts/prose_style_audit.py` terpasang di vault ini (opsional hanya di proyek yang memasangnya, tidak disertakan di paket publik), jalankan secara opsional dan tinjau setiap temuannya secara manual.
+- [ ] Lulusnya skrip pembantu opsional tidak diperlakukan sebagai bukti tunggal bahwa prosa bebas redundansi.
+- [ ] Preferensi gaya baru dari pengguna telah dicatat ke bagian "Preferensi Gaya (Akumulatif)" pedoman (jaga plafon `≤ 12` entri aktif, `≤ 450` karakter/entri, `≤ 5.500` karakter total; jangan memangkas konten pemilik secara diam-diam — alihkan frasa beku ke `universal-calques.txt` / `frasa-terlarang.txt`, pasangan pola ke `notes/korpus-id-prose/`, atau ajukan konsolidasi atas persetujuan pemilik).
 - [ ] Setiap kalimat telah dibaca terpisah dari konteksnya dan lolos lima pertanyaan makna harfiah: apa arti harfiahnya, apakah arti itu sama dengan maksudnya, mungkinkah pembaca wajar menyimpulkan makna lain, adakah aktor, objek, tempat, arah, sebab, atau akibat yang hilang, dan apakah kalimatnya terdengar seperti terjemahan abstraksi bahasa Inggris.
 - [ ] Setiap paragraf telah dibaca sebagai orang yang tidak mengenal topiknya: aktor yang baru disebut punya peran, tempat punya fungsi, perpindahan punya asal dan tujuan, dan setiap belokan sebab dinyatakan terbuka.
 - [ ] Metafora fisik tidak dikenakan pada hal bukan benda: nomina proses tidak berjalan, hal abstrak tidak berdiri, hal tak bernyawa tidak memikul, dan pilihan atau pengorbanan tidak berharga.

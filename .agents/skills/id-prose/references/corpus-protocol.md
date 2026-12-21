@@ -2,13 +2,24 @@
 
 This reference defines the evidence, corpus, review, verdict, helper, and dual-layout contracts (`D05`–`D09`, `D12a`–`D12b`) for `id-prose`.
 
-## 1. Privacy-Safe Browsing and Contextual Comparability (`D05`)
+## 1. Privacy-Safe Browsing, Mandatory Oracle Triggers, and Source Quality (`D05`)
 
 - **Privacy boundary:** Formulate external search queries strictly from communicative function and generic domain phrasing (e.g., how Indonesian writers report a deferred committee decision). **Never** submit raw private sentences, names, personal/project identifiers, confidential excerpts, identifying detail combinations, or corpus Field 6 notes to search engines. If a query cannot be abstracted safely without exposing private context, halt that search: emit `BLOCKED-EVIDENCE` in reconstruction modes, or `AUDIT-INCOMPLETE-NO-WEB` in read-only `AUDIT` mode (never `BLOCKED-EVIDENCE` in `AUDIT`).
 - **Mandatory fresh Step 3 browsing:** Every reconstruction cycle performs fresh Step 3 comparisons, even when the vault corpus already contains entries. Existing corpus entries and owner-supplied primary excerpts supplement evidence but never exempt Step 3 browsing.
-- **Contextual comparability:** Read surrounding passages around every excerpt, not isolated n-grams. Match referent class/domain, communicative intent, audience, register, medium, region, and period. Exclude model-generated text, unattributed copies, machine translations, and content farms; count syndicated reprints as a single source.
-- **Referent-class discipline:** String attestation fails when the referent class differs (for example, *"kadar kemurnian"* attested for 99.99% gold bullion does not license *"kadar kemurnian"* for nickel ore, where Indonesian business journalism uses *"kadar nikel"*).
-- **Non-exclusive source examples:** Reputable Indonesian editorial media, KBBI, and Badan Bahasa are helpful examples, not an exclusive allowlist; authentic, register-matched Indonesian colloquial sources qualify when the target register warrants them.
+- **Mandatory browse-trigger spans (cannot be bypassed with a single safe term):** In every reconstruction cycle, send EVERY occurring span from these categories to Step 3 browsing:
+  1. **Metaphorical motion verbs** applied to tools, systems, or abstracts (e.g., `datang ke AI`, `datang ke [alat/sistem]`, `masuk ke dalam [konsep]`).
+  2. **Doubtful or novel collocations / modifier-noun pairs** that back-translate neatly into English.
+  3. **L3 contrast openers and non-inductive purpose openers** (`Kenyataannya, ...`, `Untuk menjawabnya sejak awal, ...`) and discourse scaffolds.
+  4. **Mid-sentence framing colons (`#14`)**, especially paired with abstract subjects.
+  5. **Foreign working terms vs. Indonesian loanwords/calques** (checking what Indonesian practitioners actually write).
+  6. **Any phrasing contested in review or overriding a default rule.**
+- **Mandatory contrary search (*pencarian berarah tandingan*):** Never run confirmation-only searches that merely look for hits of your own draft string. Query **how native Indonesian writers express the same communicative function** (e.g., adopting/turning to a tool, introducing a sharp reality contrast, framing a central question) and actively compare competing native phrasings against the draft. Record contrary alternatives found (or `none found after function-based search`).
+- **Anti-confirmation-bias role separation:** Record what independent native sources actually write for the communicative function (**Oracle Lookup**) *before* selecting target phrasing; keep the gate check separate in Step 6 (pass only candidate revision + corpus pairs to an independent reviewer when available; label explicitly as `self-review` in solo runs).
+- **Indonesian source quality anchors (3 tiers):**
+  - **Tier 1 (High-trust primary anchors):** Reputable edited Indonesian journalism/essays with named editors or bylines (e.g., *Kompas*, *Tempo*, *Tirto*, *Narasi*, *Magdalene*, *Mojok* for semiformal-kolokial), official language authorities (KBBI, Badan Bahasa / EYD V), published non-fiction/books by native Indonesian authors, and authentic unedited native practitioner discussions when colloquial register warrants it.
+  - **Tier 2 (Secondary corroboration only — never sole oracle):** Corporate Indonesian blogs, press releases, or institutional pages; verify original Indonesian authorship rather than localized English marketing copy.
+  - **Excluded (Zero evidentiary weight):** AI-generated SEO pages, machine-translated or localized English blogs, content farms, unattributed aggregators, and scraped copies; count syndicated reprints as one source. A calque attested only on localized blogs or SEO sites does **not** prove native usage.
+- **Contextual comparability & referent-class discipline:** Read surrounding passages around every excerpt, not isolated n-grams. Match referent class/domain, communicative intent, audience, register, medium, region, and period. String attestation fails when the referent class differs (for example, *"kadar kemurnian"* attested for 99.99% gold bullion does not license *"kadar kemurnian"* for nickel ore, where Indonesian business journalism uses *"kadar nikel"*).
 
 ## 2. Binding vs. Default Rules, Evidence Thresholds, and Precedence (`D06`)
 
@@ -16,8 +27,8 @@ This reference defines the evidence, corpus, review, verdict, helper, and dual-l
 - **Default rules:** Generic shipped `writing-style/` guidelines and calque lists. Context-matched independent corpus evidence may override a default rule for a specific span (for example, natural *"rapat berjalan lancar"*); every such override must be logged explicitly in the delivery trace.
 - **Register conflict rule:** When generic shipped `prose-writing-style.md` formal-only wording disagrees with the semiformal-kolokial default/fallback rule, **semiformal-kolokial governs** unless overridden by an explicit user request or a binding project rule.
 - **Evidence thresholds:**
-  - Baseline substantive decision: **at least one fresh comparable source** from the current cycle's Step 3 search (one passage may justify multiple decisions when the rationale is explicit).
-  - Contested, review-challenged, or default-rule-overriding choice: gather **at least two independent sources** and actively seek contrary examples. The absence of contrary examples is **not** a block (nor does it alone confer a pass).
+  - Baseline substantive decision: **at least one fresh Tier 1 comparable source** from the current cycle's Step 3 function-based search (one passage may justify multiple decisions when the rationale is explicit).
+  - Mandatory-trigger span, contested choice, review-challenged wording, or default-rule override: gather **at least two independent Tier 1 sources** and actively perform a contrary search. The absence of contrary examples after a function-based search is **not** a block (nor does it alone confer a pass).
 - **Four-level conflict precedence:**
   1. Verified baseline facts and explicit author mandate.
   2. Binding project rules (if two binding rules conflict, halt with `NEEDS-CLARIFICATION`).
@@ -25,25 +36,44 @@ This reference defines the evidence, corpus, review, verdict, helper, and dual-l
   4. Default rules.
 - **Tie-breaker and material conflict:** If two forms are equally supported and semantically/stylistically equivalent, keep the author's wording. If material conflict affects meaning or register, report competing examples and do not pass.
 
-## 3. Vault-Local Corpus Schema (`D06`, `D12b`)
+## 3. Vault-Local Corpus Schema & Bounded-Context Layered Learning (`D06`, `D12b`)
 
-Store cumulative usage evidence in plain-text Markdown under `notes/korpus-id-prose/` relative to the active vault root (`vault/notes/korpus-id-prose/` in nested layouts). The workflow is 100% Python-free with zero mandatory hashes.
+Store cumulative usage evidence in plain-text Markdown under `notes/korpus-id-prose/` relative to the active vault root (`vault/notes/korpus-id-prose/` in nested layouts). The workflow is **100% Python-free** with zero mandatory hashes.
 
-### Six Required Fields
+### Six Required Fields & Reusable Pattern Pair Format
 
-Write **Fields 1–5 before Step 5 rewriting** and verify readback (storage failure halts reconstruction with `BLOCKED-EVIDENCE`). Complete **Field 6 after Step 6 review**.
+Write **Fields 1–5 before Step 5 rewriting** into the matching category file (`notes/korpus-id-prose/<category>.md`), update `notes/korpus-id-prose/INDEX.md` if needed, and verify readback (storage failure halts reconstruction with `BLOCKED-EVIDENCE`). Complete **Field 6 after Step 6 review**.
 
-1. **Record ID, safe query, access date:** e.g. `KRP-2026-12-20-001`, abstracted query string, `YYYY-MM-DD`.
-2. **Source metadata:** Author/publisher, title, URL, publication date (if available).
-3. **Excerpt and context:** Short authentic excerpt, surrounding context, referent/domain, register.
-4. **Direct observation:** Literal phrasing, structure, or collocation observed in the source.
-5. **Interpretation and bounds:** Usage takeaway, contrary examples found (or `none found`), and applicability bounds.
+1. **Record ID, safe query, access date:** e.g. `KRP-2026-12-21-001`, abstracted function-based query string, `YYYY-MM-DD`.
+2. **Source metadata & quality tier:** Author/publisher, title, URL, publication date (if available), and quality tier (`Tier 1` / `Tier 2 corroboration`).
+3. **Excerpt and context:** Short authentic excerpt, surrounding context, referent/domain, and register.
+4. **Direct observation & reusable pair (`Rejected -> Accepted`):**
+   - `Rejected (pola ditolak):` exact calque or awkward pattern found in the draft.
+   - `Accepted (pola asli terverifikasi):` natural Indonesian alternative attested in the authentic source.
+   - `Context & Register:` communicative function, referent class, and target register.
+5. **Interpretation, contrary search & bounds (`Rationale & Bounds`):** Why native usage prefers the accepted form, contrary alternatives found (or `none found after function-based search`), and explicit bounds where this swap does **not** apply.
 6. **Target-span rationale and review outcome (strictly vault-local):** Why this source supports or rejects the target span and what Step 6 review found. **Privacy of Field 6:** Because Field 6 may reference private target-span text, it stays strictly vault-local under `notes/korpus-id-prose/` (or `vault/notes/korpus-id-prose/`), is excluded from distributed packages, and must **never** enter external search queries.
+
+### Three-Layer Bounded-Context Learning (Count + Size Budgets, Zero Context Rot)
+
+Route owner corrections and recurring prose lessons across three bounded layers so the vault learns immediately without bloating always-read prompts or mutating upstream `SKILL.md` unapproved:
+
+1. **Layer 1 — Deterministic offload (`0` prompt tokens unless matched):** Frozen lexical calques and repeated banned phrases go into `writing-style/universal-calques.txt` or `writing-style/frasa-terlarang.txt` (with owner authorization), where `prose_language_lint.py` scans them outside the prompt context.
+2. **Layer 2 — Categorized corpus + compact `INDEX.md` (`lazy lookup` with count and character budgets):**
+   - `notes/korpus-id-prose/INDEX.md`: max **8 categories**, max **15 summary rows**, **<= 220 characters per summary row**, and **<= 4,000 characters total** for the index file.
+   - Category files (`notes/korpus-id-prose/<category>.md`): each `KRP-*` entry **<= 1,200 characters** (bounded authentic excerpt **<= 250 characters**).
+   - **Bounded-excerpt retrieval:** When opening a matching category file during Step 1 or Step 3, never load an unbounded history verbatim; inspect headings/pairs and pull at most the **5 most relevant or newest entries (<= 6,000 characters read per session)**.
+3. **Layer 3 — Strict count + size caps & consolidation -> owner-approved `SKILL.md` upgrade:**
+   - Keep `Preferensi Gaya (Akumulatif)` in `writing-style/prose-writing-style.md` at **<= 12 active entries**, **<= 450 characters per entry**, and **<= 5,500 characters aggregate** for the section.
+   - Merge corrections that share one underlying linguistic principle into a single general rule plus categorized examples instead of appending duplicates.
+   - **Pre-read & pre-append overflow handling (including GUI-only / Python-free mode):**
+     - *Pre-read:* Before reading `Preferensi Gaya (Akumulatif)`, `INDEX.md`, or a category file into context, check whether the file/section exceeds its count or character budget (visually by approximate length in GUI-only sessions). If oversized, read only headings and the most relevant/recent bounded excerpts rather than dumping the full file into context.
+     - *Pre-append:* Before appending a new entry, check whether adding it would exceed the count, per-entry character budget, or aggregate character budget. **Never silently delete or truncate owner-owned files.** Instead: (a) tighten the new draft entry to fit its per-entry budget first, (b) offload frozen lexical phrases to Layer 1 (`universal-calques.txt` / `frasa-terlarang.txt`), or (c) propose an owner-approved consolidation/archive pass (archiving superseded raw records to a dated archive note) and, when recurring `/incident` or saturated caps expose a structural gap, propose one **owner-approved, regression-tested `SKILL.md` upgrade** (keeping prose quality judgments outside blocking hooks).
 
 ### Corpus Hygiene
 
 - Perform a manual duplicate check before appending to avoid identical repeat records, while retaining distinct observations from separate cycles.
-- Keep illustrative design/teaching examples strictly separated from authentic browsed usage records.
+- Keep illustrative design/teaching examples strictly separated from authentic browsed usage records; never fabricate web-browsed citations.
 
 ## 4. Cold Review, Five Qualitative Gates, and Verdicts (`D07`–`D09`)
 
