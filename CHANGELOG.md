@@ -16,6 +16,16 @@ All notable release changes to the Carik AI workspace factory (`eriksupit/carik-
 
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
 
+## [0.9.4] - 2026-12-22
+
+- **Baseline:** `main` @ `9bf7dcc` (`v0.9.3`).
+- **Affected profiles:** `app-build`. The `public` package changes only its version metadata.
+- **Changes:**
+  - Fixed `update_carik.py` clearing the executable bit on extensionless launcher scripts in `app-build` child vaults. `canonical_mode()` now treats an extensionless file that starts with a shebang as executable, which restores `.agents/skills/statechart/scripts/statechart` to `755`.
+  - Aligned `profile_release_digest()` in `scripts/spawn_vault.py` with the same rule, so the `app-build` release identity records the correct mode.
+- **Compatibility / Migration:**
+  - Existing `0.9.3` child vaults upgrade cleanly to `0.9.4`. The update restores the executable bit on `statechart`; no manual `chmod` is needed.
+
 ## [0.9.3] - 2026-12-22
 
 - **Baseline:** `main` @ `0503666` (`v0.9.2`).

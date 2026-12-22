@@ -675,7 +675,8 @@ def profile_release_digest(root, policy, manifest):
                 data = (json.dumps(manifest, indent=2) + '\n').encode()
             else:
                 data = path.read_bytes()
-            mode = '755' if rel.endswith(('.sh', '.py')) else '644'
+            executable = rel.endswith(('.sh', '.py')) or (not Path(rel).suffix and data.startswith(b'#!'))
+            mode = '755' if executable else '644'
             files.append([rel, hashlib.sha256(data).hexdigest(), mode])
     raw = json.dumps({'policy': policy, 'files': sorted(files)}, sort_keys=True, separators=(',', ':'))
     return hashlib.sha256(raw.encode()).hexdigest()

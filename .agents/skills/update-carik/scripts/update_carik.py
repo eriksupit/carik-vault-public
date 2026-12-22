@@ -1112,9 +1112,13 @@ def _detect_user_custom_skills(target_root: Path, upstream_skills: set[str]) -> 
     return custom
 
 
-def canonical_mode(rel: str, profile: str = 'public') -> int:
+def canonical_mode(rel: str, profile: str = 'public', data: bytes = b'') -> int:
     extensions = ('.sh', '.py')
-    executable = rel.endswith(extensions) if profile == 'app-build' else Path(rel).suffix in extensions
+    if profile == 'app-build':
+        # Vendored skills ship extensionless launchers; their shebang marks them executable.
+        executable = rel.endswith(extensions) or (not Path(rel).suffix and data.startswith(b'#!'))
+    else:
+        executable = Path(rel).suffix in extensions
     return 0o755 if executable else 0o644
 
 
@@ -1878,7 +1882,7 @@ def _plan(
                         src_bytes = json.dumps({**effective_src_manifest, 'harness_owned': selected}).encode()
                     removed = {Path(rel).name for rel in retire if rel.startswith('.agents/skills/')}
                     src_bytes = _merge_skill_manifest(src_bytes, dst_file, effective_upstream_skills | removed)
-            desired_mode = canonical_mode(rel_posix, release_profile)
+            desired_mode = canonical_mode(rel_posix, release_profile, src_bytes)
             is_exec = desired_mode == 0o755
 
             if not dst_file.exists():

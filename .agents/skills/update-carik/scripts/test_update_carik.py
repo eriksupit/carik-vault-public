@@ -516,17 +516,23 @@ class UpdateCarikTest(unittest.TestCase):
 
     def test_app_build_mode_repair_and_source_normalization(self):
         self.vendor_child()
+        statechart = '.agents/skills/statechart/scripts/statechart'
+        self.assertEqual((self.target / statechart).stat().st_mode & 0o777, 0o755)
         first = self.run_update(True)
         self.assertEqual(first['status'], 'applied', first.get('reason'))
-        modes = {'scripts/sync-skills.py': 0o755, 'CARIK-CHARTER.md': 0o644}
+        modes = {'scripts/sync-skills.py': 0o755, statechart: 0o755, 'CARIK-CHARTER.md': 0o644,
+                 '.agents/skills/statechart/LICENSE': 0o644}
+        sources = {rel: self.release / (rel.replace('.agents/', 'profiles/app-build/vendor/', 1)
+                                        if '/statechart/' in rel else rel) for rel in modes}
         for rel, mode in modes.items():
-            self.assertEqual((self.target / rel).read_bytes(), (self.release / rel).read_bytes())
+            self.assertEqual((self.target / rel).stat().st_mode & 0o777, mode, rel)
+            self.assertEqual((self.target / rel).read_bytes(), sources[rel].read_bytes())
             (self.target / rel).chmod(0o644 if mode == 0o755 else 0o755)
         preview = self.run_update()
         self.assertEqual(preview['compatibility_status'], 'idempotent-repair')
         for rel, mode in modes.items():
             self.assertIn(rel, preview['updated'])
-            (self.release / rel).chmod(0o600 if mode == 0o755 else 0o777)
+            sources[rel].chmod(0o600 if mode == 0o755 else 0o777)
         result = update_carik.run_update(self.target, self.release, False, None, True,
                                          plan_digest=preview['plan_digest'])
         self.assertEqual(result['status'], 'applied', result.get('reason'))
