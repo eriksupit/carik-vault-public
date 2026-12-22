@@ -892,6 +892,32 @@ class TestAssembleCarik(unittest.TestCase):
                 self.assertIn(name, members)
                 self.assertEqual(zf.read('carik-vault/' + name), (ROOT / name).read_bytes(), name)
                 members[name] = pre_change_digest
+            # id-prose Layer 1 authorship framing intentionally adds references/authorship-framing.md
+            # and updates these three shipped id-prose members. Each must equal its tracked source
+            # byte-for-byte; the added file is popped and the three modified digests are restored to
+            # their pre-change HEAD digests so the pin below still proves zero unexpected drift.
+            id_prose_added = '.agents/skills/id-prose/references/authorship-framing.md'
+            self.assertIn(id_prose_added, members)
+            self.assertEqual(zf.read('carik-vault/' + id_prose_added), (ROOT / id_prose_added).read_bytes(), id_prose_added)
+            members.pop(id_prose_added)
+            id_prose_layer1 = {
+                '.agents/skills/id-prose/SKILL.md': (
+                    'work/build/carik-source/.agents/skills/id-prose/SKILL.md',
+                    'e049ccb59de39a7a68c0702f24a1a952119002aa956c5ff5a475d4f6680f1393',
+                ),
+                '.agents/skills/id-prose/references/corpus-protocol.md': (
+                    '.agents/skills/id-prose/references/corpus-protocol.md',
+                    'ac788a5f2ab88783576b76a5a53657e8f9cb0bfdaa501898aa2361fb20d1539c',
+                ),
+                '.agents/skills/id-prose/references/meaning-equivalence.md': (
+                    '.agents/skills/id-prose/references/meaning-equivalence.md',
+                    '9cd1fc80605de7a75acb5b4397ff087d7f025f53d504ffc45ec533e0e7823780',
+                ),
+            }
+            for name, (src_rel, pre_change_digest) in id_prose_layer1.items():
+                self.assertIn(name, members)
+                self.assertEqual(zf.read('carik-vault/' + name), (ROOT / src_rel).read_bytes(), name)
+                members[name] = pre_change_digest
             self.assertEqual(['.agents/hooks/checks/'], [n for n in members if n.startswith('.agents/hooks/checks')],
                              'factory incident checks never ship; only the empty owner check store does')
             self.assertEqual(members.pop('.agents/hooks/checks/'), hashlib.sha256(b'').hexdigest())

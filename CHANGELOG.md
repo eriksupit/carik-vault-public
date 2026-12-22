@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2026-12-21
+updated: 2026-12-22
 type: documentation
 status: active
 tags:
@@ -16,13 +16,19 @@ All notable release changes to the Carik AI workspace factory (`eriksupit/carik-
 
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
 
-## [Unreleased]
+## [0.9.3] - 2026-12-22
 
-- **Affected profiles:** factory, `app-build` (public participant `0.9.2` 39-skill ZIP unchanged).
+- **Baseline:** `main` @ `0503666` (`v0.9.2`).
+- **Affected profiles:** `public`, `app-build`.
 - **Changes:**
+  - Upgraded `id-prose` across `IDP-DEBT-01..08`: refined cadence, calque lists (`references/universal-calques.txt` and `writing-style/universal-calques.txt`), oracle/lint checks (`check_sentences.py`, `prose_language_lint.py`, and factory `prose_style_audit.py`), S-P-O-K clarity, bridging, and bounded corpus learning (`references/corpus-protocol.md`, `references/meaning-equivalence.md`).
+  - Added lazy-loaded Layer 1 `.agents/skills/id-prose/references/authorship-framing.md` for Draft from scratch and explicit structural edit (4-lock extraction or voice-dictation intake, 1-2 round red-team provocation, Tier 1/2/3 protocol, versioned two-layer Baseline promotion separate from raw scratchpad, macro flow/ending/hedging checks, and explicit non-dependency on third-party AI detectors) plus surgical Layer 2 updates in `SKILL.md`, `references/meaning-equivalence.md`, and `references/corpus-protocol.md` (Step 1 AUDIT dual-layout precedence and mode routing, Step 2/6 wedge-word diagnostic probe, Step 6 anti-over-smoothing cold review, expanded `#24/#25/#31` triage, and `NEEDS-CLARIFICATION` triggers) while preserving strict `D01-D04` equivalence on non-draft modes.
+  - Synced the public `work/build/carik-source/.agents/skills/id-prose/SKILL.md` override (preserving 39-skill public exclusions and sterility) and updated the explicit 4-file `id-prose` delta pin in `scripts/test_assemble_carik.py`.
   - Added `.agents/skills/skill-eval/SKILL.md` (`category: "software-engineering"`, `generated: "profile"`, `profiles: ["app-build"]`, `publish_user: false`, `live_data: []`) codifying Carik's baseline-first skill evaluation SOP: Phase 0 readiness gate (`SHA256SUMS` freeze, negative controls, contamination guard, grader `--self-test`), Track A vs Track B scoring, new-skill `A / C` (`B = N/A`) and revision `A / B / C` arm matrices, isolated `omp` runner provenance, pre-registered Holm-Bonferroni policy tiers, and fail-open integration with vault-local `work/verification/tools/agent-eval-loop/` (`c1c2d56`) or Python stdlib/manual fallback.
   - Updated factory and `app-build` skill registries, rosters, and test assertions (`49 -> 50` factory skills, `43 -> 44` `app-build` Carik skills, `106 -> 107` spawned `app-build` total).
   - Hardened public ZIP sterility guards in `scripts/test_assemble_carik.py` and `.agents/skills/update-carik/scripts/test_update_carik.py` to reject `skill-eval`, `agent-eval-loop`, and `relai` in public package names, bytes, and manifests.
+- **Compatibility / Migration:**
+  - Existing `0.9.2` `public` and `app-build` child vaults upgrade cleanly to `0.9.3` via `update_carik.py` while preserving owner `writing-style/` files and `notes/korpus-id-prose/`. `skill-eval` ships only in factory and `app-build` vaults; the 39-skill `public` participant ZIP remains sterile.
 
 ## [0.9.2] - 2026-12-21
 
