@@ -195,6 +195,7 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual(len(expected), 43)
         self.assertFalse(kw & expected)
         expected.update(json.loads((root / 'profiles/app-build/vendor/manifest.json').read_bytes())['skills'])
+        expected.add('skill-eval')
 
         source = self.vendor_source()
 
@@ -249,7 +250,7 @@ class UpdateCarikTest(unittest.TestCase):
         check = subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--check'], cwd=child,
                                capture_output=True, text=True)
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-        self.assertIn('project=106', check.stdout)
+        self.assertIn('project=107', check.stdout)
         self.assertIn('errors=0', check.stdout)
         self.assertTrue(all((backup / '.agents/skills' / slug / 'SKILL.md').is_file() for slug in kw))
         repeat = update()
@@ -301,7 +302,7 @@ class UpdateCarikTest(unittest.TestCase):
         skills = self.target / '.agents/skills'
         names = {p.parent.name for p in skills.glob('*/SKILL.md')}
         self.assertEqual(names, set(json.loads((skills / 'manifest.json').read_bytes())['harness_owned']))
-        self.assertEqual(len(names), 106)
+        self.assertEqual(len(names), 107)
         self.assertIn('carik-guided-goal', names)
         self.assertFalse(names.intersection('catch-up restate-goal plain-language reframe-problem sharpen-brief test-premise'.split()))
         self.assertFalse((self.target / 'profiles/app-build/vendor').exists())
@@ -1798,6 +1799,7 @@ class UpdateCarikTest(unittest.TestCase):
             self.assertEqual(len(pub_data.get("harness_owned", {})), 39)
             self.assertNotIn("subagents-management", pub_data.get("harness_owned", {}))
             self.assertNotIn("orca-bots", pub_data.get("harness_owned", {}))
+            self.assertNotIn("skill-eval", pub_data.get("harness_owned", {}))
 
     def test_contradictory_source_manifest_rejected_with_absent_and_existing_dst(self) -> None:
         for has_dst_manifest in (False, True):

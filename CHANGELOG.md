@@ -16,6 +16,14 @@ All notable release changes to the Carik AI workspace factory (`eriksupit/carik-
 
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
 
+## [Unreleased]
+
+- **Affected profiles:** factory, `app-build` (public participant `0.9.2` 39-skill ZIP unchanged).
+- **Changes:**
+  - Added `.agents/skills/skill-eval/SKILL.md` (`category: "software-engineering"`, `generated: "profile"`, `profiles: ["app-build"]`, `publish_user: false`, `live_data: []`) codifying Carik's baseline-first skill evaluation SOP: Phase 0 readiness gate (`SHA256SUMS` freeze, negative controls, contamination guard, grader `--self-test`), Track A vs Track B scoring, new-skill `A / C` (`B = N/A`) and revision `A / B / C` arm matrices, isolated `omp` runner provenance, pre-registered Holm-Bonferroni policy tiers, and fail-open integration with vault-local `work/verification/tools/agent-eval-loop/` (`c1c2d56`) or Python stdlib/manual fallback.
+  - Updated factory and `app-build` skill registries, rosters, and test assertions (`49 -> 50` factory skills, `43 -> 44` `app-build` Carik skills, `106 -> 107` spawned `app-build` total).
+  - Hardened public ZIP sterility guards in `scripts/test_assemble_carik.py` and `.agents/skills/update-carik/scripts/test_update_carik.py` to reject `skill-eval`, `agent-eval-loop`, and `relai` in public package names, bytes, and manifests.
+
 ## [0.9.2] - 2026-12-21
 
 - **Baseline:** `main` @ `a00f23c` (`v0.9.1`).

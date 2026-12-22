@@ -293,6 +293,15 @@
       "live_data": [],
       "publish_user": false
     },
+    "skill-eval": {
+      "category": "software-engineering",
+      "generated": "profile",
+      "live_data": [],
+      "profiles": [
+        "app-build"
+      ],
+      "publish_user": false
+    },
     "split-task": {
       "category": "knowledge-work",
       "generated": "universal",

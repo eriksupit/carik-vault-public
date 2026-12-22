@@ -40,6 +40,8 @@ FORBIDDEN_TOKENS = (
     "openai.yaml",
     "test_pdf_ocr.py",
     "test_resolve_handoff.py",
+    "skill-eval",
+    "agent-eval-loop",
 )
 
 
@@ -60,6 +62,9 @@ FORBIDDEN_HOST_TOOL_BYTES = (
     b"carik-brain-read",
     b"carik-brain-write",
     b"brain-lease-guard",
+    b"skill-eval",
+    b"agent-eval-loop",
+    b"relai",
 )
 
 
@@ -787,6 +792,7 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertEqual(len(manifest["skills"]), 39)
         self.assertNotIn("subagents-management", manifest["skills"])
         self.assertNotIn("orca-bots", manifest["skills"])
+        self.assertNotIn("skill-eval", manifest["skills"])
         overrides = manifest.get("skill_overrides", [])
         expected_override = {
             "src": "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py",
@@ -909,6 +915,29 @@ class TestAssembleCarik(unittest.TestCase):
                 zf.read("carik-vault/.agents/skills/update-carik/scripts/update_carik.py"),
                 pinned_src.read_bytes(),
             )
+
+    def test_sterility_guards_catch_skill_eval_and_relai_payloads(self) -> None:
+        self.assertIn("skill-eval", FORBIDDEN_TOKENS)
+        self.assertIn("agent-eval-loop", FORBIDDEN_TOKENS)
+        for token in (b"skill-eval", b"agent-eval-loop", b"relai"):
+            self.assertIn(token, FORBIDDEN_HOST_TOOL_BYTES)
+        synthetic_cases = (
+            ("carik-vault/.agents/skills/skill-eval/SKILL.md", b"# skill-eval\n", b"skill-eval"),
+            ("carik-vault/.agents/skills/CARIK-SKILLS-FORMAT.md", b"Run skill-eval before editing.\n", b"skill-eval"),
+            ("carik-vault/.agents/skills/create-carik-skill/SKILL.md", b"Use Agent-Eval-Loop for testing.\n", b"agent-eval-loop"),
+            ("carik-vault/AGENTS.md", b"Optional RelAI benchmark helper.\n", b"relai"),
+        )
+        for member, payload, expected_tok in synthetic_cases:
+            with self.subTest(member=member, expected_tok=expected_tok):
+                raw_lower = sterility_content(member, payload)
+                matched = [tok for tok in FORBIDDEN_HOST_TOOL_BYTES if tok in raw_lower]
+                self.assertIn(expected_tok, matched)
+        clean_lower = sterility_content(
+            "carik-vault/.agents/skills/CARIK-SKILLS-FORMAT.md",
+            b"Freeze pass cases and negative controls before revising a skill.\n",
+        )
+        for tok in FORBIDDEN_HOST_TOOL_BYTES:
+            self.assertNotIn(tok, clean_lower)
 
 
 class TestSpawnVaultPersonaProtection(unittest.TestCase):
