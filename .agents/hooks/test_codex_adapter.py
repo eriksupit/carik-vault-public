@@ -456,6 +456,243 @@ class AdapterTests(unittest.TestCase):
         self.assertIn(("incident-gate.py", "scripts/a.py"), mv_calls)
         self.assertIn(("incident-gate.py", "docs/b.md"), mv_calls)
 
+    def _emit_capture(self, event: str, stdout: str, rc: int = 0, stderr: str = "") -> tuple[int, str, str]:
+        completed = MODULE.subprocess.CompletedProcess([], rc, stdout=stdout, stderr=stderr)
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(sys, "stdout", out), patch.object(sys, "stderr", err):
+            code = MODULE.emit(completed, event)
+        return code, out.getvalue(), err.getvalue()
+
+    def _assert_codex_wire(self, event: str, raw: str) -> dict:
+        parsed = json.loads(raw)
+        self.assertIsInstance(parsed, dict)
+        universal = {"continue": bool, "stopReason": str, "suppressOutput": bool, "systemMessage": str}
+        allowed = {**universal, "decision": str, "reason": str}
+        if event == "UserPromptSubmit":
+            allowed["hookSpecificOutput"] = dict
+        self.assertLessEqual(set(parsed.keys()), set(allowed.keys()), f"unknown keys for {event}: {parsed}")
+        for key, value in parsed.items():
+            self.assertIsInstance(value, allowed[key], f"wrong type for {key}: {value!r}")
+        if "decision" in parsed:
+            self.assertEqual(parsed["decision"], "block")
+            self.assertTrue(isinstance(parsed.get("reason"), str) and parsed["reason"].strip())
+        if "hookSpecificOutput" in parsed:
+            hso = parsed["hookSpecificOutput"]
+            self.assertLessEqual(set(hso.keys()), {"hookEventName", "additionalContext"})
+            self.assertEqual(hso.get("hookEventName"), "UserPromptSubmit")
+            self.assertTrue(isinstance(hso.get("additionalContext"), str) and hso["additionalContext"].strip())
+        return parsed
+
+    def test_ups_drops_non_schema_interview_status_fields(self) -> None:
+        for body in (
+            {"status": "unavailable"},
+            {"status": "pending", "session_id": "s", "turn": 1},
+            {"decision": "allow", "reason": "ok", "status": "ok"},
+        ):
+            code, out, _ = self._emit_capture("UserPromptSubmit", json.dumps(body))
+            self.assertEqual(code, 0)
+            self.assertEqual(self._assert_codex_wire("UserPromptSubmit", out), {})
+
+    def test_ups_preserves_governance_reminder_and_strips_extra_hso_keys(self) -> None:
+        body = {
+            "hookSpecificOutput": {
+                "hookEventName": "UserPromptSubmit",
+                "additionalContext": "Governance active",
+                "extra": "drop-me",
+            },
+            "status": "ignored",
+        }
+        code, out, _ = self._emit_capture("UserPromptSubmit", json.dumps(body))
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            self._assert_codex_wire("UserPromptSubmit", out),
+            {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "Governance active"}},
+        )
+        blank = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "   "}}
+        _, blank_out, _ = self._emit_capture("UserPromptSubmit", json.dumps(blank))
+        self.assertEqual(self._assert_codex_wire("UserPromptSubmit", blank_out), {})
+
+    def test_ups_block_rewrites_stop_event_name_and_fills_missing_reason(self) -> None:
+        blocked = {
+            "decision": "block",
+            "reason": "faulted-session:.agents/sessions/s",
+            "hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "Repair first."},
+        }
+        code, out, _ = self._emit_capture("UserPromptSubmit", json.dumps(blocked))
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            self._assert_codex_wire("UserPromptSubmit", out),
+            {
+                "decision": "block",
+                "reason": "faulted-session:.agents/sessions/s",
+                "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "Repair first."},
+            },
+        )
+        for bad_reason in (
+            {"decision": "block"},
+            {"decision": "block", "reason": ""},
+            {"decision": "block", "reason": "   "},
+            {"decision": "block", "reason": 123},
+        ):
+            _, res_out, _ = self._emit_capture("UserPromptSubmit", json.dumps(bad_reason))
+            parsed = self._assert_codex_wire("UserPromptSubmit", res_out)
+            self.assertEqual(parsed["decision"], "block")
+            self.assertTrue(parsed["reason"].strip())
+
+    def test_ups_universal_keys_and_malformed_or_plain_stdout(self) -> None:
+        universal = {
+            "continue": False,
+            "stopReason": "halt",
+            "suppressOutput": True,
+            "systemMessage": "note",
+            "status": "drop",
+        }
+        _, out, _ = self._emit_capture("UserPromptSubmit", json.dumps(universal))
+        self.assertEqual(
+            self._assert_codex_wire("UserPromptSubmit", out),
+            {"continue": False, "stopReason": "halt", "suppressOutput": True, "systemMessage": "note"},
+        )
+        bad_types = {"continue": "yes", "suppressOutput": 1, "systemMessage": 42, "stopReason": None}
+        _, bad_out, _ = self._emit_capture("UserPromptSubmit", json.dumps(bad_types))
+        self.assertEqual(self._assert_codex_wire("UserPromptSubmit", bad_out), {})
+        for bad_json in ("{not valid", "[1, 2, 3]", "  [broken"):
+            _, fallback_out, _ = self._emit_capture("UserPromptSubmit", bad_json, rc=0)
+            self.assertEqual(self._assert_codex_wire("UserPromptSubmit", fallback_out), {})
+        _, plain_out, _ = self._emit_capture("UserPromptSubmit", "plain text context\n", rc=0)
+        self.assertEqual(plain_out, "plain text context\n")
+
+    def test_stop_projects_strict_schema_and_handles_non_object_stdout(self) -> None:
+        for body in (
+            {"status": "unavailable"},
+            {"status": "verified", "session_id": "s"},
+            {"status": "faulted", "session_id": "s", "diagnostic": "d", "semantic": False},
+            {
+                "decision": "allow",
+                "reason": "ok",
+                "hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "x"},
+            },
+        ):
+            code, out, _ = self._emit_capture("Stop", json.dumps(body))
+            self.assertEqual(code, 0)
+            self.assertEqual(self._assert_codex_wire("Stop", out), {})
+
+        for bad_reason in (
+            {"decision": "block"},
+            {"decision": "block", "reason": ""},
+            {"decision": "block", "reason": "  "},
+            {"decision": "block", "reason": 5},
+        ):
+            _, res_out, _ = self._emit_capture("Stop", json.dumps(bad_reason))
+            self.assertEqual(
+                self._assert_codex_wire("Stop", res_out),
+                {"decision": "block", "reason": "Hook requested continuation."},
+            )
+
+        universal = {
+            "continue": True,
+            "stopReason": "done",
+            "suppressOutput": False,
+            "systemMessage": "warn",
+            "additionalContext": "drop",
+            "hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "drop"},
+        }
+        _, uni_out, _ = self._emit_capture("Stop", json.dumps(universal))
+        self.assertEqual(
+            self._assert_codex_wire("Stop", uni_out),
+            {"continue": True, "stopReason": "done", "suppressOutput": False, "systemMessage": "warn"},
+        )
+
+        for raw in ("plain text", "{broken", "[1, 2]", "   \n"):
+            _, fallback_out, _ = self._emit_capture("Stop", raw, rc=0)
+            self.assertEqual(self._assert_codex_wire("Stop", fallback_out), {})
+
+        code, out, err = self._emit_capture("Stop", "", rc=2, stderr="blocked\n")
+        self.assertEqual((code, out, err), (2, "", "blocked\n"))
+
+    def test_e2e_codex_adapter_interview_and_governance_hooks_match_wire_schema(self) -> None:
+        vault = _make_isolated_vault(self, "codex-adapter.py")
+        hooks = vault / ".agents" / "hooks"
+        for name in (
+            "governance-reminder.py",
+            "interview_session_hook.py",
+            "interview_session_store.py",
+            "interview_credential_redactor.py",
+        ):
+            shutil.copy2(HOOKS_SRC / name, hooks / name)
+
+        ups_payload = {
+            "session_id": "codex-e2e-sid",
+            "hook_event_name": "UserPromptSubmit",
+            "prompt": "summarize README.md",
+        }
+        stop_payload = {
+            "session_id": "codex-e2e-sid",
+            "hook_event_name": "Stop",
+            "stop_hook_active": False,
+            "last_assistant_message": "Done.",
+        }
+
+        gov = self._codex(vault, "direct", ups_payload, "governance-reminder.py")
+        self.assertEqual(gov.returncode, 0, gov.stderr)
+        gov_parsed = self._assert_codex_wire("UserPromptSubmit", gov.stdout)
+        self.assertIn("Governance active", gov_parsed["hookSpecificOutput"]["additionalContext"])
+
+        ups_idle = self._codex(vault, "direct", ups_payload, "interview_session_hook.py", "prompt", "codex")
+        self.assertEqual(ups_idle.returncode, 0, ups_idle.stderr)
+        self.assertEqual(self._assert_codex_wire("UserPromptSubmit", ups_idle.stdout), {})
+
+        stop_idle = self._codex(vault, "direct", stop_payload, "interview_session_hook.py", "verify", "codex")
+        self.assertEqual(stop_idle.returncode, 0, stop_idle.stderr)
+        self.assertEqual(self._assert_codex_wire("Stop", stop_idle.stdout), {})
+
+        act = subprocess.run(
+            [sys.executable, str(hooks / "interview_session_hook.py"), "activate", "codex", "codex-e2e-sid"],
+            input="{}",
+            text=True,
+            capture_output=True,
+            cwd=vault,
+            env={**os.environ, "CLAUDE_PROJECT_DIR": str(vault)},
+            check=False,
+        )
+        self.assertEqual(act.returncode, 0, act.stderr)
+        session_id = json.loads(act.stdout)["session_id"]
+
+        ups_active = self._codex(vault, "direct", ups_payload, "interview_session_hook.py", "prompt", "codex")
+        self.assertEqual(ups_active.returncode, 0, ups_active.stderr)
+        self.assertEqual(self._assert_codex_wire("UserPromptSubmit", ups_active.stdout), {})
+
+        stop_active = self._codex(vault, "direct", stop_payload, "interview_session_hook.py", "verify", "codex")
+        self.assertEqual(stop_active.returncode, 0, stop_active.stderr)
+        stop_parsed = self._assert_codex_wire("Stop", stop_active.stdout)
+        self.assertEqual(stop_parsed["decision"], "block")
+        self.assertIn("unsealed-turn-1", stop_parsed["reason"])
+
+        fault = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                "import interview_session_store as s; s.mark_session_faulted(Path(sys.argv[2]), sys.argv[3])",
+                str(hooks),
+                str(vault),
+                session_id,
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(fault.returncode, 0, fault.stderr)
+
+        ups_fault = self._codex(vault, "direct", ups_payload, "interview_session_hook.py", "prompt", "codex")
+        self.assertEqual(ups_fault.returncode, 0, ups_fault.stderr)
+        ups_fault_parsed = self._assert_codex_wire("UserPromptSubmit", ups_fault.stdout)
+        self.assertEqual(ups_fault_parsed["decision"], "block")
+        self.assertEqual(ups_fault_parsed["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+
+        stop_fault = self._codex(vault, "direct", stop_payload, "interview_session_hook.py", "verify", "codex")
+        self.assertEqual(stop_fault.returncode, 0, stop_fault.stderr)
+        self.assertEqual(self._assert_codex_wire("Stop", stop_fault.stdout), {})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2026-12-22
+updated: 2026-12-24
 type: documentation
 status: active
 tags:
@@ -15,6 +15,10 @@ tags:
 All notable release changes to the Carik AI workspace factory (`eriksupit/carik-vault-public`) and its derived `public` and `app-build` vaults are documented in this file.
 
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
+
+## [Unreleased]
+
+- Fixed `DEBT-0017` Codex CLI (`v0.178.0` / `v0.179.0`) `UserPromptSubmit` and `Stop` hook JSON schema mismatch in `.agents/hooks/codex-adapter.py` by projecting child hook stdout strictly onto the Codex wire schemas (dropping unknown fields such as `status`/`session_id`/`turn`, enforcing `hookEventName: "UserPromptSubmit"` and non-empty block reasons, and falling back to `{}` on malformed object/array-like `UserPromptSubmit` output on success and non-object `Stop` output) while keeping Claude Code, Gemini CLI, Antigravity, and DeepSeek hooks unchanged.
 
 ## [0.9.4] - 2026-12-22
 

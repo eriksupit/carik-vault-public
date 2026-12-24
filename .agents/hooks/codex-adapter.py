@@ -104,23 +104,66 @@ def run_hook(script: str, payload: dict, args: list[str] | None = None) -> subpr
         return None
 
 
+_CODEX_UNIVERSAL_FIELDS = (
+    ("continue", bool),
+    ("stopReason", str),
+    ("suppressOutput", bool),
+    ("systemMessage", str),
+)
+
+
+def project_codex_output(parsed: dict, event: str) -> dict:
+    """Project a child hook JSON object onto Codex CLI's strict wire schema."""
+    projected: dict = {}
+    for key, expected_type in _CODEX_UNIVERSAL_FIELDS:
+        value = parsed.get(key)
+        if isinstance(value, expected_type):
+            projected[key] = value
+    if parsed.get("decision") == "block":
+        projected["decision"] = "block"
+        raw_reason = parsed.get("reason")
+        if isinstance(raw_reason, str) and raw_reason.strip():
+            projected["reason"] = raw_reason
+        else:
+            projected["reason"] = (
+                "Hook blocked user prompt."
+                if event == "UserPromptSubmit"
+                else "Hook requested continuation."
+            )
+    if event == "UserPromptSubmit":
+        hso = parsed.get("hookSpecificOutput")
+        if isinstance(hso, dict):
+            ctx = hso.get("additionalContext")
+            if isinstance(ctx, str) and ctx.strip():
+                projected["hookSpecificOutput"] = {
+                    "hookEventName": "UserPromptSubmit",
+                    "additionalContext": ctx,
+                }
+    return projected
+
+
 def emit(result: subprocess.CompletedProcess[str] | None, event: str) -> int:
     if result is None:
         return 0
-    if result.stdout:
-        output = result.stdout
-        if event == "Stop":
+    if event in ("UserPromptSubmit", "Stop"):
+        trimmed = result.stdout.strip() if result.stdout else ""
+        if trimmed:
             try:
-                parsed = json.loads(output)
-                if parsed.get("decision") == "block":
-                    output = json.dumps(
-                        {"decision": "block", "reason": parsed.get("reason", "Hook requested continuation.")}
-                    )
-            except (json.JSONDecodeError, AttributeError, ValueError):
-                pass
-        sys.stdout.write(output)
-    elif event == "Stop" and result.returncode == 0:
-        sys.stdout.write("{}")
+                parsed = json.loads(trimmed)
+            except (json.JSONDecodeError, ValueError):
+                parsed = None
+            if isinstance(parsed, dict):
+                sys.stdout.write(json.dumps(project_codex_output(parsed, event)))
+            elif event == "UserPromptSubmit" and not trimmed.startswith(("{", "[")):
+                sys.stdout.write(result.stdout)
+            elif result.returncode == 0:
+                sys.stdout.write("{}")
+            else:
+                sys.stdout.write(result.stdout)
+        elif event == "Stop" and result.returncode == 0:
+            sys.stdout.write("{}")
+    elif result.stdout:
+        sys.stdout.write(result.stdout)
     if result.stderr:
         sys.stderr.write(result.stderr)
     return result.returncode
