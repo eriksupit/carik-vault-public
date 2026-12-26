@@ -10,7 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -362,7 +362,7 @@ class SessionRecoveryTest(unittest.TestCase):
         self.assertFalse((self.sessions / "active.json").exists())
 
     def test_same_identity_live_lease_continues_with_full_readback(self) -> None:
-        scratch = self.write_session(self.old_sid, "active", datetime.now(UTC))
+        scratch = self.write_session(self.old_sid, "active", datetime.now(timezone.utc))
         self.write_pointer(self.old_sid, "active")
         result = store.recover_session(self.vault, "codex", "old-session", stale_after=60)
         self.assertEqual(result.action, "continued")
@@ -370,7 +370,7 @@ class SessionRecoveryTest(unittest.TestCase):
         self.assertEqual(result.session_id, self.old_sid)
 
     def test_same_identity_requires_live_lease_and_matching_pointer_state(self) -> None:
-        stale = datetime.now(UTC) - timedelta(hours=1)
+        stale = datetime.now(timezone.utc) - timedelta(hours=1)
         self.write_session(self.old_sid, "active", stale)
         self.write_pointer(self.old_sid, "active")
         result = store.recover_session(self.vault, "codex", "old-session", stale_after=1)
@@ -385,7 +385,7 @@ class SessionRecoveryTest(unittest.TestCase):
         self.assertEqual(mismatch.diagnostic, "pointer-state-mismatch")
 
     def test_crashed_closing_session_recovers_as_interrupted(self) -> None:
-        stale = datetime.now(UTC) - timedelta(hours=1)
+        stale = datetime.now(timezone.utc) - timedelta(hours=1)
         scratch = self.write_session(self.old_sid, "closing", stale)
         self.write_pointer(self.old_sid, "closing")
         result = store.recover_session(self.vault, "codex", "old-session", stale_after=1)
@@ -396,7 +396,7 @@ class SessionRecoveryTest(unittest.TestCase):
         self.assertEqual((state["lifecycle"], pointer["status"]), ("interrupted", "interrupted"))
 
     def test_different_identity_live_lease_conflicts_without_pointer_change(self) -> None:
-        self.write_session(self.old_sid, "active", datetime.now(UTC))
+        self.write_session(self.old_sid, "active", datetime.now(timezone.utc))
         self.write_pointer(self.old_sid, "active")
         before = (self.sessions / "active.json").read_bytes()
         result = store.recover_session(self.vault, "codex", "new-session", stale_after=60)
@@ -406,7 +406,7 @@ class SessionRecoveryTest(unittest.TestCase):
         self.assertEqual(old_state["lifecycle"], "active")
 
     def test_stale_active_or_closing_predecessor_is_interrupted_and_succeeded(self) -> None:
-        stale = datetime.now(UTC) - timedelta(hours=1)
+        stale = datetime.now(timezone.utc) - timedelta(hours=1)
         for lifecycle in ("active", "closing"):
             with self.subTest(lifecycle=lifecycle):
                 self.reset_sessions()
@@ -425,7 +425,7 @@ class SessionRecoveryTest(unittest.TestCase):
         for lifecycle in ("closed", "interrupted"):
             with self.subTest(lifecycle=lifecycle):
                 self.reset_sessions()
-                scratch = self.write_session(self.old_sid, lifecycle, datetime.now(UTC))
+                scratch = self.write_session(self.old_sid, lifecycle, datetime.now(timezone.utc))
                 self.write_pointer(self.old_sid, lifecycle)
                 result = store.recover_session(self.vault, "codex", "new-session")
                 self.assertEqual(result.action, "predecessor-only")
@@ -448,7 +448,7 @@ class SessionRecoveryTest(unittest.TestCase):
         ):
             with self.subTest(mutation=mutation):
                 self.reset_sessions()
-                self.write_session(self.old_sid, "active", datetime.now(UTC))
+                self.write_session(self.old_sid, "active", datetime.now(timezone.utc))
                 self.write_pointer(self.old_sid, "active")
                 state_path = self.sessions / self.old_sid / "state.json"
                 original_pointer = (self.sessions / "active.json").read_bytes()
@@ -460,7 +460,7 @@ class SessionRecoveryTest(unittest.TestCase):
                 self.assertEqual((self.sessions / "active.json").read_bytes(), original_pointer)
 
     def test_multifile_transition_recovers_idempotently_from_every_boundary(self) -> None:
-        stale = datetime.now(UTC) - timedelta(hours=1)
+        stale = datetime.now(timezone.utc) - timedelta(hours=1)
         for fault in ("predecessor", "successor-scratch", "successor-state", "pointer"):
             with self.subTest(fault=fault):
                 self.reset_sessions()
@@ -486,7 +486,7 @@ class SessionRecoveryTest(unittest.TestCase):
         self.assertEqual((state["lifecycle"], pointer["status"]), ("closed", "closed"))
 
     def test_malformed_recovery_transaction_fails_closed(self) -> None:
-        stale = datetime.now(UTC) - timedelta(hours=1)
+        stale = datetime.now(timezone.utc) - timedelta(hours=1)
         self.write_session(self.old_sid, "active", stale)
         self.write_pointer(self.old_sid, "active")
         first = store.recover_session(
@@ -505,7 +505,7 @@ class SessionRecoveryTest(unittest.TestCase):
         for fault in ("state", "scratch", "pointer"):
             with self.subTest(fault=fault):
                 self.reset_sessions()
-                self.write_session(self.old_sid, "active", datetime.now(UTC))
+                self.write_session(self.old_sid, "active", datetime.now(timezone.utc))
                 self.write_pointer(self.old_sid, "active")
                 with self.assertRaises(store.SessionStoreError):
                     store.close_session(self.vault, self.old_sid, final=False, fault_at=fault)
@@ -517,7 +517,7 @@ class SessionRecoveryTest(unittest.TestCase):
         for fault in ("state", "scratch", "pointer"):
             with self.subTest(fault=fault):
                 self.reset_sessions()
-                self.write_session(self.old_sid, "active", datetime.now(UTC))
+                self.write_session(self.old_sid, "active", datetime.now(timezone.utc))
                 self.write_pointer(self.old_sid, "active")
                 store.close_session(self.vault, self.old_sid, final=False)
                 with self.assertRaises(store.SessionStoreError):

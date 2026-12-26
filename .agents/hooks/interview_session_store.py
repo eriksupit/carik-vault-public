@@ -13,7 +13,7 @@ import time
 import unicodedata
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from types import TracebackType
 from typing import BinaryIO, Callable, cast
@@ -728,7 +728,7 @@ def _interrupt_current_session(
     next_state["lease"] = None
     next_pointer = dict(pointer)
     next_pointer["status"] = "interrupted"
-    next_pointer["updated_at"] = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    next_pointer["updated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     next_scratch = _replace_frontmatter_status(scratch, "interrupted")
     targets = (
         (f".agents/sessions/{session_id}/state.json", canonical_json_bytes(state), canonical_json_bytes(next_state)),
@@ -770,7 +770,7 @@ def recover_session(
         predecessor_bytes = _scratch_bytes(root, pointer)
         predecessor_state = _read_state(sessions, cast(str, pointer["session_id"]))
         lifecycle = predecessor_state["lifecycle"]
-        current_time = now or datetime.now(UTC)
+        current_time = now or datetime.now(timezone.utc)
         pending_transaction = sessions / current_id / "transaction.json"
         if pending_transaction.exists():
             _read_transaction(pending_transaction, current_id)
@@ -847,7 +847,7 @@ def close_session(vault_root: Path | str, session_id: str, *, final: bool, fault
     next_scratch = _replace_frontmatter_status(scratch, target)
     next_pointer = dict(pointer)
     next_pointer["status"] = target
-    next_pointer["updated_at"] = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    next_pointer["updated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     targets = (
         (f".agents/sessions/{session_id}/state.json", canonical_json_bytes(state), canonical_json_bytes(next_state)),
         (f".agents/sessions/{session_id}/scratch-pad.md", scratch, next_scratch),
@@ -903,7 +903,7 @@ def activate_session(
             _durable_unlink(pred_tx)
     else:
         previous_rel = ""
-    current = now or datetime.now(UTC)
+    current = now or datetime.now(timezone.utc)
     timestamp = current.isoformat().replace("+00:00", "Z")
     relative = f".agents/sessions/{session_id}/scratch-pad.md"
     directory = sessions / session_id
@@ -1054,7 +1054,7 @@ def persist_sealed_turn(
         raise SessionStoreError("prepared-pair-mismatch")
     next_pointer = dict(pointer)
     next_pointer["last_turn"] = turn
-    next_pointer["updated_at"] = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    next_pointer["updated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     scanner(next_scratch)
     state_bytes = canonical_json_bytes(next_state)
     pointer_bytes = canonical_json_bytes(next_pointer)
@@ -1080,7 +1080,7 @@ def mark_session_faulted(vault_root: Path | str, session_id: str) -> None:
     next_state.update(lifecycle="faulted", turn_state="active", pending_turn=None, event_nonce=None, lease=None)
     next_pointer = dict(pointer)
     next_pointer["status"] = "faulted"
-    next_pointer["updated_at"] = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    next_pointer["updated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     next_scratch = _replace_frontmatter_status(scratch, "faulted")
     state_bytes = canonical_json_bytes(next_state)
     pointer_bytes = canonical_json_bytes(next_pointer)
@@ -1149,7 +1149,7 @@ def acquire_writer_lease(
                 raise SessionStoreError("malformed-lease") from None
             if not allow_stale_takeover:
                 raise SessionStoreError("stale-lease" if age >= stale_after else "conflict")
-        now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         atomic_write_json(
             lease_path,
             {"owner": owner, "acquired_at": now, "heartbeat_at": now},

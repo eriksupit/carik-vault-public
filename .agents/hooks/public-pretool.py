@@ -454,17 +454,33 @@ def _extract_offending_paths(vbg_stderr: str, canon_input: dict, persist: dict) 
     return paths
 
 
-def _is_secret_env_name(name: str) -> bool:
-    """`.env` and every `.env.*` name except exactly `.env.example` (case-folded) hold secrets."""
-    name_norm = _norm_case(name)
-    return name_norm == ".env" or (name_norm.startswith(".env.") and name_norm != ".env.example")
+def _is_secret_env_path(path: Path, is_dir: bool = False) -> bool:
+    """`.env` and every `.env.*` name hold secrets, as a leaf or as any directory on the path.
+
+    Only a regular-file leaf named exactly `.env.example` (case-folded) is exempt; a `.env.example`
+    directory (``is_dir``: a trailing-separator target or an existing directory) is not.
+    """
+    parts = tuple(_norm_case(part) for part in path.parts) or ("",)
+    *dirs, leaf = parts + ("",) if is_dir else parts
+    if any(part == ".env" or part.startswith(".env.") for part in dirs):
+        return True
+    return leaf == ".env" or (leaf.startswith(".env.") and leaf != ".env.example")
+
+
+def _is_existing_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
 
 
 def _is_sensitive_external_path(path_str: str) -> bool:
     # The literal name counts too: trailing `.`, `,`, quotes or spaces are part of the real filename.
-    if _is_secret_env_name(Path(path_str).name):
-        return True
     raw = path_str.strip().strip("'\"")
+    # A trailing separator names a directory: `.env.example/` is not the exempt file.
+    dir_target = raw.endswith(("/", "\\"))
+    if _is_secret_env_path(Path(path_str), dir_target):
+        return True
     if not raw:
         return False
     expanded = Path(_safe_expanduser_str(raw))
@@ -488,7 +504,7 @@ def _is_sensitive_external_path(path_str: str) -> bool:
             candidates.append(stripped)
 
     for p in candidates:
-        if _is_secret_env_name(p.name):
+        if _is_secret_env_path(p, dir_target or _is_existing_dir(p)):
             return True
         if ".agents/allow-external" in _norm_case(p.as_posix()):
             return True

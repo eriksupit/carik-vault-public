@@ -1407,6 +1407,9 @@ def redteam_remediation_cases() -> list[tuple[str, int, int]]:
         _shutil.rmtree(ext_link, ignore_errors=True)
 
     # Structured-tool paths whose trailing punctuation/whitespace is cosmetic-stripped stay hard-denied.
+    # The `" "` suffix is a deliberate fail-closed choice for apply_patch: Codex's parser trims header
+    # whitespace (so `.env.example ` would land on `.env.example`), but the guard judges the raw header
+    # literally and hard-denies it rather than trusting a trim to smuggle a different name through.
     for mode_label, extra in modes:
         for suffix in (".", "..", ",", "'", '"', " "):
             for where, base, run_env in (("in-vault", "work/demo", env_clean), ("approved-external", demo_dir, env_auth)):
@@ -1424,6 +1427,117 @@ def redteam_remediation_cases() -> list[tuple[str, int, int]]:
             r_q = _run_hook(bash(f"cd work/demo && echo X > {quoted}"), env_clean, *extra)
             results.append((f"T06 ({mode_label}) in-vault cd+redirect {quoted} allowed", r_q.returncode, 0))
 
+    return results
+
+
+def env_parent_dir_cases() -> list[tuple[str, int, int]]:
+    """R4(a): a parent directory named `.env` or `.env.*` (even `.env.example`) is a secret store."""
+    results: list[tuple[str, int, int]] = []
+    hint_line = "hint: sensitive target; hard-denied, never asked."
+    synth_home = "/Users/carik-review-synthetic"
+    demo_dir = f"{synth_home}/Documents/demo"
+    env_auth = dict(_os.environ, HOME=synth_home, VAULT_ALLOW_EXTERNAL=demo_dir)
+    env_clean = dict(_os.environ)
+    env_clean.pop("VAULT_ALLOW_EXTERNAL", None)
+
+    def _run_hook(payload: dict, run_env: dict, *extra_args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(HOOK), *extra_args],
+            input=json.dumps(payload), capture_output=True, text=True, env=run_env,
+        )
+
+    for mode_label, extra in (
+        ("hard", ()),
+        ("codex", ("--interactive-approval", "--runtime=codex")),
+        ("claude-code", ("--interactive-approval", "--runtime=claude-code")),
+    ):
+        for rel, expected in (
+            (".env/x", 2),
+            ("sub/.env.local/foo", 2),
+            (".env.example/secret", 2),
+            (".ENV.Example/secret", 2),
+            (".environment/notes.md", 0),
+            ("env.local/notes.md", 0),
+        ):
+            verdict = "allowed" if expected == 0 else "hard-denied"
+            for where, target, run_env in (
+                ("in-vault", f"work/demo/{rel}", env_clean),
+                ("approved-external", f"{demo_dir}/{rel}", env_auth),
+            ):
+                parent, leaf = target.rsplit("/", 1)
+                for tool_label, payload in (
+                    ("Write", {"tool_name": "Write", "tool_input": {"file_path": target}}),
+                    ("redirect", bash(f"echo X=1 > {target}")),
+                    ("cd+redirect", bash(f"cd {parent} && echo X=1 > {leaf}")),
+                    ("apply_patch", {"tool_name": "apply_patch", "tool_input": {
+                        "patch": f"*** Begin Patch\n*** Add File: {target}\n+X=1\n*** End Patch\n"}}),
+                ):
+                    r = _run_hook(payload, run_env, *extra)
+                    if expected == 2 and hint_line not in (ln.strip() for ln in r.stderr.splitlines()):
+                        results.append((f"R4a ({mode_label}) {where} {tool_label} {rel} sensitive hint", 0, 2))
+                    results.append((f"R4a ({mode_label}) {where} {tool_label} {rel} {verdict}", r.returncode, expected))
+    return results
+
+
+def env_dir_target_and_precedence_cases() -> list[tuple[str, int, int]]:
+    """H1: a `.env.example` directory target is not the exempt file. M1: a sensitive target anywhere
+    in a command wins over an ordinary external path, whatever the segment order."""
+    results: list[tuple[str, int, int]] = []
+    hint_line = "hint: sensitive target; hard-denied, never asked."
+    synth_home = "/Users/carik-review-synthetic"
+    demo_dir = f"{synth_home}/Documents/demo"
+    other = f"{synth_home}/Documents/other/z"
+    env_auth = dict(_os.environ, HOME=synth_home, VAULT_ALLOW_EXTERNAL=demo_dir)
+    env_clean = dict(_os.environ)
+    env_clean.pop("VAULT_ALLOW_EXTERNAL", None)
+    modes = (
+        ("hard", ()),
+        ("codex", ("--interactive-approval", "--runtime=codex")),
+        ("claude-code", ("--interactive-approval", "--runtime=claude-code")),
+    )
+
+    def _check(label: str, payload: dict, run_env: dict, extra: tuple[str, ...], expected: int) -> None:
+        r = subprocess.run(
+            [sys.executable, str(HOOK), *extra],
+            input=json.dumps(payload), capture_output=True, text=True, env=run_env,
+        )
+        if expected == 2 and hint_line not in (ln.strip() for ln in r.stderr.splitlines()):
+            results.append((f"{label} sensitive hint", 0, 2))
+        results.append((label, r.returncode, expected))
+
+    dir_root = _P(_tempfile.mkdtemp(prefix="carik_envdir_", dir=str(HOOK.parents[2] / "work")))
+    try:
+        (dir_root / ".env.example").mkdir()
+        existing = str(dir_root / ".env.example")
+        for mode_label, extra in modes:
+            for where, base, run_env in (("in-vault", "work/demo", env_clean), ("approved-external", demo_dir, env_auth)):
+                for cmd in (f"cp README.md {base}/.env.example/", f"echo X=1 > {base}/.env.example/"):
+                    _check(f"H1 ({mode_label}) {where} `{cmd}` hard-denied", bash(cmd), run_env, extra, 2)
+                _check(f"H1 ({mode_label}) {where} cp to file .env.example allowed",
+                       bash(f"cp README.md {base}/.env.example"), run_env, extra, 0)
+                # mkdir operands are always directories, even before they exist.
+                for cmd in (f"mkdir -p {base}/.env.example",
+                            f"mkdir -p {base}/.env.example && cp README.md {base}/.env.example"):
+                    _check(f"H1 ({mode_label}) {where} `{cmd}` hard-denied", bash(cmd), run_env, extra, 2)
+                _check(f"H1 ({mode_label}) {where} mkdir ordinary directory allowed",
+                       bash(f"mkdir -p {base}/examples"), run_env, extra, 0)
+                _check(f"H1 ({mode_label}) {where} Write file .env.example allowed",
+                       {"tool_name": "Write", "tool_input": {"file_path": f"{base}/.env.example"}}, run_env, extra, 0)
+            _check(f"H1 ({mode_label}) cp into existing .env.example directory hard-denied",
+                   bash(f"cp README.md {existing}"), env_clean, extra, 2)
+            _check(f"H1 ({mode_label}) redirect into existing .env.example directory path hard-denied",
+                   bash(f"echo X=1 > {existing}/x"), env_clean, extra, 2)
+    finally:
+        _shutil.rmtree(dir_root, ignore_errors=True)
+
+    for mode_label, extra in modes:
+        for sensitive in (".env.example/x", "work/demo/.env.local"):
+            for order, cmd in (
+                ("external-first", f"echo x > {other} && echo x > {sensitive}"),
+                ("sensitive-first", f"echo x > {sensitive} && echo x > {other}"),
+                ("cp external-first", f"cp README.md {other} && cp README.md {sensitive}"),
+            ):
+                _check(f"M1 ({mode_label}) {order} {sensitive} hard-denied", bash(cmd), env_clean, extra, 2)
     return results
 
 
@@ -1450,6 +1564,8 @@ def main() -> int:
         + redteam_round3_cases()
         + redteam_round4_cases()
         + redteam_remediation_cases()
+        + env_parent_dir_cases()
+        + env_dir_target_and_precedence_cases()
     )
     for label, got, expected in extra:
         status = "ok" if got == expected else "FAIL"

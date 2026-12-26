@@ -891,6 +891,9 @@ def is_external(token: str, prefixes: list[str], cwd: Path | None = None) -> boo
     if len(candidate) > 2 and (candidate.endswith(",") or candidate.endswith(";")):
         candidate = candidate.rstrip(",;")
     candidate = _safe_expanduser_str(candidate)
+    # Judged before resolve(), which drops the trailing separator of a directory target.
+    if _is_sensitive_external_path(candidate, cwd=cwd):
+        return True
     if not Path(candidate).is_absolute():
         try:
             candidate = str((cwd / candidate).resolve())
@@ -903,8 +906,6 @@ def is_external(token: str, prefixes: list[str], cwd: Path | None = None) -> boo
         except Exception:
             pass
     candidate = _strip_data_firmlink(candidate)
-    if _is_sensitive_external_path(candidate, cwd=cwd):
-        return True
     cand_norm = _norm_case(candidate)
     user_root_norm = _norm_case(USER_ROOT + os.sep)
     if not cand_norm.startswith(user_root_norm):
@@ -1240,18 +1241,34 @@ def offending_paths(payload: dict) -> list[str]:
     return offenders
 
 
-def _is_secret_env_name(name: str) -> bool:
-    """`.env` and every `.env.*` name except exactly `.env.example` (case-folded) hold secrets."""
-    name_norm = _norm_case(name)
-    return name_norm == ".env" or (name_norm.startswith(".env.") and name_norm != ".env.example")
+def _is_secret_env_path(path: Path, is_dir: bool = False) -> bool:
+    """`.env` and every `.env.*` name hold secrets, as a leaf or as any directory on the path.
+
+    Only a regular-file leaf named exactly `.env.example` (case-folded) is exempt; a `.env.example`
+    directory (``is_dir``: a trailing-separator target or an existing directory) is not.
+    """
+    parts = tuple(_norm_case(part) for part in path.parts) or ("",)
+    *dirs, leaf = parts + ("",) if is_dir else parts
+    if any(part == ".env" or part.startswith(".env.") for part in dirs):
+        return True
+    return leaf == ".env" or (leaf.startswith(".env.") and leaf != ".env.example")
+
+
+def _is_existing_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
 
 
 def _is_sensitive_external_path(path_str: str, cwd: Path | None = None) -> bool:
     # Judge the literal name too: trailing `.`, `,`, quotes or spaces stripped below are part of
     # the real filename a structured tool writes (`.env.example.` is not `.env.example`).
-    if _is_secret_env_name(Path(path_str).name):
-        return True
     raw = path_str.strip().strip("'\"")
+    # A trailing separator names a directory: `.env.example/` is not the exempt file.
+    dir_target = raw.endswith(("/", "\\"))
+    if _is_secret_env_path(Path(path_str), dir_target):
+        return True
     if not raw:
         return False
     base = cwd if cwd is not None else VAULT
@@ -1277,7 +1294,7 @@ def _is_sensitive_external_path(path_str: str, cwd: Path | None = None) -> bool:
             candidates.append(stripped)
 
     for p in candidates:
-        if _is_secret_env_name(p.name):
+        if _is_secret_env_path(p, dir_target or _is_existing_dir(p)):
             return True
         p_norm = _norm_case(p.as_posix()).rstrip("/")
         if ".agents/allow-external" in p_norm:
@@ -1980,7 +1997,7 @@ def _main() -> int:
                         return 2
                     if is_external(target_exp, prefixes, cwd=current_dir):
                         sensitive = _is_sensitive_external_path(target_exp, cwd=current_dir)
-                        if not interactive or sensitive:
+                        if sensitive:
                             sys.stderr.write(
                                 "Blocked: shell redirection WRITES to a user path outside the vault.\n"
                                 f"  {target_exp}\n" + (SENSITIVE_TARGET_HINT if sensitive else "")
@@ -2033,7 +2050,7 @@ def _main() -> int:
                         if is_external(exp_op, prefixes, cwd=current_dir):
                             resolved_op = _resolve_operand(git_op, current_dir, segment_literal) or exp_op
                             sensitive = _is_sensitive_external_path(resolved_op)
-                            if not interactive or sensitive:
+                            if sensitive:
                                 sys.stderr.write(
                                     "Blocked: this tool call WRITES to a user path outside the vault.\n"
                                     f"  {resolved_op}\n" + (SENSITIVE_TARGET_HINT if sensitive else "")
@@ -2057,7 +2074,7 @@ def _main() -> int:
                         return 2
                     if is_external(str(resolved_dest), prefixes, cwd=current_dir):
                         sensitive = _is_sensitive_external_path(str(resolved_dest))
-                        if not interactive or sensitive:
+                        if sensitive:
                             sys.stderr.write(
                                 "Blocked: this tool call changes directory outside the vault.\n"
                                 f"  {dest_exp}\n" + (SENSITIVE_TARGET_HINT if sensitive else "")
@@ -2083,7 +2100,7 @@ def _main() -> int:
                             return 2
                         if is_external(expanded_tok, prefixes, cwd=current_dir):
                             sensitive = _is_sensitive_external_path(expanded_tok, cwd=current_dir)
-                            if not interactive or sensitive:
+                            if sensitive:
                                 sys.stderr.write(
                                     "Blocked: this tool call WRITES to a user path outside the vault.\n"
                                     f"  {expanded_tok}\n" + (SENSITIVE_TARGET_HINT if sensitive else "")
@@ -2096,6 +2113,9 @@ def _main() -> int:
                         if tok == "--" or tok.startswith("-"):
                             continue
                         expanded_tok = _expand_shell_token(tok, current_dir)
+                        if head == "mkdir":
+                            # A mkdir operand is always a directory, even before it exists.
+                            expanded_tok = expanded_tok.rstrip("/\\") + "/"
                         if is_allow_external_target(expanded_tok):
                             sys.stderr.write(
                                 "Blocked: agent modification to .agents/allow-external is strictly prohibited.\n"
@@ -2106,7 +2126,7 @@ def _main() -> int:
                             return 2
                         if is_external(expanded_tok, prefixes, cwd=current_dir):
                             sensitive = _is_sensitive_external_path(expanded_tok, cwd=current_dir)
-                            if not interactive or sensitive:
+                            if sensitive:
                                 sys.stderr.write(
                                     "Blocked: this tool call WRITES to a user path outside the vault.\n"
                                     f"  {expanded_tok}\n" + (SENSITIVE_TARGET_HINT if sensitive else "")
