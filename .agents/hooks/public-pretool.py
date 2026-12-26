@@ -21,6 +21,7 @@ import os
 import posixpath
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import unicodedata
@@ -457,8 +458,9 @@ def _extract_offending_paths(vbg_stderr: str, canon_input: dict, persist: dict) 
 def _is_secret_env_path(path: Path, is_dir: bool = False) -> bool:
     """`.env` and every `.env.*` name hold secrets, as a leaf or as any directory on the path.
 
-    Only a regular-file leaf named exactly `.env.example` (case-folded) is exempt; a `.env.example`
-    directory (``is_dir``: a trailing-separator target or an existing directory) is not.
+    Only a regular single-link file leaf named exactly `.env.example` (case-folded) is exempt;
+    a `.env.example` directory (``is_dir``: a trailing-separator target or an existing directory)
+    or a hard-linked `.env.example` (`st_nlink > 1`) is not.
     """
     parts = tuple(_norm_case(part) for part in path.parts) or ("",)
     *dirs, leaf = parts + ("",) if is_dir else parts
@@ -472,6 +474,25 @@ def _is_existing_dir(path: Path) -> bool:
         return path.is_dir()
     except OSError:
         return False
+
+
+def _is_hardlinked_env_example(path: Path) -> bool:
+    """Return True when an existing `.env.example` (or its symlink target) is a hard-linked regular file (`st_nlink > 1`),
+    or when metadata inspection fails with any error other than `FileNotFoundError` on the path itself (fail-closed)."""
+    if _norm_case(path.name) != ".env.example":
+        return False
+    try:
+        st = path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    if stat.S_ISLNK(st.st_mode):
+        try:
+            st = path.stat()
+        except OSError:
+            return True
+    return stat.S_ISREG(st.st_mode) and st.st_nlink > 1
 
 
 def _is_sensitive_external_path(path_str: str) -> bool:
@@ -504,7 +525,7 @@ def _is_sensitive_external_path(path_str: str) -> bool:
             candidates.append(stripped)
 
     for p in candidates:
-        if _is_secret_env_path(p, dir_target or _is_existing_dir(p)):
+        if _is_secret_env_path(p, dir_target or _is_existing_dir(p)) or _is_hardlinked_env_example(p):
             return True
         if ".agents/allow-external" in _norm_case(p.as_posix()):
             return True

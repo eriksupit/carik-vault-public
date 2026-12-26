@@ -123,6 +123,7 @@ class TestAssembleCarik(unittest.TestCase):
                 ("carik-vault/.agents/hooks/git-scope-guard.py", ".agents/hooks/git-scope-guard.py"),
                 ("carik-vault/.agents/hooks/incident-gate.py", ".agents/hooks/incident-gate.py"),
                 ("carik-vault/.agents/hooks/public-pretool.py", ".agents/hooks/public-pretool.py"),
+                ("carik-vault/.agents/hooks/vault-boundary-guard.py", ".agents/hooks/vault-boundary-guard.py"),
                 (
                     "carik-vault/.claude/settings.json",
                     "work/build/carik-source/.claude/settings.json",

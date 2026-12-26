@@ -816,24 +816,74 @@ def _bash_references_allow_external(
     return False
 
 
-def is_foreign_sessions_target(path_str: str) -> bool:
+def is_foreign_sessions_target(path_str: str, cwd: Path | None = None) -> bool:
     try:
         raw = path_str.strip().strip("'\"")
         if not raw:
             return False
+        base = cwd if cwd is not None else VAULT
         p = Path(_safe_expanduser_str(raw))
-        lexical = Path(os.path.abspath(p if p.is_absolute() else VAULT / p))
+        lexical = Path(os.path.abspath(p if p.is_absolute() else base / p))
         try:
             resolved = lexical.resolve()
         except Exception:
             resolved = lexical
-        vault_sessions_norm = _norm_case(str((VAULT / ".agents" / "sessions").resolve()))
+        vault_roots = tuple(
+            dict.fromkeys(
+                Path(_strip_data_firmlink(vroot.as_posix()))
+                for vroot in (Path(os.path.abspath(VAULT)), VAULT.resolve())
+            )
+        )
+        vroot_norms = {_norm_case(vr.as_posix()).rstrip("/"): vr for vr in vault_roots}
+
+        def _is_foreign_sessions_symlink_chain(anc: Path, vroot: Path) -> bool:
+            anc_norm = _norm_case(_strip_data_firmlink(anc.as_posix())).rstrip("/")
+            for node in (anc, *anc.parents):
+                try:
+                    if not node.is_symlink():
+                        continue
+                except OSError:
+                    return True
+                node_norm = _norm_case(_strip_data_firmlink(node.as_posix())).rstrip("/")
+                if "/.agents/sessions/" not in (node_norm + "/") and not (
+                    node_norm.endswith("/.agents") and "/.agents/sessions/" in (anc_norm + "/")
+                ):
+                    continue
+                try:
+                    parent_res = Path(_strip_data_firmlink(node.parent.resolve().as_posix()))
+                except Exception:
+                    return True
+                if _relative_to_norm(vroot, parent_res) is None:
+                    return True
+            return False
+
         for cand in (lexical, resolved):
-            p_norm = _norm_case(cand.as_posix())
-            if "/.agents/sessions" in p_norm and not (
-                p_norm == vault_sessions_norm or p_norm.startswith(vault_sessions_norm + "/")
-            ):
-                return True
+            canon = Path(_strip_data_firmlink(cand.as_posix()))
+            rel: str | None = None
+            for vroot in vault_roots:
+                rel = _relative_to_norm(canon, vroot)
+                if rel is not None:
+                    break
+            if rel is None:
+                for anc in (canon, *canon.parents):
+                    try:
+                        anc_res = Path(_strip_data_firmlink(anc.resolve().as_posix()))
+                    except Exception:
+                        continue
+                    matched_vroot = vroot_norms.get(_norm_case(anc_res.as_posix()).rstrip("/"))
+                    if matched_vroot is not None:
+                        if not _is_foreign_sessions_symlink_chain(anc, matched_vroot):
+                            rel = _relative_to_norm(canon, Path(_strip_data_firmlink(anc.as_posix())))
+                        break
+            if rel is not None:
+                if rel == ".agents/sessions" or rel.startswith(".agents/sessions/"):
+                    continue
+                if "/.agents/sessions/" in ("/" + rel + "/"):
+                    return True
+            else:
+                p_norm = _norm_case(canon.as_posix()).rstrip("/")
+                if "/.agents/sessions/" in (p_norm + "/"):
+                    return True
         return False
     except Exception:
         return False
@@ -1244,8 +1294,9 @@ def offending_paths(payload: dict) -> list[str]:
 def _is_secret_env_path(path: Path, is_dir: bool = False) -> bool:
     """`.env` and every `.env.*` name hold secrets, as a leaf or as any directory on the path.
 
-    Only a regular-file leaf named exactly `.env.example` (case-folded) is exempt; a `.env.example`
-    directory (``is_dir``: a trailing-separator target or an existing directory) is not.
+    Only a regular single-link file leaf named exactly `.env.example` (case-folded) is exempt;
+    a `.env.example` directory (``is_dir``: a trailing-separator target or an existing directory)
+    or a hard-linked `.env.example` (`st_nlink > 1`) is not.
     """
     parts = tuple(_norm_case(part) for part in path.parts) or ("",)
     *dirs, leaf = parts + ("",) if is_dir else parts
@@ -1259,6 +1310,25 @@ def _is_existing_dir(path: Path) -> bool:
         return path.is_dir()
     except OSError:
         return False
+
+
+def _is_hardlinked_env_example(path: Path) -> bool:
+    """Return True when an existing `.env.example` (or its symlink target) is a hard-linked regular file (`st_nlink > 1`),
+    or when metadata inspection fails with any error other than `FileNotFoundError` on the path itself (fail-closed)."""
+    if _norm_case(path.name) != ".env.example":
+        return False
+    try:
+        st = path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    if stat.S_ISLNK(st.st_mode):
+        try:
+            st = path.stat()
+        except OSError:
+            return True
+    return stat.S_ISREG(st.st_mode) and st.st_nlink > 1
 
 
 def _is_sensitive_external_path(path_str: str, cwd: Path | None = None) -> bool:
@@ -1294,7 +1364,7 @@ def _is_sensitive_external_path(path_str: str, cwd: Path | None = None) -> bool:
             candidates.append(stripped)
 
     for p in candidates:
-        if _is_secret_env_path(p, dir_target or _is_existing_dir(p)):
+        if _is_secret_env_path(p, dir_target or _is_existing_dir(p)) or _is_hardlinked_env_example(p):
             return True
         p_norm = _norm_case(p.as_posix()).rstrip("/")
         if ".agents/allow-external" in p_norm:
@@ -1992,7 +2062,7 @@ def _main() -> int:
                             "Blocked: agent modification to .agents/allow-external is strictly prohibited.\n"
                         )
                         return 2
-                    if is_foreign_sessions_target(target_exp):
+                    if is_foreign_sessions_target(target_exp, cwd=current_dir):
                         sys.stderr.write("Blocked: writing to foreign .agents/sessions/ is strictly prohibited.\n")
                         return 2
                     if is_external(target_exp, prefixes, cwd=current_dir):
@@ -2044,7 +2114,7 @@ def _main() -> int:
                                 "Blocked: agent modification to .agents/allow-external is strictly prohibited.\n"
                             )
                             return 2
-                        if is_foreign_sessions_target(exp_op):
+                        if is_foreign_sessions_target(exp_op, cwd=current_dir):
                             sys.stderr.write("Blocked: writing to foreign .agents/sessions/ is strictly prohibited.\n")
                             return 2
                         if is_external(exp_op, prefixes, cwd=current_dir):
@@ -2095,7 +2165,7 @@ def _main() -> int:
                                 "Blocked: agent modification to .agents/allow-external is strictly prohibited.\n"
                             )
                             return 2
-                        if is_foreign_sessions_target(expanded_tok):
+                        if is_foreign_sessions_target(expanded_tok, cwd=current_dir):
                             sys.stderr.write("Blocked: writing to foreign .agents/sessions/ is strictly prohibited.\n")
                             return 2
                         if is_external(expanded_tok, prefixes, cwd=current_dir):
@@ -2121,7 +2191,7 @@ def _main() -> int:
                                 "Blocked: agent modification to .agents/allow-external is strictly prohibited.\n"
                             )
                             return 2
-                        if is_foreign_sessions_target(expanded_tok):
+                        if is_foreign_sessions_target(expanded_tok, cwd=current_dir):
                             sys.stderr.write("Blocked: writing to foreign .agents/sessions/ is strictly prohibited.\n")
                             return 2
                         if is_external(expanded_tok, prefixes, cwd=current_dir):

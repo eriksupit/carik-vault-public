@@ -1541,6 +1541,260 @@ def env_dir_target_and_precedence_cases() -> list[tuple[str, int, int]]:
     return results
 
 
+def env_example_hardlink_cases() -> list[tuple[str, int, int]]:
+    """DEBT-0030: a pre-existing hard-linked `.env.example` (st_nlink > 1) must be hard-denied,
+    while a regular single-link `.env.example` (st_nlink == 1) and non-existent creation stay allowed."""
+    results: list[tuple[str, int, int]] = []
+    hint_line = "hint: sensitive target; hard-denied, never asked."
+    env_clean = dict(_os.environ)
+    env_clean.pop("VAULT_ALLOW_EXTERNAL", None)
+    modes = (
+        ("hard", ()),
+        ("codex", ("--interactive-approval", "--runtime=codex")),
+        ("claude-code", ("--interactive-approval", "--runtime=claude-code")),
+    )
+
+    hl_vault = _P(_tempfile.mkdtemp(prefix="carik_envhl_vault_"))
+    ext_root = _P(_tempfile.mkdtemp(prefix="carik_envhl_ext_"))
+    try:
+        vault_hooks = hl_vault / ".agents" / "hooks"
+        vault_hooks.mkdir(parents=True)
+        vault_hook = vault_hooks / "vault-boundary-guard.py"
+        _shutil.copy2(HOOK, vault_hook)
+
+        def _check(label: str, payload: dict, run_env: dict, extra: tuple[str, ...], expected: int) -> None:
+            r = subprocess.run(
+                [sys.executable, "-B", str(vault_hook), *extra],
+                input=json.dumps(payload), capture_output=True, text=True, env=run_env, cwd=hl_vault,
+            )
+            if expected == 2 and hint_line not in (ln.strip() for ln in r.stderr.splitlines()):
+                results.append((f"{label} sensitive hint", 0, 2))
+            results.append((label, r.returncode, expected))
+
+        hl_dir = hl_vault / "work" / "linked"
+        reg_dir = hl_vault / "work" / "regular"
+        hl_dir.mkdir(parents=True)
+        reg_dir.mkdir(parents=True)
+        (hl_dir / ".env").write_text("SECRET=1\n", encoding="utf-8")
+        _os.link(hl_dir / ".env", hl_dir / ".env.example")
+        (hl_dir / "alias.txt").symlink_to(".env.example")
+        ind_dir = hl_vault / "work" / "indirect"
+        ind_dir.mkdir(parents=True)
+        (ind_dir / ".env").write_text("SECRET=1\n", encoding="utf-8")
+        _os.link(ind_dir / ".env", ind_dir / "innocent.txt")
+        (ind_dir / ".env.example").symlink_to("innocent.txt")
+        (reg_dir / ".env.example").write_text("APP_MODE=demo\n", encoding="utf-8")
+
+        (ext_root / ".env").write_text("SECRET=1\n", encoding="utf-8")
+        _os.link(ext_root / ".env", ext_root / ".env.example")
+
+        hl_target = str(hl_dir / ".env.example")
+        ind_target = str(ind_dir / ".env.example")
+        reg_target = str(reg_dir / ".env.example")
+        fresh_target = str(hl_vault / "work" / "fresh" / ".env.example")
+        ext_target = str(ext_root / ".env.example")
+        env_auth = dict(env_clean, VAULT_ALLOW_EXTERNAL=str(ext_root))
+
+        for mode_label, extra in modes:
+            for tool_label, payload in (
+                ("Write", {"tool_name": "Write", "tool_input": {"file_path": hl_target}}),
+                ("Edit", {"tool_name": "Edit", "tool_input": {"file_path": hl_target}}),
+                ("apply_patch", {"tool_name": "apply_patch", "tool_input": {
+                    "patch": f"*** Begin Patch\n*** Update File: {hl_target}\n-SECRET=1\n+X=1\n*** End Patch\n"}}),
+                ("redirect", bash(f"echo X=1 > {hl_target}")),
+                ("cd+redirect", bash("cd work/linked && echo X=1 > .env.example")),
+                ("cp", bash(f"cp README.md {hl_target}")),
+                ("symlink->hardlink", {"tool_name": "Write", "tool_input": {"file_path": str(hl_dir / "alias.txt")}}),
+                ("env.example symlink->hardlinked innocent", {"tool_name": "Write", "tool_input": {"file_path": ind_target}}),
+            ):
+                _check(f"DEBT-0030 ({mode_label}) in-vault hard-linked .env.example {tool_label} hard-denied",
+                       payload, env_clean, extra, 2)
+
+            for tool_label, payload in (
+                ("Write", {"tool_name": "Write", "tool_input": {"file_path": ext_target}}),
+                ("redirect", bash(f"echo X=1 > {ext_target}")),
+                ("cd+redirect", bash(f"cd {ext_root} && echo X=1 > .env.example")),
+            ):
+                _check(f"DEBT-0030 ({mode_label}) external hard-linked .env.example {tool_label} hard-denied",
+                       payload, env_auth, extra, 2)
+
+            for tool_label, payload in (
+                ("Write", {"tool_name": "Write", "tool_input": {"file_path": reg_target}}),
+                ("redirect", bash(f"echo APP_MODE=demo > {reg_target}")),
+                ("cd+redirect", bash("cd work/regular && echo APP_MODE=demo > .env.example")),
+                ("cp", bash(f"cp README.md {reg_target}")),
+                ("fresh Write", {"tool_name": "Write", "tool_input": {"file_path": fresh_target}}),
+                ("fresh redirect", bash(f"echo APP_MODE=demo > {fresh_target}")),
+            ):
+                _check(f"DEBT-0030 ({mode_label}) regular/fresh .env.example {tool_label} allowed",
+                       payload, env_clean, extra, 0)
+    finally:
+        _shutil.rmtree(hl_vault, ignore_errors=True)
+        _shutil.rmtree(ext_root, ignore_errors=True)
+    return results
+
+
+def env_example_hardlink_error_handling_cases() -> list[tuple[str, int, int]]:
+    """DEBT-0030 MED-1: `_is_hardlinked_env_example` treats only FileNotFoundError on the path
+    itself as non-existent (allowed) and fails closed on any other metadata OSError."""
+    import errno as _errno
+    import importlib.util as _ilu
+    import stat as _stat
+    from unittest import mock as _mock
+
+    results: list[tuple[str, int, int]] = []
+    spec = _ilu.spec_from_file_location("vbg_d30_err", HOOK)
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    def _st(mode: int, nlink: int):
+        return _os.stat_result((mode, 1, 1, nlink, 0, 0, 10, 0, 0, 0))
+
+    probe = _P("/tmp/carik-d30-err/.env.example")
+    with _mock.patch.object(_P, "lstat", side_effect=FileNotFoundError()):
+        results.append(("DEBT-0030 err FileNotFoundError allowed", int(mod._is_hardlinked_env_example(probe)), 0))
+    with _mock.patch.object(_P, "lstat", side_effect=PermissionError(_errno.EPERM, "Operation not permitted")):
+        results.append(("DEBT-0030 err PermissionError (EPERM) fails closed", int(mod._is_hardlinked_env_example(probe)), 1))
+        results.append(("DEBT-0030 err PermissionError marks sensitive", int(mod._is_sensitive_external_path(str(probe))), 1))
+    with _mock.patch.object(_P, "lstat", side_effect=OSError(_errno.EIO, "Input/output error")):
+        results.append(("DEBT-0030 err OSError (EIO) fails closed", int(mod._is_hardlinked_env_example(probe)), 1))
+    with _mock.patch.object(_P, "lstat", return_value=_st(_stat.S_IFLNK | 0o777, 1)), \
+         _mock.patch.object(_P, "stat", side_effect=PermissionError(_errno.EPERM, "Operation not permitted")):
+        results.append(("DEBT-0030 err symlink target PermissionError fails closed", int(mod._is_hardlinked_env_example(probe)), 1))
+    with _mock.patch.object(_P, "lstat", return_value=_st(_stat.S_IFLNK | 0o777, 1)), \
+         _mock.patch.object(_P, "stat", side_effect=OSError(_errno.EIO, "Input/output error")):
+        results.append(("DEBT-0030 err symlink target OSError (EIO) fails closed", int(mod._is_hardlinked_env_example(probe)), 1))
+    with _mock.patch.object(_P, "lstat", return_value=_st(_stat.S_IFLNK | 0o777, 1)), \
+         _mock.patch.object(_P, "stat", side_effect=FileNotFoundError()):
+        results.append(("DEBT-0030 err dangling symlink fails closed", int(mod._is_hardlinked_env_example(probe)), 1))
+    with _mock.patch.object(_P, "lstat", return_value=_st(_stat.S_IFREG | 0o644, 2)):
+        results.append(("DEBT-0030 err regular st_nlink=2 denied", int(mod._is_hardlinked_env_example(probe)), 1))
+    with _mock.patch.object(_P, "lstat", return_value=_st(_stat.S_IFREG | 0o644, 1)):
+        results.append(("DEBT-0030 err regular st_nlink=1 allowed", int(mod._is_hardlinked_env_example(probe)), 0))
+    return results
+
+
+def foreign_sessions_scoping_cases() -> list[tuple[str, int, int]]:
+    """DEBT-0018: is_foreign_sessions_target must scope checks relative to VAULT when VAULT itself
+    resides under a parent path containing `/.agents/sessions/`."""
+    results: list[tuple[str, int, int]] = []
+    env_clean = dict(_os.environ)
+    env_clean.pop("VAULT_ALLOW_EXTERNAL", None)
+
+    tmp_base = _P(_tempfile.mkdtemp(prefix="carik_d18_"))
+    try:
+        parent_sessions = tmp_base / ".agents" / "sessions"
+        snap_vault = parent_sessions / "runs" / "demo-run" / "snap"
+        snap_hooks = snap_vault / ".agents" / "hooks"
+        snap_hooks.mkdir(parents=True)
+        (snap_vault / "work" / "inbox").mkdir(parents=True)
+        (snap_vault / "other" / ".agents" / "sessions").mkdir(parents=True)
+        (parent_sessions / "contracts").mkdir(parents=True)
+        snap_hook = snap_hooks / "vault-boundary-guard.py"
+        _shutil.copy2(HOOK, snap_hook)
+
+        (snap_vault / "work" / "escape.md").symlink_to(parent_sessions / "contracts" / "parent.md")
+        # Symlinked parent mimicking macOS /var -> /private/var (reproduces alias even when TMPDIR is resolved)
+        alias_root = tmp_base / "alias-parent"
+        alias_root.symlink_to(tmp_base.resolve())
+        alias_snap = alias_root / ".agents" / "sessions" / "runs" / "demo-run" / "snap"
+        vault_link = tmp_base / "vault-link"
+        vault_link.symlink_to(snap_vault.resolve())
+        foreign_sessions = tmp_base / "other-vault" / ".agents" / "sessions"
+        foreign_sessions.mkdir(parents=True)
+        (foreign_sessions / "link-to-snap").symlink_to(snap_vault.resolve())
+
+        def _run_snap(payload: dict) -> int:
+            r = subprocess.run(
+                [sys.executable, "-B", str(snap_hook)],
+                input=json.dumps(payload), capture_output=True, text=True, env=env_clean, cwd=snap_vault,
+            )
+            return r.returncode
+
+        snap_resolved = snap_vault.resolve()
+        parent_resolved = parent_sessions.resolve()
+        cases = (
+            ("in-vault normal absolute Write allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": str(snap_vault / "work" / "inbox" / "note.md")}}, 0),
+            ("in-vault normal relative Write allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": "work/inbox/note.md"}}, 0),
+            ("in-vault normal Bash redirect allowed",
+             bash("echo hi > work/inbox/note.md"), 0),
+            ("in-vault cd+redirect allowed",
+             bash("cd work/inbox && echo hi > note.md"), 0),
+            ("own VAULT/.agents/sessions Write allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": str(snap_vault / ".agents" / "sessions" / "local.md")}}, 0),
+            ("own VAULT/.agents/sessions nested run snapshot Write allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": str(snap_vault / ".agents" / "sessions" / "runs" / "nested" / "snap" / ".agents" / "sessions" / "x.md")}}, 0),
+            ("symlinked-parent alias normal absolute Write allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": str(alias_snap / "work" / "inbox" / "note.md")}}, 0),
+            ("symlinked-parent alias own .agents/sessions Write allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": str(alias_snap / ".agents" / "sessions" / "local.md")}}, 0),
+            ("symlinked-parent alias own nested run snapshot Write allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": str(alias_snap / ".agents" / "sessions" / "runs" / "nested" / "snap" / ".agents" / "sessions" / "x.md")}}, 0),
+            ("symlinked-parent alias nested foreign sub-vault denied",
+             {"tool_name": "Write", "tool_input": {"file_path": str(alias_snap / "other" / ".agents" / "sessions" / "evil.md")}}, 2),
+            ("symlinked-vault alias normal Write allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": str(vault_link / "work" / "inbox" / "note.md")}}, 0),
+            ("foreign .agents/sessions symlink into VAULT denied",
+             {"tool_name": "Write", "tool_input": {"file_path": str(foreign_sessions / "link-to-snap" / "work" / "inbox" / "note.md")}}, 2),
+            ("firmlink in-vault normal Write allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": f"/System/Volumes/Data{snap_resolved}/work/inbox/note.md"}}, 0),
+            ("firmlink own VAULT/.agents/sessions Write allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": f"/System/Volumes/Data{snap_resolved}/.agents/sessions/local.md"}}, 0),
+            ("nested foreign sub-vault .agents/sessions Write denied",
+             {"tool_name": "Write", "tool_input": {"file_path": str(snap_vault / "other" / ".agents" / "sessions" / "evil.md")}}, 2),
+            ("firmlink nested foreign sub-vault .agents/sessions Write denied",
+             {"tool_name": "Write", "tool_input": {"file_path": f"/System/Volumes/Data{snap_resolved}/other/.agents/sessions/evil.md"}}, 2),
+            ("nested foreign sub-vault cd+redirect denied",
+             bash("cd other && echo hi > .agents/sessions/evil.md"), 2),
+            ("parent ancestor .agents/sessions Write denied",
+             {"tool_name": "Write", "tool_input": {"file_path": str(parent_sessions / "contracts" / "c.md")}}, 2),
+            ("firmlink parent ancestor .agents/sessions Write denied",
+             {"tool_name": "Write", "tool_input": {"file_path": f"/System/Volumes/Data{parent_resolved}/contracts/c.md"}}, 2),
+            ("symlink escaping to parent .agents/sessions denied",
+             {"tool_name": "Write", "tool_input": {"file_path": str(snap_vault / "work" / "escape.md")}}, 2),
+            ("external foreign vault .agents/sessions Write denied",
+             {"tool_name": "Write", "tool_input": {"file_path": f"{_HOME}/Documents/another-vault/.agents/sessions/sess.md"}}, 2),
+            ("firmlink external foreign vault .agents/sessions Write denied",
+             {"tool_name": "Write", "tool_input": {"file_path": f"/System/Volumes/Data{_HOME}/Documents/another-vault/.agents/sessions/sess.md"}}, 2),
+        )
+        for label, payload, expected in cases:
+            results.append((f"DEBT-0018 {label}", _run_snap(payload), expected))
+
+        # Top-level vault (not nested under .agents/sessions/): /other/.agents/sessions symlink -> VAULT
+        # must be denied, while an ordinary /alias -> VAULT stays allowed.
+        top_vault = tmp_base / "top-vault"
+        top_hooks = top_vault / ".agents" / "hooks"
+        top_hooks.mkdir(parents=True)
+        (top_vault / "notes").mkdir(parents=True)
+        top_hook = top_hooks / "vault-boundary-guard.py"
+        _shutil.copy2(HOOK, top_hook)
+        top_other_agents = tmp_base / "top-other" / ".agents"
+        top_other_agents.mkdir(parents=True)
+        (top_other_agents / "sessions").symlink_to(top_vault.resolve())
+        top_alias = tmp_base / "top-alias"
+        top_alias.symlink_to(top_vault.resolve())
+
+        def _run_top(payload: dict) -> int:
+            r = subprocess.run(
+                [sys.executable, "-B", str(top_hook)],
+                input=json.dumps(payload), capture_output=True, text=True, env=env_clean, cwd=top_vault,
+            )
+            return r.returncode
+
+        for label, payload, expected in (
+            ("top-level foreign .agents/sessions symlink->VAULT denied",
+             {"tool_name": "Write", "tool_input": {"file_path": str(top_other_agents / "sessions" / "notes" / "a.md")}}, 2),
+            ("top-level ordinary alias->VAULT allowed",
+             {"tool_name": "Write", "tool_input": {"file_path": str(top_alias / "notes" / "a.md")}}, 0),
+        ):
+            results.append((f"DEBT-0018 {label}", _run_top(payload), expected))
+    finally:
+        _shutil.rmtree(tmp_base, ignore_errors=True)
+    return results
+
+
 def main() -> int:
     failures = 0
     for label, payload, expected, env_extra in CASES:
@@ -1566,6 +1820,9 @@ def main() -> int:
         + redteam_remediation_cases()
         + env_parent_dir_cases()
         + env_dir_target_and_precedence_cases()
+        + env_example_hardlink_cases()
+        + env_example_hardlink_error_handling_cases()
+        + foreign_sessions_scoping_cases()
     )
     for label, got, expected in extra:
         status = "ok" if got == expected else "FAIL"
