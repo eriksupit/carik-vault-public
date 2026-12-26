@@ -18,12 +18,12 @@ Guide the main agent or peer brain to design code architecture contracts — cal
 2. **Phase B — Sketch (Write contracts before bodies).**
    - Start from caller usage (*caller usage first*), then derive core data types, function signatures, module boundary maps, and `not implemented` stubs or pseudocode.
    - Specify the baseline test or behavioral check alongside the contract sketch (expected failing or pre-edit baseline result and `work/verification/` evidence path, or record the narrow auditable waiver for purely cosmetic/copy/doc edits with zero behavioral/runtime effect or spikes lacking a cheap local test target).
-   - For high-trade-off decisions, stress-test competing shapes adversarially via `debate` and close on one recommended sketch via `recommend` (`>98%`).
+   - For high-trade-off decisions, stress-test competing shapes adversarially via `debate` and close on one recommended sketch via `recommend` (full-comparison `E3` primary evidence).
 3. **Phase C — Agree (Mandatory owner approval gate).**
    - Present the contract sketch, rationale, and trade-offs in a concise Summary-First brief to the owner.
    - Hold implementation until the owner explicitly approves. Treat owner shape corrections as fresh Phase A evidence and revise the sketch before writing code.
 4. **Phase D — Implement (Fill bodies per contract).**
-   - **Baseline Test-First:** capture the failing or pre-edit baseline check on unchanged code **before** replacing stubs or modifying production code (for known defects, capture the expected failing behavior before fixing it; skip only under a recorded narrow auditable waiver).
+   - **Baseline Test-First & Review-Finding Regression Rule:** capture the failing or pre-edit baseline check on unchanged code **before** replacing stubs or modifying production code (for known defects or review findings, derive a regression test from the reproducer input first and capture observed FAIL output in `work/verification/` before fixing; ban vacuous-pass fixtures and never weaken assertions to fit broken code; skip only under a recorded narrow auditable waiver).
    - Replace stubs and pseudocode with real implementation conforming to the approved sketch, then rerun the exact matched deterministic checks (typecheck, automated tests, build) and record before/after comparison evidence.
    - Never hide contract deviations; surface any unexpected parameter or boundary requirement explicitly to decide whether the sketch needs revision.
 5. **Phase E — Scrap (Discard and redesign on patterned friction).**

@@ -103,7 +103,7 @@ class approved_contract:
         lines += [f"  - {item}" for item in self.scope]
         lines += [
             "---", "", "## Goal Contract", "",
-            "- **Objective:** Test", "- **Completion condition:** tests pass", "- **Evaluator:** unittest",
+            "- **Objective:** Test", "- **Completion condition:** tests pass", "- **Evaluator:** python3 -B -m unittest",
             "- **Out of scope:** none", "- **Ultimate goal:** keep vault verified", "",
         ]
         self.path.write_text("\n".join(lines), encoding="utf-8")

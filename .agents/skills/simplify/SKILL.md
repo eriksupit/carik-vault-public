@@ -12,7 +12,7 @@ Counter over-engineering by choosing the smallest complete change that solves th
 
 ## Procedure
 
-1. **Subtract before adding.** Before introducing new code or docs, look for dead code, redundant layers, obsolete wrappers, or duplicated rules to remove first.
+1. **Subtract before adding (including every review-fix round).** Before introducing new code, rules, or docs — especially when fixing a review finding — run an explicit subtraction check (*"Can deleting or simplifying existing material close this?"*) and remove dead code, redundant layers, obsolete wrappers, or duplicated rules first.
 2. **Keep structures flat.** Avoid multi-layer indirection. If answering one simple question requires tracing through more than three files or layers, flatten the structure.
 3. **Centralize decisions in one source of truth.** Never repeat the same branching logic or configuration across files; compute it once and pass plain values.
 4. **Keep diffs intentionally small.** Pick the most direct change that fixes the root cause. A few clear lines always beat an "elegant" framework that is exhausting to maintain.

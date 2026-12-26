@@ -751,6 +751,48 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(err.getvalue(), "")
 
+    def test_apply_patch_delete_and_move_source_on_existing_contract_deny(self) -> None:
+        vault = _make_isolated_vault(self, "codex-adapter.py")
+        shutil.copy2(HOOKS_SRC / "goal-contract-gate.py", vault / ".agents" / "hooks" / "goal-contract-gate.py")
+        cdir = vault / ".agents" / "sessions" / "contracts"
+        cdir.mkdir(parents=True)
+        sid = "codex-sess-1"
+        (cdir / f"{sid}.md").write_text(
+            "---\n"
+            f"session_id: {sid}\n"
+            "revision: 1\n"
+            "status: approved\n"
+            "write_scope:\n"
+            "  - scripts/\n"
+            "---\n\n"
+            "## Goal Contract\n\n"
+            "- **Objective:** Fix\n"
+            "- **Completion condition:** passes\n"
+            "- **Evaluator:** python3 -B -m unittest\n"
+            "- **Out of scope:** none\n"
+            "- **Ultimate goal:** reliable\n",
+            encoding="utf-8",
+        )
+        del_patch = f"*** Begin Patch\n*** Delete File: .agents/sessions/contracts/{sid}.md\n*** End Patch\n"
+        res_del = self._codex(
+            vault,
+            "patch-pre",
+            {"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": del_patch}},
+        )
+        self.assertEqual(res_del.returncode, 2, f"Delete on existing contract must deny: {res_del.stderr}")
+
+        move_patch = (
+            f"*** Begin Patch\n*** Update File: .agents/sessions/contracts/{sid}.md\n"
+            "*** Move to: work/moved-contract.md\n"
+            "@@\n-revision: 1\n+revision: 1\n*** End Patch\n"
+        )
+        res_move = self._codex(
+            vault,
+            "patch-pre",
+            {"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": move_patch}},
+        )
+        self.assertEqual(res_move.returncode, 2, f"Move source on existing contract must deny: {res_move.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

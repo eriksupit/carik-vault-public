@@ -1,5 +1,5 @@
 ---
-description: Debate any user claim, opinion, idea, or question via mandatory anti-sycophancy + confidence skill invocation. Forces the model to verify premises against Priority 1 evidence, emit an explicit confidence percentage on the first line, and close with ONE concrete recommendation — never a menu.
+description: Debate any user claim, opinion, idea, or question via mandatory anti-sycophancy + confidence E3-E0 rubric invocation. Forces the model to verify premises against primary evidence, open with an explicit evidence-level and action line (no uncalibrated percentages), and close with ONE concrete recommendation — never a menu.
 ---
 
 # /sepakat-atau-debat
@@ -10,8 +10,8 @@ This command forces the model to run the anti-sycophancy + confidence-gate proto
 
 Before drafting ANY response — including clarifying questions — you MUST invoke the following two skills via the Skill tool, in this order:
 
-1. **`anti-sycophancy`** — Run Layer 1 in full: frame the decision → research via truth hierarchy (Priority 1 objective evidence first, then conversation context, then internet, then ask user as last resort) → multi-perspective debate → optional subagent dispatch when stakes meet criteria → confidence gate >95% — BEFORE composing Layer 2.
-2. **`confidence`** — Lock the confidence gate at >95% on Priority 1 evidence. If ≤95%, execute the Transparent Iteration Protocol: name the specific evidence gap + the concrete next research step, then re-assess. Do NOT silent-dispatch at low confidence.
+1. **`anti-sycophancy`** — Run Layer 1 in full: frame the decision → verify via truth hierarchy (Priority 1 / `E3` primary evidence first, then conversation context, then external sources, then ask user only for owner-private facts) → multi-perspective debate → optional subagent dispatch when stakes meet criteria → `confidence` `E3` primary-evidence rubric — BEFORE composing Layer 2.
+2. **`confidence`** — Classify every decisive claim (`E3`–`E0`) and route the weakest link to one action: **Decide** (all decisive claims `E3`, full-comparison `E3` for `recommend`), **Verify once** (Case 2a/3 obtainable check), or **State the blocker** (Case 2b/4 stop immediately when no permitted distinct check remains). Never emit uncalibrated percentages and do NOT silent-dispatch on `< E3` evidence.
 
 Skipping either skill is a contract violation of this command. No exceptions.
 
@@ -30,9 +30,9 @@ $ARGUMENTS
 
 ## Output contract (mandatory)
 
-- **FIRST LINE MUST BE A CONFIDENCE LINE.** Every response MUST open with a single line in exact format `Confidence: NN%` (NN = integer 0–100) at the very top, BEFORE any argumentation. This applies WITHOUT exception — including when confidence is >95%. No `Confidence: high`, `Confidence: adequate`, or vague phrasing — a single integer is mandatory.
-- **If Confidence ≤95%:** the first line is still `Confidence: NN%`, followed immediately by the Transparent Iteration Protocol — name the specific evidence gap (file, doc reference, or claim that could not be verified) and the concrete next research step you will execute. Never silent-dispatch a low-confidence decision.
-- **Output language (Tier 3 Contextual Mirroring):** Mirror the user's active language (Indonesian when the user writes Indonesian; English when the user writes English). The `Confidence: NN%` marker always remains in exact English format.
+- **FIRST LINE MUST BE AN EVIDENCE-LEVEL + ACTION LINE.** Every response MUST open with a single line in exact format `Evidence: E3 | E2 | E1 | E0 — Decide | Verify once | State blocker` (picking the weakest decisive claim level and its mapped action) at the very top, BEFORE any argumentation. Never emit uncalibrated percentages or faux-precision confidence scores.
+- **If weakest decisive claim is `< E3` or co-equal primary sources conflict:** open with that `Evidence:` line, then execute the matching `confidence` case — run one distinct permitted verification check (Case 2a/3) before deciding, or stop immediately under Case 2b/4 (`State blocker`) naming what is verified now, the exact unobtainable gap, the smallest input/condition needed, and one provisional recommendation. Never silent-dispatch on `< E3` evidence.
+- **Output language (Tier 3 Contextual Mirroring):** Mirror the user's active language (Indonesian when the user writes Indonesian; English when the user writes English). The `Evidence: E3 | E2 | E1 | E0 — Decide | Verify once | State blocker` marker remains in exact English format.
 - **Form: Direct conversational argumentation, not a rigid 5-section template.** Show the reasoning with concrete evidence (`file:line`, doc reference, URL when relevant).
 - **Close with ONE concrete recommendation, stated declaratively.** Name the chosen path and the next action; never ask the user to validate, override, or amend. The owner interrupts to override — interrogative validation closers are prohibited by `AGENTS.md`.
 
@@ -61,12 +61,12 @@ Note: interrogative validation closers ("Validate or correct?", "Approve?") are 
 - [ ] Invoked the `anti-sycophancy` skill via the Skill tool?
 - [ ] Invoked the `confidence` skill via the Skill tool?
 - [ ] Verified the user's claim against Priority 1 evidence (code / docs / logs)?
-- [ ] **First line of response is exactly `Confidence: NN%` with an integer?**
-- [ ] Confidence >95% on Priority 1 evidence, OR Transparent Iteration Protocol executed with a named gap + named next research step?
+- [ ] **First line of response is `Evidence: <E3|E2|E1|E0> — <Decide|Verify once|State blocker>` with zero uncalibrated percentages?**
+- [ ] All decisive claims are `E3` (full-comparison `E3` for `recommend`), OR `confidence` Case 2b/3/4 executed cleanly without repeating failed probes?
 - [ ] Output is direct reasoned prose, not a stiff form?
 - [ ] Closes with ONE recommendation stated declaratively, with no validate / override / amend question?
 - [ ] No unguided option menu at the decision surface?
 - [ ] No sycophantic opener without cited evidence?
-- [ ] User-facing language mirrors the user's active language (keeping `Confidence: NN%` exact)?
+- [ ] User-facing language mirrors the user's active language (keeping the `Evidence:` opening line exact)?
 
 If any box is unchecked, do not emit. Return to Layer 1.

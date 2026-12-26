@@ -16,7 +16,7 @@ Run a structured decision-tree interview (*design tree*) to stress-test ideas, u
 2. **Present one structured round of questions.** For each question on the frontier, state concisely:
    - Question number and short title (`Q1`, `Q2`, etc.).
    - Context, core tension, and upside/risk of each relevant alternative.
-   - **One clear recommendation** backed by primary evidence and adversarial reasoning (`recommend` `>98%`, never an unguided option menu).
+   - **One clear recommendation** backed by primary evidence and adversarial reasoning (`recommend` full-comparison `E3` evidence, never an unguided option menu).
 3. **Resolve each round before descending.** Record owner decisions and corrections (log to `scratchpad` once exploration reaches $\ge 3$ turns), then open the next frontier layer based on locked decisions.
 4. **Persist settled decisions via Summary-First.** Once decisions stabilize, obtain Summary-First approval and record them in the matching vault docs:
    - Domain glossary, invariants, and out-of-scope boundaries into `docs/design/`.

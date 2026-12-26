@@ -1,7 +1,7 @@
 ---
 name: recommend
 description: >-
-  Compose debate, confidence (>98% on primary evidence), and brave to deliver one definitive best recommendation with upside, risk, and fit, banning unguided menus and interrogative closers. Use when the owner says "pilihkan yang terbaik", "menurutmu yang mana?", or "satu rekomendasi saja".
+  Compose debate, confidence (full-comparison E3 primary-evidence rubric), and brave to deliver one definitive best recommendation with upside, risk, and fit, banning unguided menus and interrogative closers. Use when the owner says "pilihkan yang terbaik", "menurutmu yang mana?", or "satu rekomendasi saja".
 ---
 
 # recommend
@@ -14,13 +14,13 @@ Compose three core reasoning levers — `debate`, `confidence`, and `brave` — 
 
 1. **Frame the decision and hard constraints.** State the decision in one sentence alongside non-negotiable constraints, following step 1 of `debate`.
 2. **Stress-test alternatives via `debate`.** Compare options across relevant disciplines with cross-rebuttals and the mandatory Red-Team seat. Never stop at first intuition or skip rebuttal.
-3. **Verify the winning candidate at >98% via `confidence`.** Treat the `debate` synthesis as a candidate and run the `confidence` loop at the elevated **>98%** primary-evidence threshold. Keep closing self-closable gaps until confidence exceeds 98%.
+3. **Verify the winning candidate and rejected alternatives at full-comparison `E3` via `confidence`.** Treat the `debate` synthesis as a candidate and run the `confidence` rubric at the elevated **full-comparison `E3`** bar: every decisive claim for both the chosen option and rejected alternative(s) — hard constraints, concrete upside, and action-specific risk — must reach `E3` with zero unresolved conflict. Close obtainable gaps via Case 3 (`Verify once`) and stop immediately under Case 4 (`State the blocker`) when no permitted distinct check remains.
 4. **Deliver one final recommendation via `brave` and `anti-sycophancy`.**
    - State **exactly one best recommendation** with clear rationale.
    - Whenever comparing two or more options in the explanation, state for each: (a) upside, (b) risk/downside, and (c) when it is the right fit, then declare why the chosen option wins for the owner's specific context.
    - Mirror the owner's active language (following `writing-style/prose-writing-style.md` for Indonesian prose).
    - Close with a declarative statement of the decision and next action.
-5. **Handle owner-only gaps preventing >98%.** When the sole remaining gap is owner-private (budget, preference, or authorization), run `confidence`'s Transparent Iteration Escalation: name the exact gap and still commit to one provisional recommendation, never an unguided menu.
+5. **Handle unobtainable or owner-only gaps preventing full-comparison `E3`.** When a decisive claim cannot reach `E3` because no permitted distinct check remains (or the gap is owner-private: budget, preference, or authorization), stop verifying and follow `confidence` Case 4 (`State the blocker`): name the exact gap and still commit to one provisional recommendation (upside + action-specific risk), never an unguided menu or an invented percentage.
 
 ## Rules & Boundaries
 
@@ -31,6 +31,6 @@ Compose three core reasoning levers — `debate`, `confidence`, and `brave` — 
 
 ## Output & Verification
 
-1. Response delivers exactly one primary recommendation backed by primary evidence (>98%, or explicitly named owner-only gap escalation).
+1. Response delivers exactly one primary recommendation backed by full-comparison `E3` primary evidence (or explicit `confidence` Case 4 blocker reporting) with zero uncalibrated percentages.
 2. Any compared options include upside, risk, and fit before converging on one best choice.
 3. Zero unguided menus, zero hedging, and a declarative closer.

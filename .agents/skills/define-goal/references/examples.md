@@ -19,7 +19,7 @@ bugs survive a fix.
 
 - **Objective:** Make the intermittent login failure stop reproducing under the known trigger.
 - **Completion condition:** The documented reproduction (10 consecutive logins with an expired refresh token) produces zero 401s, AND a regression test covering that path passes in CI.
-- **Evaluator:** `npm test -- auth/refresh` exits 0; the repro script logs 10/10 successes.
+- **Evaluator:** `npm test -- auth/refresh && ./scripts/repro-login.sh`
 - **Out of scope:** Session-timeout UX, refresh-token rotation policy, other auth endpoints.
 - **Ultimate goal:** Users stay signed in across token expiry without forced re-login (inferred from the bug report; correct me if wrong).
 ```
@@ -43,7 +43,7 @@ with a file that exists and is worthless.
 
 - **Objective:** Write the foundation-stage research artifact, at the stage the workflow currently permits.
 - **Completion condition:** The artifact exists at its canonical path under `work/`, carries every field the stage schema requires, every factual claim resolves to a registered raw-kb wikilink, and no field is left as a placeholder.
-- **Evaluator:** File read against the schema field list; each claim's wikilink resolves to an existing raw-kb note.
+- **Evaluator:** Manual readback against the stage schema checklist and `raw-kb/SOURCES.md` (portable Knowledge Work check).
 - **Out of scope:** Any downstream stage's artifact; amending the upstream artifact this one distills; sibling artifacts in the same stage.
 - **Ultimate goal:** Complete the foundation stage's artifact set so the next stage's gate can open.
 ```
@@ -66,7 +66,7 @@ the agent gets bored, and the finding arrives hedged.
 
 - **Objective:** Identify what accounts for the build-time regression.
 - **Completion condition:** One named cause is identified, supported by a measurement showing its share of total build time, and confirmed by a control run where removing or disabling it moves the number.
-- **Evaluator:** Two timed builds — baseline and control — with the delta reported.
+- **Evaluator:** Side-by-side comparison of baseline and control build timings with the measured delta recorded (portable check).
 - **Out of scope:** Implementing the fix; optimising anything not shown to be the cause.
 - **Ultimate goal:** Bring CI build time back under its previous ceiling.
 ```
@@ -95,7 +95,7 @@ Resolved as "reformat only":
 
 - **Objective:** Bring the existing docs into a consistent format, without changing what they claim.
 - **Completion condition:** Every file under `docs/` has valid frontmatter, one H1, and heading levels that descend without skipping. No prose claim is altered.
-- **Evaluator:** The docs linter exits 0; `git diff` shows no changes inside prose paragraphs.
+- **Evaluator:** `npm run lint:docs && git diff --stat`
 - **Out of scope:** Correcting stale or wrong content; adding missing docs; restructuring the navigation.
 - **Ultimate goal:** Keep `docs/` consistent enough that later edits need no reformatting pass (inferred from the request; correct me if wrong).
 ```
