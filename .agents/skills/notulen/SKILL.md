@@ -17,7 +17,7 @@ Turn meeting notes, transcripts, or discussion records into structured minutes t
 3. **Partition outcomes into three strict categories.** Place every outcome into exactly one bucket:
    - **Decisions:** explicitly approved by the authorized party; record who approved or a brief approval quote.
    - **Pending proposals:** discussed but not yet approved or only conditionally approved. Any ambiguous point belongs here, never under Decisions.
-   - **Follow-up actions:** concrete tasks with owner and deadline. Write `unassigned` / `TBD` when the source omits a name or date.
+   - **Follow-up actions:** concrete tasks stated in the source, with owner and deadline (`unassigned` / `TBD` if omitted). Never promote a conditional proposal's prerequisite into a task unless stated as one—keep it only under Pending Proposals (`reason undecided`).
 4. **Write the minutes file.** Save to `notes/meeting-minutes/YYYY-MM-DD--<topic-slug>.md` (create the folder if missing). Append `-2`, `-3` if the filename already exists rather than overwriting older minutes. Follow this template:
    ```markdown
    ---
@@ -56,7 +56,7 @@ Turn meeting notes, transcripts, or discussion records into structured minutes t
 
 ## Rules & Boundaries
 
-- Never invent participant names, numbers, decisions, or deadlines absent from the source.
+- Never invent participant names, numbers, decisions, deadlines, or follow-up tasks (including from a proposal's prerequisite).
 - Never place doubtful or tentative points under **Decisions**.
 - Never overwrite existing minutes in `notes/meeting-minutes/`.
 - Never leak machine jargon (confidence percentages, model names, tool names) into meeting minutes or owner summaries.

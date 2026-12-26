@@ -11,14 +11,14 @@ Turn a vague quality expectation into a usable instruction for the same assignme
 
 ## Procedure
 
-1. Identify the audience, deliverable, available material and exclusions in the original request.
-2. Locate the phrase most likely to produce competing interpretations. Replace it with an observable check supported by the owner's examples.
-3. Draft one revised request. Compare its required actions with the original and remove any extra research, format or deliverable.
+1. Identify audience, deliverable, available material and exclusions in the original request.
+2. Replace only vague phrases with an observable check grounded in the owner's wording. If already concrete and unambiguous, keep the request unchanged.
+3. Audit every clause against the original and strip anything unstated—including any "if X is missing/unrecorded..." clause.
 
 ## Rules & Boundaries
 
-Do not invent deadlines or targets. Flag missing criteria that only the owner can supply. Rewriting the request does not authorize executing it.
+Never add requirements, formats, research, deliverables, or missing-data handling rules absent from the original. Do not invent deadlines or targets. Flag missing criteria only the owner can supply. Rewriting does not authorize execution.
 
 ## Output & Verification
 
-Return a ready-to-use brief and one sentence explaining the key change. Confirm that every requirement follows from an existing instruction.
+Return two parts with headings in the owner's language: (1) revised brief — ready-to-use request (unchanged if already concrete); (2) key change — one sentence on the main tightening, or stating no change was needed. Confirm every clause follows from the original.
