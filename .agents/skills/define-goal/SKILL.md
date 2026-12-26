@@ -28,15 +28,34 @@ Convert any non-trivial request into one concise, verifiable **Goal Contract** p
    - **Out of scope:** <explicit exclusions>
    - **Ultimate goal:** <larger objective, always decided by the agent per step 5>
    ```
-7. **Hand off to execution.** Pass `Completion condition` verbatim to `goal` or the receiving subagent. Worked examples live in `references/examples.md`.
-8. **Revise openly if direction shifts.** If the owner changes goals mid-task, post an updated `## Goal Contract` stating the reason for the change.
+7. **Record the approved contract on disk.** After the owner approves the posted contract in chat, the main agent writes it to `.agents/sessions/contracts/<session_id>.md`. `goal-contract-gate.py` reads this file, never the chat, and denies gated writes when it is missing, malformed, unapproved, for another session, or when the target is outside `write_scope`. A delegated brain never writes this file. The session id is `$CLAUDE_CODE_SESSION_ID` in Claude Code; in other runtimes the gate's first deny message names the exact expected path. Format: YAML frontmatter `session_id`, `revision` (integer >= 1), `status: approved`, and a non-empty `write_scope` list of vault-relative paths (an entry ending in `/` grants everything under that directory; any other entry grants exactly that file), then the same `## Goal Contract` block:
+   ```markdown
+   ---
+   session_id: <session_id>
+   revision: 1
+   status: approved
+   write_scope:
+     - scripts/
+     - AGENTS.md
+   ---
+
+   ## Goal Contract
+
+   - **Objective:** ...
+   - **Completion condition:** ...
+   - **Evaluator:** ...
+   - **Out of scope:** ...
+   - **Ultimate goal:** ...
+   ```
+8. **Hand off to execution.** Pass `Completion condition` verbatim to `goal` or the receiving subagent. Worked examples live in `references/examples.md`.
+9. **Revise openly if direction shifts.** If the owner changes goals mid-task, post an updated `## Goal Contract` stating the reason for the change; after the owner approves it, rewrite the contract file with `revision` raised by 1 and the updated block and `write_scope`.
 
 ## Rules & Boundaries
 
 - Header must be literally `## Goal Contract` — **never** use `## Goal`, which belongs to `handoff` and is parsed by `bootstrap`.
 - All five labels must remain literal English (`Objective`, `Completion condition`, `Evaluator`, `Out of scope`, `Ultimate goal`) for 100% compatibility with `.agents/hooks/goal-contract-gate.py`; write their values in the active conversation language.
 - Keep the block concise (~10 lines max); never turn it into a long work plan.
-- This skill **defines only** and never executes mutations.
+- This skill **defines only** and never executes mutations; its one write is the approved contract record from step 7, made by the main agent after owner approval.
 - Never weaken `Completion condition` when forwarding it to `goal`.
 
 ## Output & Verification
@@ -45,3 +64,4 @@ Convert any non-trivial request into one concise, verifiable **Goal Contract** p
 2. All five literal English labels are present, `## Goal` is not used, and `Completion condition` is objectively testable.
    `Ultimate goal` holds a real objective above `Objective`, never a placeholder.
 3. Zero mutating work ran before posting the contract, and scope aligns with `SCOPE.md`.
+4. After approval, `.agents/sessions/contracts/<session_id>.md` holds the approved contract with `status: approved`, the current `revision`, and a `write_scope` covering every gated file the work will touch.

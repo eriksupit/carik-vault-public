@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -506,7 +507,7 @@ class BranchCheckTests(unittest.TestCase):
 
     def test_empty_na_and_placeholder_branch_skip_check(self) -> None:
         self.init_repo("main")
-        for value in ("", "n/a", "`N/A`", "<branch>", "`<branch>`"):
+        for value in ("", "n/a", "`N/A`", "<branch>", "`<branch>`", "<exact branch name>"):
             with self.subTest(value=value):
                 initial, handoff = self.write_pair(branch=value)
                 self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
@@ -528,23 +529,39 @@ class BranchCheckTests(unittest.TestCase):
                 initial, handoff = self.write_pair(branch=value)
                 self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
 
-    def test_branch_with_trailing_note_normalizes_to_first_token(self) -> None:
-        for value in ("`feat/x` (pushed)", "feat/x (to be created)"):
-            with self.subTest(value=value, repo_branch="feat/x"):
-                self.init_repo("feat/x")
+    def test_branch_with_note_or_spaces_is_malformed(self) -> None:
+        for value in ("`feat/x` (pushed)", "feat/x (to be created)", "(detached at abc)", "'feat/x'draft"):
+            for repo_branch in ("feat/x", "main"):
+                with self.subTest(value=value, repo_branch=repo_branch):
+                    self.init_repo(repo_branch)
+                    _, handoff = self.write_pair(branch=value)
+                    self.assert_fails(
+                        run_resolver(self.root, env=self.isolated_env()),
+                        f"HANDOFF_BRANCH_MALFORMED: {handoff.relative_to(self.root)} has **Branch:** value '{value}'; "
+                        "write the exact branch name, or n/a for a detached or branchless session",
+                    )
+
+    def test_malformed_branch_fails_outside_git_work_tree(self) -> None:
+        _, handoff = self.write_pair(branch="feat/x (pushed)")
+        self.assert_fails(
+            run_resolver(self.root, env=self.isolated_env()),
+            f"HANDOFF_BRANCH_MALFORMED: {handoff.relative_to(self.root)} has **Branch:** value 'feat/x (pushed)'; "
+            "write the exact branch name, or n/a for a detached or branchless session",
+        )
+
+    def test_unusual_real_branch_names_compare_exactly(self) -> None:
+        for value in ("none", "main,"):
+            with self.subTest(value=value, repo_branch=value):
+                self.init_repo(value)
                 initial, handoff = self.write_pair(branch=value)
                 self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
             with self.subTest(value=value, repo_branch="main"):
                 self.init_repo("main")
-                _, handoff = self.write_pair(branch=value)
-                result = run_resolver(self.root, env=self.isolated_env())
+                _, handoff = self.write_pair(branch=f"`{value}`")
                 self.assert_fails(
-                    result,
-                    f"BRANCH_MISMATCH: {handoff.relative_to(self.root)} expects branch 'feat/x' but current branch is 'main'; recover with: git checkout feat/x",
+                    run_resolver(self.root, env=self.isolated_env()),
+                    f"BRANCH_MISMATCH: {handoff.relative_to(self.root)} expects branch '{value}' but current branch is 'main'; recover with: git checkout {value}",
                 )
-                hint = result.stderr.split("recover with:", 1)[1]
-                for char in "()`":
-                    self.assertNotIn(char, hint)
 
     def test_branch_checked_out_in_other_worktree_hints_cd(self) -> None:
         self.init_repo("main")
@@ -556,8 +573,41 @@ class BranchCheckTests(unittest.TestCase):
         _, handoff = self.write_pair(branch="feature/x")
         self.assert_fails(
             run_resolver(self.root, env=self.isolated_env()),
-            f"BRANCH_MISMATCH: {handoff.relative_to(self.root)} expects branch 'feature/x' but current branch is 'main'; recover with: cd {worktree.resolve()}",
+            f"BRANCH_MISMATCH: {handoff.relative_to(self.root)} expects branch 'feature/x' but current branch is 'main'; recover with: cd {shlex.quote(str(worktree.resolve()))}",
         )
+
+    def test_worktree_hint_with_space_is_shell_quoted(self) -> None:
+        self.init_repo("main")
+        self.git("commit", "-q", "--allow-empty", "-m", "init")
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        worktree = Path(other.name) / "wt with space"
+        self.git("worktree", "add", "-q", "-b", "feature/x", str(worktree))
+        _, handoff = self.write_pair(branch="feature/x")
+        quoted = shlex.quote(str(worktree.resolve()))
+        self.assertTrue(quoted.startswith("'") and quoted.endswith("'"))
+        self.assert_fails(
+            run_resolver(self.root, env=self.isolated_env()),
+            f"BRANCH_MISMATCH: {handoff.relative_to(self.root)} expects branch 'feature/x' but current branch is 'main'; recover with: cd {quoted}",
+        )
+
+    def test_backticked_branch_with_pipe_compares_exactly(self) -> None:
+        self.init_repo("feat/a|b")
+        initial, handoff = self.write_pair(branch="`feat/a|b`")
+        self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
+        # A mismatch quotes the branch in the checkout hint so `|` is never a shell pipe.
+        self.init_repo("main")
+        _, handoff = self.write_pair(branch="`feat/a|b`")
+        self.assert_fails(
+            run_resolver(self.root, env=self.isolated_env()),
+            f"BRANCH_MISMATCH: {handoff.relative_to(self.root)} expects branch 'feat/a|b' but current branch is 'main'; recover with: git checkout 'feat/a|b'",
+        )
+
+    def test_unquoted_branch_stops_at_first_pipe(self) -> None:
+        # Names containing `|` must be backticked; unquoted, `topic|draft` reads as `topic`.
+        self.init_repo("topic")
+        initial, handoff = self.write_pair(branch="topic|draft")
+        self.assert_passes(run_resolver(self.root, env=self.isolated_env()), initial, handoff)
 
 
 if __name__ == "__main__":

@@ -1,41 +1,44 @@
 #!/usr/bin/env python3
-"""PreToolUse gate: enforce ## Goal Contract before modifying engineering surfaces.
+"""PreToolUse gate: require an approved, session-bound Goal Contract before modifying engineering surfaces.
 
 Scope is an explicit ALLOWLIST of engineering and governance surfaces (docs/, profiles/,
 scripts/, .agents/hooks/, .agents/skills/, .agents/commands/, .claude/, .codex/, plus
 root governance files AGENTS.md, WORKFLOW.md, SCOPE.md, CREATIVE-LAW.md, and
 .agents/hooks.json). work/ is deliberately ungated; .agents/telemetry/ and
-.agents/incidents/ (plus .agents/Incidents.md) are explicitly exempt (R1) so proactive
+.agents/incidents/ (plus .agents/Incidents.md) are explicitly exempt so proactive
 rule_only incident recording and index sync are never blocked.
 
-The oracle is STRUCTURED and turn-scoped (P3-EPOCH):
-- Only assistant text blocks count (ignoring user/tool payloads, blockquotes, and code
-  fences).
-- A valid block must have an exact `^## Goal Contract$` heading line followed by all 5
-  required labels (`Objective`, `Completion condition`, `Evaluator`, `Out of scope`,
-  `Ultimate goal`).
-- Same-turn tool calls reuse the current turn's valid block; a prior turn's block does
-  NOT satisfy a new user turn unless the current turn carries an explicit continuation
-  marker `<!-- goal-contract-continue: turn=<id> scope=<sha256_or_monitor_digest> -->`
-  whose scope matches a prior valid block SHA-256 or an approved monitor ledger digest.
-- Honest limit (R6): without a monitor ledger digest, the continuation marker is
-  agent-asserted (a recency proxy, not semantic task detection).
-- Honest limit (H1): shell-command mutation detection is best-effort, not deterministic;
-  physical sandbox leases remain the deterministic boundary.
+The oracle is a FILE, not the chat transcript. Runtimes do not reliably persist assistant
+text that precedes a tool call (Claude Code stores only short standalone text there, and
+Antigravity sends no transcript at all), so transcript text cannot authorize anything.
+After the owner approves a Goal Contract in chat, the coordinator records it at
 
-Fail-open semantics: a missing transcript path, an inaccessible transcript, or
-unrecognized non-JSON transcript format emits a redacted stderr diagnostic and exits 0
-without claiming the contract was verified.
+    .agents/sessions/contracts/<session_id>.md
+
+with YAML frontmatter `session_id`, `revision` (integer >= 1), `status: approved`, and a
+non-empty `write_scope` list, followed by a `## Goal Contract` block carrying all five
+labels (Objective, Completion condition, Evaluator, Out of scope, Ultimate goal). Every
+gated target must match a `write_scope` grant: an entry ending in `/` grants strict
+descendants of that directory; any other entry grants that exact file. An amendment
+replaces the file and raises `revision`. Delegated brains share the coordinator's
+session_id, so they inherit its approved scope; `brain-lease-guard.py` reserves
+`.agents/sessions/contracts/` so a brain can never write its own approval.
+
+Fail-closed semantics: once a gated target is identified, a missing session_id, a missing,
+symlinked, or malformed contract, a status other than `approved`, a session mismatch, an
+out-of-scope target, or any internal error denies the write (exit 2).
+
+Honest limit: the gate proves that an approved contract was recorded for this session and
+scope; it cannot prove who typed the approval. Owner approval itself remains a governed
+text rule (AGENTS.md rule 5 and define-goal/SKILL.md).
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import posixpath
 import re
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 
@@ -72,21 +75,61 @@ REQUIRED_LABELS = (
     re.compile(r"(?i)\bOut of scope\b\s*:"),
     re.compile(r"(?i)\bUltimate goal\b\s*:"),
 )
-CONTINUE_RE = re.compile(
-    r"<!--\s*goal-contract-continue:\s*turn=([^\s>]+)\s+scope=([0-9a-fA-F]{64})\s*-->"
-)
+SAFE_SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+CONTRACT_DIR = (".agents", "sessions", "contracts")
 SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\||\n")
+DATA_FIRMLINK_PREFIX = "/System/Volumes/Data"
 
-DENY_MESSAGE = (
-    "Blocked: Goal Contract missing.\n"
-    "Per AGENTS.md and define-goal/SKILL.md, you must post the '## Goal Contract' block "
-    "visibly in chat (Objective, Completion condition, Evaluator, Out of scope, Ultimate goal) "
-    "in the current turn before performing mutating actions on substantive files.\n"
+
+def _safe_expanduser(s: str) -> str:
+    if s == "~" or s.startswith("~/"):
+        return os.path.expanduser(s)
+    if s.startswith("~"):
+        try:
+            expanded = os.path.expanduser(s)
+            if expanded != s:
+                return expanded
+        except (RuntimeError, KeyError):
+            pass
+    return s
+
+
+def _strip_data_firmlink(path_s: str) -> str:
+    norm = posixpath.normpath(path_s.replace("\\", "/"))
+    low = norm.casefold()
+    prefix = DATA_FIRMLINK_PREFIX.casefold()
+    if low == prefix:
+        return "/"
+    if low.startswith(prefix + "/"):
+        return norm[len(DATA_FIRMLINK_PREFIX):]
+    return norm
+
+HOW_TO = (
+    "After the owner approves the Goal Contract in chat, record it at "
+    ".agents/sessions/contracts/<session_id>.md with frontmatter session_id, revision, "
+    "status: approved, and a write_scope list covering this path, followed by the "
+    "'## Goal Contract' block with all five labels (see define-goal/SKILL.md).\n"
 )
+
+
+class GateDeny(Exception):
+    """A specific, explainable reason to deny the write."""
 
 
 def _root_aliases(root: Path) -> tuple[str, ...]:
     aliases: list[str] = []
+
+    def _add(norm_c: str) -> None:
+        if norm_c and norm_c not in aliases:
+            aliases.append(norm_c)
+        stripped = _strip_data_firmlink(norm_c)
+        if stripped and stripped not in aliases:
+            aliases.append(stripped)
+        if norm_c.startswith("/") and not norm_c.casefold().startswith(DATA_FIRMLINK_PREFIX.casefold() + "/"):
+            firmlinked = posixpath.normpath(DATA_FIRMLINK_PREFIX + norm_c)
+            if firmlinked not in aliases:
+                aliases.append(firmlinked)
+
     for cand in (
         str(root),
         str(root.resolve()),
@@ -96,30 +139,44 @@ def _root_aliases(root: Path) -> tuple[str, ...]:
         raw = cand.strip()
         if not raw:
             continue
-        abs_c = os.path.abspath(os.path.expanduser(raw))
+        abs_c = os.path.abspath(_safe_expanduser(raw))
         try:
             if Path(abs_c).resolve() == root.resolve():
                 norm_c = posixpath.normpath(abs_c.replace("\\", "/"))
-                if norm_c not in aliases:
-                    aliases.append(norm_c)
+                _add(norm_c)
         except OSError:
             continue
     return tuple(aliases)
+
+
+def _match_root_alias(norm_p: str, aliases: tuple[str, ...]) -> str | None:
+    for candidate in (norm_p, _strip_data_firmlink(norm_p)):
+        for root_s in aliases:
+            if candidate.casefold() == root_s.casefold():
+                return ""
+            prefix = root_s.rstrip("/") + "/"
+            if candidate.casefold().startswith(prefix.casefold()):
+                return candidate[len(prefix) :]
+    return None
 
 
 def relative_path(path_str: str, root: Path) -> str | None:
     s = path_str.strip().strip("'\"")
     if not s:
         return None
-    s = os.path.expanduser(s).replace("\\", "/")
+    s = _safe_expanduser(s).replace("\\", "/")
     if s.startswith("/"):
         norm_p = posixpath.normpath(s)
-        for root_s in _root_aliases(root):
-            if norm_p.casefold() == root_s.casefold():
-                return ""
-            prefix = root_s.rstrip("/") + "/"
-            if norm_p.casefold().startswith(prefix.casefold()):
-                return norm_p[len(prefix) :]
+        aliases = _root_aliases(root)
+        matched = _match_root_alias(norm_p, aliases)
+        if matched is not None:
+            return matched
+        try:
+            real_p = posixpath.normpath(os.path.realpath(norm_p).replace("\\", "/"))
+        except OSError:
+            real_p = ""
+        if real_p and real_p != norm_p:
+            return _match_root_alias(real_p, aliases)
         return None
     rel_norm = posixpath.normpath(s)
     if rel_norm == ".":
@@ -143,188 +200,70 @@ def is_gated_path(rel_path: str) -> bool:
     return any(low.startswith(p) for p in GATED_PREFIXES)
 
 
-def transcript_text(transcript_path: Path) -> str | None:
-    try:
-        return transcript_path.read_text(encoding="utf-8")
-    except UnicodeDecodeError:
-        pass
-    except OSError:
+def _expand_cd_destination(dest: str, cwd: str, root: Path | None) -> str | None:
+    """Resolve a `cd`/`pushd` destination into a vault-relative cwd or OUTSIDE_VAULT.
+
+    Returns None when the destination is dynamic/unresolvable so the caller keeps the
+    previous cwd conservatively and never silently drops gated targets.
+    """
+    if not dest:
+        expanded = _safe_expanduser("~")
+    else:
+        expanded = dest.strip().strip("'\"")
+        if root is not None:
+            proj_dir = (os.environ.get("CLAUDE_PROJECT_DIR") or str(root)).strip()
+            agent_dir = (os.environ.get("AGENT_PROJECT_DIR") or str(root)).strip()
+            if cwd == OUTSIDE_VAULT:
+                cur_abs = ""
+            elif not cwd:
+                cur_abs = str(root)
+            elif cwd.startswith("/"):
+                cur_abs = cwd
+            else:
+                cur_abs = posixpath.normpath(posixpath.join(str(root), cwd))
+            expanded = (
+                expanded.replace("${CLAUDE_PROJECT_DIR}", proj_dir)
+                .replace("$CLAUDE_PROJECT_DIR", proj_dir)
+                .replace("${AGENT_PROJECT_DIR}", agent_dir)
+                .replace("$AGENT_PROJECT_DIR", agent_dir)
+            )
+            if cur_abs:
+                expanded = (
+                    expanded.replace("${PWD}", cur_abs)
+                    .replace("$PWD", cur_abs)
+                    .replace("$(pwd)", cur_abs)
+                    .replace("`pwd`", cur_abs)
+                )
+        home_dir = _safe_expanduser("~")
+        expanded = expanded.replace("${HOME}", home_dir).replace("$HOME", home_dir)
+        expanded = _safe_expanduser(expanded)
+
+    if "$" in expanded or "`" in expanded:
         return None
-    try:
-        result = subprocess.run(
-            ["zstd", "-dc", str(transcript_path)],
-            text=True,
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
-        if result.returncode == 0:
-            return result.stdout
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return None
 
+    expanded = expanded.replace("\\", "/")
+    if expanded.startswith("/"):
+        if root is not None:
+            rel = relative_path(expanded, root)
+            return rel if rel is not None else OUTSIDE_VAULT
+        return posixpath.normpath(expanded)
 
-def _extract_valid_contract_blocks(text: str) -> list[str]:
-    """Return canonical text of every valid 5-label ## Goal Contract block outside fences/quotes."""
-    lines = text.splitlines()
-    in_fence = False
-    blocks: list[str] = []
-    i = 0
-    while i < len(lines):
-        stripped = lines[i].strip()
-        if stripped.startswith("```"):
-            in_fence = not in_fence
-            i += 1
-            continue
-        if in_fence or stripped.startswith(">"):
-            i += 1
-            continue
-        if stripped == "## Goal Contract":
-            buf = [stripped]
-            j = i + 1
-            inner_fence = False
-            while j < len(lines):
-                s = lines[j].strip()
-                if s.startswith("```"):
-                    inner_fence = not inner_fence
-                    break
-                if not inner_fence and s.startswith("## ") and s != "## Goal Contract":
-                    break
-                if not s.startswith(">"):
-                    buf.append(lines[j])
-                j += 1
-            block_text = "\n".join(buf).strip()
-            if all(pat.search(block_text) for pat in REQUIRED_LABELS):
-                blocks.append(block_text)
-            i = j
-            continue
-        i += 1
-    return blocks
-
-
-def _is_user_turn_entry(entry: dict) -> bool:
-    etype = str(entry.get("type") or "").lower()
-    role = str(entry.get("role") or (entry.get("message") or {}).get("role") or "").lower()
-    is_user = ("user" in etype) or (role == "user")
-    if not is_user:
-        return False
-    # Exclude pure tool_result plumbing envelopes
-    content = (entry.get("message") or {}).get("content") or entry.get("content")
-    if isinstance(content, list) and content:
-        if all(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
-            return False
-    return True
-
-
-def _extract_assistant_text_from_entry(entry: dict) -> str:
-    etype = str(entry.get("type") or "").lower()
-    role = str(entry.get("role") or (entry.get("message") or {}).get("role") or "").lower()
-    if not ("assistant" in etype or "response" in etype or role == "assistant"):
+    if cwd == OUTSIDE_VAULT:
+        return OUTSIDE_VAULT
+    joined = posixpath.normpath(posixpath.join(cwd, expanded))
+    if joined == ".":
         return ""
-    content = (entry.get("message") or {}).get("content") or entry.get("content")
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts: list[str] = []
-        for block in content:
-            if not isinstance(block, dict):
-                continue
-            btype = block.get("type")
-            if btype in (None, "text") and isinstance(block.get("text"), str):
-                parts.append(block["text"])
-        return "\n".join(parts)
-    return ""
+    if joined == ".." or joined.startswith("../"):
+        return OUTSIDE_VAULT
+    return joined
 
 
-def _monitor_approved_digests(root: Path | None) -> set[str]:
-    """Collect ONLY exact 64-hex sha256 values from `goal_contract_approved` events (RT-M6, H3)."""
-    if root is None:
-        return set()
-    runs_dir = root / ".agents" / "sessions" / "runs"
-    if not runs_dir.is_dir():
-        return set()
-    digests: set[str] = set()
-    hex64 = re.compile(r"^[0-9a-fA-F]{64}$")
-    try:
-        for ledger in runs_dir.glob("*/monitor/ledger.jsonl"):
-            if ledger.is_symlink() or not ledger.is_file():
-                continue
-            for line in ledger.read_text(encoding="utf-8", errors="ignore").splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(rec, dict) or rec.get("event") != "goal_contract_approved":
-                    continue
-                val = rec.get("sha256")
-                if isinstance(val, str) and hex64.fullmatch(val):
-                    digests.add(val.lower())
-    except OSError:
-        pass
-    return digests
+def _extract_shell_targets(command: str, _depth: int = 0, root: Path | None = None) -> list[str]:
+    """Best-effort extraction of filesystem write targets from shell commands.
 
-
-def has_goal_contract_in_transcript(transcript_path: Path, root: Path | None = None) -> bool:
-    text = transcript_text(transcript_path)
-    if text is None:
-        return False
-    json_lines = [ln.strip() for ln in text.splitlines() if ln.strip().startswith("{")]
-    if not json_lines:
-        sys.stderr.write("[goal-contract-gate] unrecognized non-JSON transcript format; failing open.\n")
-        return True
-
-    current_turn = 0
-    last_valid_turn = -1
-    prior_hashes: set[str] = set()
-    current_turn_texts: list[str] = []
-
-    for line in json_lines:
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(entry, dict):
-            continue
-        if _is_user_turn_entry(entry):
-            current_turn += 1
-            current_turn_texts = []
-            continue
-        atext = _extract_assistant_text_from_entry(entry)
-        if not atext:
-            continue
-        current_turn_texts.append(atext)
-        for blk in _extract_valid_contract_blocks(atext):
-            digest = hashlib.sha256(blk.encode("utf-8")).hexdigest().lower()
-            prior_hashes.add(digest)
-            last_valid_turn = current_turn
-
-    if last_valid_turn == current_turn:
-        return True
-
-    if not prior_hashes and not current_turn_texts:
-        return False
-
-    # Cross-turn carry-forward allowed ONLY via explicit structured continuation marker
-    # matching BOTH exact current turn index and exact 64-hex approved scope (RT-M6, H3)
-    approved_scopes = prior_hashes | _monitor_approved_digests(root)
-    if not approved_scopes:
-        return False
-    valid_turn_tokens = {str(current_turn), f"t{current_turn}"}
-    for atext in current_turn_texts:
-        for m in CONTINUE_RE.finditer(atext):
-            turn_tok = m.group(1).strip().lower()
-            scope = m.group(2).lower()
-            if turn_tok in valid_turn_tokens and scope in approved_scopes:
-                return True
-    return False
-
-
-def _extract_shell_targets(command: str, _depth: int = 0) -> list[str]:
-    """Best-effort extraction of filesystem write targets from shell commands."""
+    Targets are returned joined to the working directory each segment runs in, so
+    `cd scripts && sed -i ... tool.py` yields `scripts/tool.py`.
+    """
     if _depth > 3 or not command:
         return []
     raw_targets: list[str] = []
@@ -360,7 +299,8 @@ def _extract_shell_targets(command: str, _depth: int = 0) -> list[str]:
                 out.append(tok)
         return out
 
-    segments: list[list[str]] = []
+    # Each stream item is either ("subshell", "(" | ")") or ("seg", tokens, redirects, prev_sep, next_sep).
+    items: list[tuple] = []
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
         lexer.commenters = ""
@@ -368,20 +308,25 @@ def _extract_shell_targets(command: str, _depth: int = 0) -> list[str]:
         lexer.whitespace_split = True
         tokens = _split_punct_tokens(list(lexer))
         current: list[str] = []
+        current_redirects: list[str] = []
+        prev_sep = ""
         i = 0
         while i < len(tokens):
             tok = tokens[i]
             if _is_segment_sep(tok):
-                if current:
-                    segments.append(current)
-                    current = []
+                if current or current_redirects:
+                    items.append(("seg", current, current_redirects, prev_sep, tok))
+                    current, current_redirects = [], []
+                if tok in ("(", ")"):
+                    items.append(("subshell", tok))
+                prev_sep = tok
                 i += 1
                 continue
             if tok in redirect_ops:
                 if i + 1 < len(tokens) and not _is_segment_sep(tokens[i + 1]):
                     target = tokens[i + 1].strip().strip("'\"")
                     if target and not target.startswith("&"):
-                        raw_targets.append(target)
+                        current_redirects.append(target)
                     i += 2
                     continue
                 i += 1
@@ -390,15 +335,15 @@ def _extract_shell_targets(command: str, _depth: int = 0) -> list[str]:
                 if i + 1 < len(tokens) and not _is_segment_sep(tokens[i + 1]):
                     nxt = tokens[i + 1].strip().strip("'\"")
                     if nxt and nxt != "-" and not nxt.isdigit() and not nxt.startswith("&"):
-                        raw_targets.append(nxt)
+                        current_redirects.append(nxt)
                     i += 2
                     continue
                 i += 1
                 continue
             current.append(tok)
             i += 1
-        if current:
-            segments.append(current)
+        if current or current_redirects:
+            items.append(("seg", current, current_redirects, prev_sep, ""))
     except ValueError:
         # Fail closed on unbalanced quotes: bash may still execute earlier lines before the syntax error.
         for m in re.finditer(r"(?:>>?)\s*([^\s;&|]+)", command):
@@ -408,11 +353,57 @@ def _extract_shell_targets(command: str, _depth: int = 0) -> list[str]:
         for seg in SEGMENT_SPLIT.split(command):
             seg_toks = seg.split()
             if seg_toks:
-                segments.append(seg_toks)
+                items.append(("seg", seg_toks, [], "", ""))
 
-    for tokens in segments:
-        if not tokens:
+    cwd = ""
+    cwd_stack: list[str] = []
+    for item in items:
+        if item[0] == "subshell":
+            if item[1] == "(":
+                cwd_stack.append(cwd)
+            elif cwd_stack:
+                cwd = cwd_stack.pop()
             continue
+        _, tokens, redirects, prev_sep, next_sep = item
+        first_new = len(raw_targets)
+        raw_targets.extend(redirects)
+        if tokens and os.path.basename(tokens[0]) in ("cd", "pushd"):
+            dest = next((t for t in tokens[1:] if t != "--" and not t.startswith("-")), "")
+            in_pipeline = prev_sep in ("|", "|&") or next_sep in ("|", "|&")
+            unconditional = not in_pipeline and prev_sep not in ("&&", "||") and next_sep != "||"
+            if not in_pipeline:
+                resolved_cwd = _expand_cd_destination(dest, cwd, root)
+                if resolved_cwd is not None:
+                    if resolved_cwd != OUTSIDE_VAULT or unconditional:
+                        cwd = resolved_cwd
+            _rebase_targets(raw_targets, first_new, cwd)
+            continue
+        _collect_command_targets(tokens, raw_targets, _depth, root=root)
+        _rebase_targets(raw_targets, first_new, cwd)
+    return raw_targets
+
+
+# Working-directory sentinel for a `cd` that left the vault (home or a dynamic target); targets
+# rebased onto it start with `../`, which relative_path() treats as outside the vault.
+OUTSIDE_VAULT = "../.outside-vault"
+
+
+def _rebase_targets(targets: list[str], start: int, cwd: str) -> None:
+    """Join relative targets collected for one segment to that segment's working directory."""
+    if not cwd:
+        return
+    for idx in range(start, len(targets)):
+        t = targets[idx]
+        if t.startswith(("/", "~")):
+            continue
+        targets[idx] = posixpath.join(cwd, t)
+
+
+def _collect_command_targets(
+    tokens: list[str], raw_targets: list[str], _depth: int, root: Path | None = None
+) -> None:
+    """Append the write targets one shell command names (no redirects; those are per segment)."""
+    if tokens:
         cmd = os.path.basename(tokens[0])
         args = tokens[1:]
         if cmd in ("sh", "bash", "zsh", "dash"):
@@ -422,13 +413,13 @@ def _extract_shell_targets(command: str, _depth: int = 0) -> list[str]:
                 if a == "--":
                     break
                 if re.fullmatch(r"-[A-Za-z]*c", a) and i + 1 < len(args):
-                    raw_targets.extend(_extract_shell_targets(args[i + 1], _depth=_depth + 1))
+                    raw_targets.extend(_extract_shell_targets(args[i + 1], _depth=_depth + 1, root=root))
                     break
                 i += 1
         elif cmd == "eval":
             eval_args = [a for a in args if a != "--"]
             if eval_args:
-                raw_targets.extend(_extract_shell_targets(" ".join(eval_args), _depth=_depth + 1))
+                raw_targets.extend(_extract_shell_targets(" ".join(eval_args), _depth=_depth + 1, root=root))
         elif cmd in ("cp", "mv", "install", "ln"):
             operands = [a for a in args if not a.startswith("-")]
             if operands:
@@ -480,59 +471,171 @@ def _extract_shell_targets(command: str, _depth: int = 0) -> list[str]:
                         continue
                     raw_targets.append(a)
                     i += 1
-    return raw_targets
+
+
+def _gated_forms(path_str: str, root: Path) -> list[str]:
+    """Gated vault-relative forms of a target: the lexical path and, when different, its realpath
+    (a symlink inside work/ that points at scripts/x.py is gated as scripts/x.py)."""
+    forms: list[str] = []
+    rel = relative_path(path_str, root)
+    if rel and is_gated_path(rel):
+        forms.append(rel)
+    if rel is not None and rel:
+        real = os.path.realpath(os.path.join(str(root), rel))
+        real_rel = relative_path(real, root)
+        if real_rel and is_gated_path(real_rel) and real_rel not in forms:
+            forms.append(real_rel)
+    return forms
 
 
 def extract_gated_targets(payload: dict, root: Path) -> list[str]:
     tool_input = payload.get("tool_input") or {}
     if not isinstance(tool_input, dict):
         return []
-    targets: list[str] = []
-    for key in ("file_path", "path", "target_file", "TargetFile", "destination"):
+    candidates: list[str] = []
+    for key in ("file_path", "path", "target_file", "TargetFile", "destination", "notebook_path"):
         val = tool_input.get(key)
         if isinstance(val, str) and val.strip():
-            rel = relative_path(val.strip(), root)
-            if rel and is_gated_path(rel) and rel not in targets:
-                targets.append(rel)
-
+            candidates.append(val.strip())
     command = tool_input.get("command")
     if isinstance(command, str) and command:
-        for token in _extract_shell_targets(command):
-            rel = relative_path(token, root)
-            if rel and is_gated_path(rel) and rel not in targets:
-                targets.append(rel)
+        candidates.extend(_extract_shell_targets(command, root=root))
+    targets: list[str] = []
+    for cand in candidates:
+        for form in _gated_forms(cand, root):
+            if form not in targets:
+                targets.append(form)
     return targets
 
 
-def transcript_accessible(transcript_path: Path) -> bool:
-    if not transcript_path.is_file():
+def _parse_frontmatter(text: str) -> tuple[dict[str, object], str]:
+    """Parse the YAML subset contracts use: `key: scalar`, a block list (`key:` then `  - item`
+    lines), or a flow list (`key: [a, b]`). Anything else is rejected, never guessed."""
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        raise GateDeny("contract has no YAML frontmatter")
+    meta: dict[str, object] = {}
+    current_list: list[str] | None = None
+    end = None
+    for idx in range(1, len(lines)):
+        line = lines[idx]
+        if line.strip() == "---":
+            end = idx
+            break
+        if not line.strip():
+            continue
+        item = re.match(r"^\s+-\s+(.*)$", line)
+        if item:
+            if current_list is None:
+                raise GateDeny("contract frontmatter has a list item without a key")
+            value = item.group(1).strip().strip("'\"")
+            if value:
+                current_list.append(value)
+            continue
+        kv = re.match(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$", line)
+        if not kv:
+            raise GateDeny("contract frontmatter line is malformed")
+        key, value = kv.group(1), kv.group(2).strip()
+        if key in meta:
+            raise GateDeny(f"contract frontmatter repeats {key}")
+        if value.startswith("[") and value.endswith("]"):
+            # YAML flow list: `write_scope: [scripts/, AGENTS.md]`
+            meta[key] = [item.strip().strip("'\"") for item in value[1:-1].split(",") if item.strip().strip("'\"")]
+            current_list = None
+        elif value:
+            meta[key] = value.strip("'\"")
+            current_list = None
+        else:
+            current_list = []
+            meta[key] = current_list
+    if end is None:
+        raise GateDeny("contract frontmatter is not closed")
+    return meta, "\n".join(lines[end + 1 :])
+
+
+def _contract_block_valid(body: str) -> bool:
+    lines = body.splitlines()
+    for idx, line in enumerate(lines):
+        if line.strip() == "## Goal Contract":
+            block: list[str] = []
+            for nxt in lines[idx + 1 :]:
+                if nxt.strip().startswith("## "):
+                    break
+                block.append(nxt)
+            text = "\n".join(block)
+            return all(pat.search(text) for pat in REQUIRED_LABELS)
+    return False
+
+
+def _grant_covers(grant: str, rel_target: str) -> bool:
+    g = grant.strip().replace("\\", "/")
+    if g.startswith("./"):
+        g = g[2:]
+    if not g or g.startswith("/") or ".." in g.split("/"):
         return False
-    return transcript_text(transcript_path) is not None
+    # Case-sensitive on purpose: on a case-sensitive volume `Scripts/` and `scripts/` are different
+    # directories, and folding would widen the grant. On a case-insensitive volume a differently
+    # cased spelling is denied, which is the safe direction.
+    if g.endswith("/"):
+        return rel_target.startswith(g) and len(rel_target) > len(g)
+    return rel_target == g
+
+
+# Runtimes fall back to these when they have no real session id; a contract under such a name
+# would authorize every unidentified session at once.
+UNBOUND_SESSION_IDS = frozenset({"unknown", "none", "null", "undefined", "default"})
+
+
+def load_contract(root: Path, session_id: str) -> dict[str, object]:
+    if not SAFE_SESSION_ID.fullmatch(session_id) or session_id.casefold() in UNBOUND_SESSION_IDS:
+        raise GateDeny("payload carries no usable session_id")
+    path = root.joinpath(*CONTRACT_DIR, f"{session_id}.md")
+    if not path.exists():
+        raise GateDeny(
+            f"no approved Goal Contract recorded for session {session_id} "
+            f"(expected .agents/sessions/contracts/{session_id}.md)"
+        )
+    if path.is_symlink() or not path.is_file():
+        raise GateDeny("contract file must be a regular file, not a symlink")
+    meta, body = _parse_frontmatter(path.read_text(encoding="utf-8"))
+    if meta.get("session_id") != session_id:
+        raise GateDeny("contract session_id does not match this session")
+    if meta.get("status") != "approved":
+        raise GateDeny("contract status is not approved")
+    revision = meta.get("revision")
+    if not isinstance(revision, str) or not revision.isdigit() or int(revision) < 1:
+        raise GateDeny("contract revision must be an integer >= 1")
+    scope = meta.get("write_scope")
+    if not isinstance(scope, list) or not scope:
+        raise GateDeny("contract write_scope must be a non-empty list")
+    if not _contract_block_valid(body):
+        raise GateDeny("contract body lacks a '## Goal Contract' block with all five labels")
+    return {"scope": scope, "revision": int(revision)}
 
 
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
+        if not isinstance(payload, dict):
+            raise GateDeny("payload is not a JSON object")
         root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
         targets = extract_gated_targets(payload, root)
         if not targets:
             return 0
-
-        transcript_str = payload.get("transcript_path", "")
-        if not transcript_str:
-            return 0
-
-        t_path = Path(transcript_str)
-        if not transcript_accessible(t_path):
-            return 0
-
-        if not has_goal_contract_in_transcript(t_path, root=root):
-            sys.stderr.write(DENY_MESSAGE)
-            return 2
-
+        session_id = payload.get("session_id")
+        contract = load_contract(root, session_id if isinstance(session_id, str) else "")
+        outside = [t for t in targets if not any(_grant_covers(g, t) for g in contract["scope"])]
+        if outside:
+            raise GateDeny(
+                f"target outside the approved write_scope (revision {contract['revision']}): " + ", ".join(outside[:3])
+            )
         return 0
-    except Exception:
-        return 0
+    except GateDeny as deny:
+        sys.stderr.write(f"Blocked: Goal Contract gate: {deny}.\n{HOW_TO}")
+        return 2
+    except Exception as exc:  # fail closed: an installed gate never authorizes on its own error
+        sys.stderr.write(f"Blocked: Goal Contract gate failed closed ({type(exc).__name__}).\n{HOW_TO}")
+        return 2
 
 
 if __name__ == "__main__":

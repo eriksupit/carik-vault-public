@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for deepseek-adapter.py lifecycle translations."""
+from __future__ import annotations
+
 import json
 import os
 import shutil
@@ -15,12 +17,12 @@ ADAPTER = HOOKS_DIR / "deepseek-adapter.py"
 HOOKS_SRC = HOOKS_DIR
 
 def _make_isolated_vault(case: unittest.TestCase, adapter_name: str) -> Path:
-    """Temp vault holding only the adapter, its lib/, and incident-gate.py (never the live vault)."""
+    """Temp vault holding only the adapter, its lib/, vault-boundary-guard.py, and incident-gate.py (never the live vault)."""
     tmp = Path(tempfile.mkdtemp(prefix="carik_adapter_iso_"))
     case.addCleanup(shutil.rmtree, tmp, True)
     hooks = tmp / ".agents" / "hooks"
     hooks.mkdir(parents=True)
-    for name in (adapter_name, "incident-gate.py"):
+    for name in (adapter_name, "vault-boundary-guard.py", "incident-gate.py"):
         shutil.copy2(HOOKS_SRC / name, hooks / name)
     if (HOOKS_SRC / "lib").is_dir():
         shutil.copytree(HOOKS_SRC / "lib", hooks / "lib", ignore=shutil.ignore_patterns("__pycache__"))
@@ -85,6 +87,32 @@ def run_adapter(mode: str, payload: dict, env_extra: dict | None = None, vault: 
     return proc.returncode, parsed, proc.stderr
 
 
+class approved_contract:
+    """Record a temporary approved Goal Contract file for a unique session id; always removed."""
+
+    def __init__(self, scope: tuple = ("docs/",)):
+        import uuid
+
+        self.session_id = f"test-dsh-{uuid.uuid4().hex[:12]}"
+        self.path = VAULT_ROOT / ".agents" / "sessions" / "contracts" / f"{self.session_id}.md"
+        self.scope = scope
+
+    def __enter__(self) -> str:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["---", f"session_id: {self.session_id}", "revision: 1", "status: approved", "write_scope:"]
+        lines += [f"  - {item}" for item in self.scope]
+        lines += [
+            "---", "", "## Goal Contract", "",
+            "- **Objective:** Test", "- **Completion condition:** tests pass", "- **Evaluator:** unittest",
+            "- **Out of scope:** none", "- **Ultimate goal:** keep vault verified", "",
+        ]
+        self.path.write_text("\n".join(lines), encoding="utf-8")
+        return self.session_id
+
+    def __exit__(self, *_exc) -> None:
+        self.path.unlink(missing_ok=True)
+
+
 def stripped_env() -> dict:
     env = os.environ.copy()
     for marker in ("DSH_SESSION_ID", "DSH_HOME", "DSH_SESSION_JSONL"):
@@ -132,44 +160,33 @@ class TestDeepseekAdapter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             transcript_path = Path(tmp) / "transcript.jsonl"
             transcript_path.write_text(
-                json.dumps({"type": "user/message", "content": "tolong tulis dokumennya"}) + "\n",
+                json.dumps({"type": "assistant/message", "content": "## Goal Contract\n- **Objective:** x"}) + "\n",
                 encoding="utf-8",
             )
             payload = {
-                "session_id": "test-session-123",
+                "session_id": "test-dsh-no-contract",
                 "tool_name": "write",
                 "tool_input": {"file_path": str(VAULT_ROOT / "docs" / "test.md"), "content": "# Test"},
             }
             rc, out, _ = run_adapter("pre-tool", payload, env_extra={"DSH_SESSION_JSONL": str(transcript_path)})
             self.assertEqual(rc, 0)
             self.assertEqual(out.get("decision"), "deny")
-            self.assertIn("Goal Contract missing", out.get("reason", ""))
+            self.assertIn("no approved Goal Contract recorded", out.get("reason", ""))
 
-    def test_pre_tool_allows_write_with_goal_contract_in_transcript(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            transcript_path = Path(tmp) / "transcript.jsonl"
-            transcript_path.write_text(
-                json.dumps({
-                    "type": "assistant/message",
-                    "content": (
-                        "## Goal Contract\n"
-                        "- **Objective:** Test\n"
-                        "- **Completion condition:** tests pass\n"
-                        "- **Evaluator:** unittest\n"
-                        "- **Out of scope:** none\n"
-                        "- **Ultimate goal:** keep vault verified"
-                    ),
-                }) + "\n",
-                encoding="utf-8",
-            )
+    def test_pre_tool_allows_write_with_recorded_contract_file(self):
+        with approved_contract(scope=("docs/",)) as session_id:
             payload = {
-                "session_id": "test-session-123",
+                "session_id": session_id,
                 "tool_name": "write",
                 "tool_input": {"file_path": str(VAULT_ROOT / "docs" / "test.md"), "content": "# Test"},
             }
-            rc, out, _ = run_adapter("pre-tool", payload, env_extra={"DSH_SESSION_JSONL": str(transcript_path)})
+            rc, out, _ = run_adapter("pre-tool", payload)
             self.assertEqual(rc, 0)
             self.assertEqual(out.get("decision"), "allow")
+            payload["tool_input"]["file_path"] = str(VAULT_ROOT / "scripts" / "x.py")
+            rc, out, _ = run_adapter("pre-tool", payload)
+            self.assertEqual(out.get("decision"), "deny")
+            self.assertIn("outside the approved write_scope", out.get("reason", ""))
 
     def test_pre_tool_denies_broad_git_add(self):
         payload = {
@@ -218,7 +235,7 @@ class TestDeepseekAdapter(unittest.TestCase):
         self.assertEqual(out.get("decision"), "deny")
         self.assertIn("outside the vault", out.get("reason", ""))
 
-    def test_pre_tool_delegates_ordinary_external_write_to_user_approval(self):
+    def test_pre_tool_denies_ordinary_external_write_without_named_authorization(self):
         payload = {
             "session_id": "test-session-123",
             "tool_name": "write",
@@ -229,7 +246,50 @@ class TestDeepseekAdapter(unittest.TestCase):
         }
         rc, out, _ = run_adapter("pre-tool", payload)
         self.assertEqual(rc, 0)
-        self.assertEqual(out.get("decision"), "allow")
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn("VAULT_ALLOW_EXTERNAL", out.get("reason", ""))
+
+    def test_present_hook_that_cannot_run_denies(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("deepseek_adapter_runner", ADAPTER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        def _boom(*_a, **_k):
+            raise subprocess.TimeoutExpired(cmd="hook", timeout=30)
+
+        original = mod.subprocess.run
+        try:
+            mod.subprocess.run = _boom
+            res = mod.run_canonical_hook("goal-contract-gate.py", {"tool_name": "Write", "tool_input": {}})
+        finally:
+            mod.subprocess.run = original
+        self.assertIsNotNone(res, "a shipped hook that cannot run must not look like an absent hook")
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("fails closed", res.stderr)
+        self.assertIsNone(mod.run_canonical_hook("no-such-hook.py", {}))
+
+    def test_pre_tool_denies_when_boundary_guard_is_unavailable(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("deepseek_adapter_mod", ADAPTER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.run_canonical_hook = lambda *_args, **_kwargs: None
+        import io
+        from contextlib import redirect_stdout
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            mod.handle_pre_tool({
+                "session_id": "test-session-123",
+                "tool_name": "write",
+                "tool_input": {"file_path": str(VAULT_ROOT / "work" / "x.md"), "content": "x"},
+            })
+        out = json.loads(buf.getvalue())
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn("failing closed", out.get("reason", ""))
 
     def test_pre_tool_dispatches_discussion_intake_gate(self):
         with tempfile.TemporaryDirectory() as tmp:

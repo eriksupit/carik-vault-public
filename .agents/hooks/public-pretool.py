@@ -63,16 +63,45 @@ HARD_DENY_STDERR_MARKERS = (
     ".agents/sessions",
     "inline script",
     "dynamic variable or substitution",
+    "fails closed",
     "unrecognized tool",
     "called without valid target path",
     "runtime-managed artifact",
 )
+# Whole stderr line vault-boundary-guard.py emits (SENSITIVE_TARGET_HINT, stripped) when the
+# target it judged is sensitive; matched exactly so path text cannot trigger it.
+SENSITIVE_TARGET_HINT_LINE = "hint: sensitive target; hard-denied, never asked."
 
 RUNTIME_MANAGED_ARTIFACT_TOOLS = {"generate_image"}
+DATA_FIRMLINK_PREFIX = "/System/Volumes/Data"
 
 
 def _norm_case(s: str) -> str:
     return unicodedata.normalize("NFC", s).casefold()
+
+
+def _safe_expanduser_str(raw: str) -> str:
+    if raw == "~" or raw.startswith("~/"):
+        return os.path.expanduser(raw)
+    if raw.startswith("~"):
+        try:
+            expanded = os.path.expanduser(raw)
+            if expanded != raw:
+                return expanded
+        except (RuntimeError, KeyError):
+            pass
+    return raw
+
+
+def _strip_data_firmlink(path_str: str) -> str:
+    norm = posixpath.normpath(path_str.replace("\\", "/"))
+    low = _norm_case(norm)
+    prefix = _norm_case(DATA_FIRMLINK_PREFIX)
+    if low == prefix:
+        return "/"
+    if low.startswith(prefix + "/"):
+        return norm[len(DATA_FIRMLINK_PREFIX):]
+    return norm
 
 
 def _relative_to_norm(p: Path, base: Path) -> str | None:
@@ -276,7 +305,7 @@ _SHELL_SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\||\n")
 def _mentions_incident_routed_path(text: str, cwd: str = "") -> bool:
     """Lexically normalize like incident-gate.py (`~`, backslashes, cwd join, `.`/`..`, repeated
     slashes, case) and test for an incident-routed directory."""
-    raw = os.path.expanduser(text.strip()).replace("\\", "/")
+    raw = _safe_expanduser_str(text.strip()).replace("\\", "/")
     if not raw:
         return False
     joined = raw if raw.startswith("/") or not cwd else f"{cwd}/{raw}"
@@ -299,7 +328,7 @@ def _shell_mentions_incident_routed_path(command: str) -> bool:
         except ValueError:
             tokens = seg.split()
         if tokens and tokens[0] in ("cd", "pushd") and len(tokens) >= 2:
-            target = os.path.expanduser(tokens[1].strip("'\"")).replace("\\", "/")
+            target = _safe_expanduser_str(tokens[1].strip("'\"")).replace("\\", "/")
             cwd = posixpath.normpath(target if target.startswith("/") or not cwd else f"{cwd}/{target}")
             if _mentions_incident_routed_path(cwd):
                 return True
@@ -377,19 +406,32 @@ def _emit_antigravity(is_agy: bool, decision: str, reason: str | None = None) ->
     sys.stdout.write(json.dumps(out) + "\n")
 
 
+def _runtime_arg() -> str:
+    for arg in sys.argv[1:]:
+        if arg.startswith("--runtime="):
+            return arg.split("=", 1)[1].strip().lower()
+    return ""
+
+
 def _is_claude_code(is_agy: bool, raw_payload: dict) -> bool:
+    """Only Claude Code has a verified `ask` prompt. Generated hook files pass --runtime; without
+    it, require Claude Code's own CLAUDE_PROJECT_DIR (a `hook_event_name` field alone is not
+    evidence: other runtimes send it too), and an unidentified runtime gets no `ask`."""
+    runtime = _runtime_arg()
+    if runtime:
+        return runtime == "claude-code" and not is_agy
     if is_agy:
         return False
     if os.environ.get("CODEX_SANDBOX") or os.environ.get("CODEX_THREAD_ID") or raw_payload.get("harness") == "codex":
         return False
-    if os.environ.get("CLAUDE_PROJECT_DIR") or raw_payload.get("hook_event_name") == "PreToolUse":
-        return True
-    return False
+    return bool(os.environ.get("CLAUDE_PROJECT_DIR"))
 
 
 def _extract_offending_paths(vbg_stderr: str, canon_input: dict, persist: dict) -> list[str]:
     paths: list[str] = []
     for line in vbg_stderr.splitlines():
+        if line.startswith("  hint:"):
+            continue  # advisory text from the guard, never a path
         if line.startswith("  ") and line.strip():
             cand = line.strip()
             if cand not in paths:
@@ -412,11 +454,20 @@ def _extract_offending_paths(vbg_stderr: str, canon_input: dict, persist: dict) 
     return paths
 
 
+def _is_secret_env_name(name: str) -> bool:
+    """`.env` and every `.env.*` name except exactly `.env.example` (case-folded) hold secrets."""
+    name_norm = _norm_case(name)
+    return name_norm == ".env" or (name_norm.startswith(".env.") and name_norm != ".env.example")
+
+
 def _is_sensitive_external_path(path_str: str) -> bool:
+    # The literal name counts too: trailing `.`, `,`, quotes or spaces are part of the real filename.
+    if _is_secret_env_name(Path(path_str).name):
+        return True
     raw = path_str.strip().strip("'\"")
     if not raw:
         return False
-    expanded = Path(raw).expanduser()
+    expanded = Path(_safe_expanduser_str(raw))
     lexical = Path(os.path.abspath(expanded if expanded.is_absolute() else ROOT_PAKET / expanded))
     try:
         resolved = lexical.resolve()
@@ -429,9 +480,15 @@ def _is_sensitive_external_path(path_str: str) -> bool:
     sens_dirs_norm = tuple(_norm_case(d) for d in SENSITIVE_HOME_DIRS)
     sens_files_norm = frozenset(_norm_case(f) for f in SENSITIVE_HOME_FILES)
 
-    for p in (lexical, resolved):
-        name_norm = _norm_case(p.name)
-        if name_norm == ".env" or name_norm.startswith(".env."):
+    candidates: list[Path] = []
+    for base_p in (lexical, resolved):
+        candidates.append(base_p)
+        stripped = Path(_strip_data_firmlink(base_p.as_posix()))
+        if stripped != base_p:
+            candidates.append(stripped)
+
+    for p in candidates:
+        if _is_secret_env_name(p.name):
             return True
         if ".agents/allow-external" in _norm_case(p.as_posix()):
             return True
@@ -450,19 +507,49 @@ def _is_sensitive_external_path(path_str: str) -> bool:
     return False
 
 
+def _is_runtime_owned_artifact(path_str: str) -> bool:
+    """Antigravity's own brain artifact stores under the user home (SAFE_HOME_SUBDIRS); the
+    resolved path must stay inside a store too, so a planted symlink cannot redirect a write."""
+    lexical = Path(os.path.abspath(_safe_expanduser_str(path_str.strip().strip("'\""))))
+    try:
+        resolved = lexical.resolve()
+    except (OSError, RuntimeError):
+        return False
+    safe_subs_norm = tuple(_norm_case(sub) for sub in SAFE_HOME_SUBDIRS)
+
+    def _inside_store(p: Path) -> bool:
+        for home in (Path(os.path.abspath(Path.home())), Path.home().resolve()):
+            rel = _relative_to_norm(p, home)
+            if rel and any(rel == sub or rel.startswith(sub + "/") for sub in safe_subs_norm):
+                return True
+        return False
+
+    return _inside_store(lexical) and _inside_store(resolved)
+
+
 def _is_hard_deny_boundary(vbg_stderr: str, offending: list[str]) -> bool:
     lowered = vbg_stderr.lower()
     if any(marker in lowered for marker in HARD_DENY_STDERR_MARKERS):
+        return True
+    if any(line.strip() == SENSITIVE_TARGET_HINT_LINE for line in vbg_stderr.splitlines()):
         return True
     if not offending:
         return True
     return any(_is_sensitive_external_path(p) for p in offending)
 
 
-def _emit_claude_ask(offending: list[str]) -> None:
+NO_VERIFIED_APPROVAL = (
+    "This runtime has no verified approval prompt, so the boundary is denied instead of asked. "
+    "To authorize this exact destination, the owner adds it to .agents/allow-external or exports "
+    "VAULT_ALLOW_EXTERNAL before starting the runtime."
+)
+
+
+def _emit_claude_ask(offending: list[str], executes: bool = False) -> None:
     target_label = ", ".join(offending[:3])
+    action = "menjalankan script" if executes else "menulis ke folder"
     reason = (
-        f"Agen ingin menulis ke folder di luar Carik Vault ({target_label}). "
+        f"Agen ingin {action} di luar Carik Vault ({target_label}). "
         "Klik Allow jika Anda mengizinkan tindakan ini."
     )
     out = {
@@ -610,7 +697,7 @@ def _unresolved_vault_root() -> str:
 
     fallback = str(ROOT_PAKET)
     for cand in raw_candidates:
-        abs_cand = os.path.abspath(os.path.expanduser(cand))
+        abs_cand = os.path.abspath(_safe_expanduser_str(cand))
         try:
             if Path(abs_cand).resolve() == ROOT_PAKET:
                 if abs_cand != fallback:
@@ -627,22 +714,29 @@ def _run_guard(script_name: str, canonical_payload: dict) -> subprocess.Complete
     env.setdefault("AGENT_PROJECT_DIR", str(ROOT_PAKET))
     if script_name == "incident-gate.py":
         env["CARIK_VAULT_ROOT"] = _unresolved_vault_root()
-    return subprocess.run(
-        [sys.executable, "-B", str(script_path)],
-        input=json.dumps(canonical_payload),
-        text=True,
-        capture_output=True,
-        cwd=ROOT_PAKET,
-        env=env,
-        timeout=30,
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            [sys.executable, "-B", str(script_path)],
+            input=json.dumps(canonical_payload),
+            text=True,
+            capture_output=True,
+            cwd=ROOT_PAKET,
+            env=env,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        # A guard that cannot run or times out must never let the call through (exit 1 would be
+        # non-blocking in Claude Code); the message carries the "fails closed" hard-deny marker.
+        return subprocess.CompletedProcess(
+            [script_name], 2, "", f"Blocked: {script_name} could not run or timed out; this fails closed.\n"
+        )
 
 
 def _resolve_inside_root(file_path: str) -> Path | None:
     if not file_path:
         return None
-    expanded = Path(file_path).expanduser()
+    expanded = Path(_safe_expanduser_str(file_path))
     p = expanded if expanded.is_absolute() else ROOT_PAKET / expanded
     try:
         resolved = p.resolve()
@@ -787,8 +881,12 @@ def main() -> int:
         sys.stderr.write(f"{reason}\n")
         _emit_antigravity(is_agy, "deny", reason)
         return 2
-    canonical_payload = {"tool_name": canon_tool, "tool_input": canon_input}
+    canonical_payload: dict[str, object] = {"tool_name": canon_tool, "tool_input": canon_input}
+    for meta_key in ("session_id", "agent_id", "agent_type"):
+        if meta_key in raw_payload:
+            canonical_payload[meta_key] = raw_payload[meta_key]
     claude_ask_targets: list[str] | None = None
+    claude_ask_executes = False
 
     # (a) vault-boundary-guard.py (2-layer external boundary)
     vbg = _run_guard("vault-boundary-guard.py", canonical_payload)
@@ -802,6 +900,14 @@ def main() -> int:
             return 2
         if _is_claude_code(is_agy, raw_payload):
             claude_ask_targets = offending
+            claude_ask_executes = "EXECUTES a script" in vbg.stderr
+        elif is_agy and offending and all(_is_runtime_owned_artifact(p) for p in offending):
+            pass  # Antigravity's own brain artifact stores stay writable (SAFE_HOME_SUBDIRS)
+        else:
+            reason = (vbg.stderr.strip() + "\n" + NO_VERIFIED_APPROVAL).strip()
+            sys.stderr.write(reason + "\n")
+            _emit_antigravity(is_agy, "deny", reason)
+            return 2
 
     # (b) git-scope-guard.py — auto-dormant when ROOT_PAKET/.git is absent
     if (ROOT_PAKET / ".git").exists() and canon_tool == "Bash" and canon_input.get("command"):
@@ -868,7 +974,7 @@ def main() -> int:
             sys.stderr.write(f"{wl}\n")
 
     if claude_ask_targets is not None:
-        _emit_claude_ask(claude_ask_targets)
+        _emit_claude_ask(claude_ask_targets, claude_ask_executes)
         return 0
 
     _emit_antigravity(is_agy, "allow")

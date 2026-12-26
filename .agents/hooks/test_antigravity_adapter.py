@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for antigravity-adapter.py lifecycle translations."""
+from __future__ import annotations
+
 import json
 import os
 import shutil
@@ -15,12 +17,12 @@ ADAPTER = HOOKS_DIR / "antigravity-adapter.py"
 HOOKS_SRC = HOOKS_DIR
 
 def _make_isolated_vault(case: unittest.TestCase, adapter_name: str) -> Path:
-    """Temp vault holding only the adapter, its lib/, and incident-gate.py (never the live vault)."""
+    """Temp vault holding only the adapter, its lib/, vault-boundary-guard.py, and incident-gate.py (never the live vault)."""
     tmp = Path(tempfile.mkdtemp(prefix="carik_adapter_iso_"))
     case.addCleanup(shutil.rmtree, tmp, True)
     hooks = tmp / ".agents" / "hooks"
     hooks.mkdir(parents=True)
-    for name in (adapter_name, "incident-gate.py"):
+    for name in (adapter_name, "vault-boundary-guard.py", "incident-gate.py"):
         shutil.copy2(HOOKS_SRC / name, hooks / name)
     if (HOOKS_SRC / "lib").is_dir():
         shutil.copytree(HOOKS_SRC / "lib", hooks / "lib", ignore=shutil.ignore_patterns("__pycache__"))
@@ -137,7 +139,9 @@ class TestAntigravityAdapter(unittest.TestCase):
         self.assertEqual(out.get("decision"), "deny")
         self.assertIn("outside the vault", out.get("reason", ""))
 
-    def test_pre_tool_delegates_ordinary_external_write_to_native_approval(self):
+    def test_pre_tool_denies_ordinary_external_write_without_named_authorization(self):
+        # Antigravity has no verified blocking approval prompt for hook decisions, so an
+        # ordinary external destination needs explicit naming in .agents/allow-external.
         payload = {
             "conversationId": "test-session-123",
             "toolCall": {
@@ -150,7 +154,74 @@ class TestAntigravityAdapter(unittest.TestCase):
         }
         rc, out, _ = run_adapter("pre-tool", payload)
         self.assertEqual(rc, 0)
-        self.assertEqual(out.get("decision"), "allow")
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn(".agents/allow-external", out.get("reason", ""))
+
+    def test_pre_tool_still_allows_antigravity_brain_artifacts(self):
+        payload = {
+            "conversationId": "test-session-123",
+            "toolCall": {
+                "name": "write_to_file",
+                "args": {
+                    "TargetFile": str(Path.home() / ".gemini" / "antigravity" / "brain" / "c1" / "plan.md"),
+                    "CodeContent": "# plan",
+                },
+            },
+        }
+        rc, out, _ = run_adapter("pre-tool", payload)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.get("decision"), "allow", out)
+
+    def test_pre_tool_denies_relative_external_script_execution(self):
+        payload = {
+            "conversationId": "test-session-123",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "python3 ../../.claude/skills/x/run.py"}},
+        }
+        rc, out, _ = run_adapter("pre-tool", payload)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn("EXECUTES a script outside the vault", out.get("reason", ""))
+
+    def test_present_hook_that_cannot_run_denies(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("agy_adapter_runner", ADAPTER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        def _boom(*_a, **_k):
+            raise subprocess.TimeoutExpired(cmd="hook", timeout=30)
+
+        original = mod.subprocess.run
+        try:
+            mod.subprocess.run = _boom
+            res = mod.run_canonical_hook("goal-contract-gate.py", {"tool_name": "Write", "tool_input": {}})
+        finally:
+            mod.subprocess.run = original
+        self.assertIsNotNone(res)
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("fails closed", res.stderr)
+        self.assertIsNone(mod.run_canonical_hook("no-such-hook.py", {}))
+
+    def test_pre_tool_denies_when_boundary_guard_is_unavailable(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("agy_adapter_guardless", ADAPTER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.run_canonical_hook = lambda *_args, **_kwargs: None
+        import io
+        from contextlib import redirect_stdout
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            mod.handle_pre_tool({
+                "conversationId": "test-session-123",
+                "toolCall": {"name": "write_to_file", "args": {"TargetFile": str(VAULT_ROOT / "work" / "x.md"), "CodeContent": "x"}},
+            })
+        out = json.loads(buf.getvalue())
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn("failing closed", out.get("reason", ""))
 
     def test_pre_tool_allows_read_outside_user_path(self):
         payload = {
@@ -182,7 +253,7 @@ class TestAntigravityAdapter(unittest.TestCase):
             rc, out, _ = run_adapter("pre-tool", payload)
             self.assertEqual(rc, 0)
             self.assertEqual(out.get("decision"), "deny")
-            self.assertIn("Goal Contract missing", out.get("reason", ""))
+            self.assertIn("no approved Goal Contract recorded", out.get("reason", ""))
 
     def test_pre_tool_does_not_record_view_file_as_skill_invocation(self):
         session_id = "test-telemetry-session"
@@ -378,6 +449,10 @@ PREVIEW = (
     "Ringkasan.\n```text\nSUMMARY-FIRST PREVIEW path=\"docs/design/x.md\" operation=\"create\"\n"
     "# X\nIsi.\n```\n"
 )
+VALID_CONTRACT_TEXT = (
+    "## Goal Contract\n- **Objective:** x\n- **Completion condition:** x\n- **Evaluator:** x\n"
+    "- **Out of scope:** x\n- **Ultimate goal:** x\n"
+)
 
 
 class TestAntigravityTranscriptResolution(unittest.TestCase):
@@ -410,8 +485,18 @@ class TestAntigravityTranscriptResolution(unittest.TestCase):
         (self.logs / "transcript_full.jsonl").write_text(rows(assistant_text), encoding="utf-8")
         (self.logs / "transcript.jsonl").write_text(rows(assistant_text[:20]), encoding="utf-8")
 
-    def test_pre_tool_goal_contract_gate_reads_resolved_transcript(self):
-        self.write_session(PREVIEW, "ya, lanjut")
+    def write_contract(self, scope: tuple = ("docs/", "scripts/")) -> None:
+        path = self.root / ".agents" / "sessions" / "contracts" / f"{CONVERSATION_ID}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["---", f"session_id: {CONVERSATION_ID}", "revision: 1", "status: approved", "write_scope:"]
+        lines += [f"  - {item}" for item in scope]
+        lines += ["---", "", "## Goal Contract", "", "- **Objective:** x", "- **Completion condition:** x",
+                  "- **Evaluator:** x", "- **Out of scope:** x", "- **Ultimate goal:** x", ""]
+        path.write_text("\n".join(lines), encoding="utf-8")
+
+    def test_pre_tool_goal_contract_gate_ignores_transcript_and_reads_contract_file(self):
+        # A contract present only in the resolved transcript authorizes nothing.
+        self.write_session(VALID_CONTRACT_TEXT, "ya, lanjut")
         payload = {
             "conversationId": CONVERSATION_ID,
             "toolCall": {"name": "write_to_file", "args": {"TargetFile": str(self.root / "docs" / "x.md"), "CodeContent": "# X"}},
@@ -419,7 +504,10 @@ class TestAntigravityTranscriptResolution(unittest.TestCase):
         rc, out, _ = run_adapter("pre-tool", payload, self.env)
         self.assertEqual(rc, 0)
         self.assertEqual(out.get("decision"), "deny")
-        self.assertIn("Goal Contract missing", out.get("reason", ""))
+        self.assertIn("no approved Goal Contract recorded", out.get("reason", ""))
+        self.write_contract()
+        rc, out, _ = run_adapter("pre-tool", payload, self.env)
+        self.assertEqual(out.get("decision"), "allow", out)
 
     def test_conversation_id_cannot_escape_brain_dir(self):
         self.write_session(PREVIEW, "ya, lanjut")
@@ -454,7 +542,11 @@ class TestAntigravityTranscriptResolution(unittest.TestCase):
         rc, out, _ = run_adapter("pre-tool", payload, self.env)
         self.assertEqual(rc, 0)
         self.assertEqual(out.get("decision"), "deny")
-        self.assertIn("Goal Contract missing", out.get("reason", ""))
+        self.assertIn("no approved Goal Contract recorded", out.get("reason", ""))
+        self.write_contract(scope=("docs/",))
+        rc, out, _ = run_adapter("pre-tool", payload, self.env)
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn("outside the approved write_scope", out.get("reason", ""))
 
     def test_stop_advisory_persisted_and_injected_on_next_pre_invocation(self):
         import importlib.util

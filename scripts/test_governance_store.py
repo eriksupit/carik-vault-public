@@ -1066,6 +1066,32 @@ class WaveAT1IncidentAndLockTest(unittest.TestCase):
         )
         self.assertIn("INVALID_RECURRENCE_REF", self.cli("check-incidents", ok=False).stdout)
 
+    def test_duplicate_recurrence_value_within_one_record_fails_closed(self) -> None:
+        inc_dir = self.root / ".agents/incidents"
+        inc_dir.mkdir(parents=True)
+
+        def record(when_lines: str) -> str:
+            return (
+                "---\nid: INC-0001\nstatus: active\ntrigger_class: rule_only\n---\n\n# Dup rec\n\n"
+                f"## WHEN\n\nA recurring mistake occurs.\n{when_lines}\n## DO\n\nD\n\n## VERIFY\n\nV\n"
+            )
+
+        target = inc_dir / "INC-0001-dup-rec.md"
+        # Distinct Recurrence: values stay allowed.
+        target.write_text(
+            record("Occurrence: 2026-12-16 s1\nRecurrence: 2026-12-17 s2\nRecurrence: 2026-12-17 s3\n"),
+            encoding="utf-8",
+        )
+        self.cli("refresh-incidents")
+        self.assertNotIn("RECURRENCE_REF", self.cli("check-incidents").stdout)
+
+        # The same value twice (equal after stripping surrounding whitespace) fails closed.
+        target.write_text(
+            record("Occurrence: 2026-12-16 s1\nRecurrence: 2026-12-17 s2\nRecurrence:   2026-12-17 s2  \n"),
+            encoding="utf-8",
+        )
+        self.assertIn("DUPLICATE_RECURRENCE_REF", self.cli("check-incidents", ok=False).stdout)
+
 
 class WaveAT2DebtArchiveTest(unittest.TestCase):
     def setUp(self) -> None:

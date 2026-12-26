@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -33,8 +34,9 @@ NEW_SUFFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})--(.+)$")
 LEGACY_SUFFIX_RE = re.compile(r"^(.+)-(\d{4}-\d{2}-\d{2})-(\d{6})$")
 TERMINAL_STATUSES = frozenset({"completed", "superseded", "archived"})
 PRIORITY_RANKS = {"low": 0, "normal": 1, "high": 2}
-BRANCH_FIELD_RE = re.compile(r"\*\*Branch:\*\*[ \t]*([^|\r\n]*)")
-BRANCH_QUOTES = "`'\"\u2018\u2019\u201c\u201d"
+BRANCH_FIELD_RE = re.compile(r"\*\*Branch:\*\*[ \t]*([^\r\n]*)")
+BRANCH_QUOTE_PAIRS = (("`", "`"), ("'", "'"), ("\"", "\""), ("\u2018", "\u2019"), ("\u201c", "\u201d"))
+BRANCH_MALFORMED_CHARS = frozenset("()`")
 
 
 class ResolutionError(Exception):
@@ -224,17 +226,43 @@ def validate_handoff_frontmatter(text: str, label: str) -> dict[str, str]:
     return {"status": status, "priority": priority}
 
 
-def expected_branch(handoff_text: str) -> str | None:
-    """Return the handoff's `**Branch:**` value, or None when absent, empty, `n/a`, or a `<placeholder>`."""
+def expected_branch(handoff_text: str, label: str) -> str | None:
+    """Return the handoff's exact `**Branch:**` value, or None when absent, empty, `n/a`, or a `<placeholder>`.
+
+    A value opening with a backtick or quote runs to the matching closer on that line, so a
+    `|` inside it belongs to the name (Git allows `|`; such names must be wrapped). Otherwise
+    the value runs to the next `|` or end of line. Surrounding whitespace and ONE pair of
+    surrounding backticks or quotes are removed, nothing else. A value that still carries
+    whitespace, `(`, `)`, or a backtick (including text after the closing quote) is
+    malformed metadata, never guessed at.
+    """
     match = BRANCH_FIELD_RE.search(handoff_text)  # first line carrying **Branch:** wins
     if not match:
         return None  # legacy package without a Branch field
-    value = match.group(1).strip().strip(BRANCH_QUOTES).strip()
-    # Branch names never contain spaces: keep the first token and drop notes like "(pushed)".
-    tokens = value.split()
-    value = tokens[0].strip(BRANCH_QUOTES) if tokens else ""
-    if not value or value.lower() == "n/a" or value.startswith("<"):
+    rest = match.group(1)
+    raw = rest.split("|", 1)[0].strip()
+    value = raw
+    trailing_text = False
+    for opener, closer in BRANCH_QUOTE_PAIRS:
+        if not rest.startswith(opener):
+            continue
+        end = rest.find(closer, len(opener))
+        if end == -1:
+            break  # unclosed quote: keep the pipe-bounded raw value, judged below
+        tail = rest[end + len(closer) :].split("|", 1)[0]
+        raw = (rest[: end + len(closer)] + tail).strip()
+        value = rest[len(opener) : end]
+        trailing_text = bool(tail.strip())  # e.g. "`feat/x` (pushed)"
+        break
+    if not trailing_text and (
+        not value or value.lower() == "n/a" or (value.startswith("<") and value.endswith(">"))
+    ):
         return None
+    if trailing_text or any(char.isspace() or char in BRANCH_MALFORMED_CHARS for char in value):
+        raise ResolutionError(
+            f"HANDOFF_BRANCH_MALFORMED: {label} has **Branch:** value '{raw}'; "
+            "write the exact branch name, or n/a for a detached or branchless session"
+        )
     return value
 
 
@@ -247,7 +275,7 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
 
 def check_branch(root: Path, handoff_text: str, label: str) -> None:
     """Refuse to resume when the handoff names a branch other than the one checked out."""
-    expected = expected_branch(handoff_text)
+    expected = expected_branch(handoff_text, label)
     if expected is None or shutil.which("git") is None:
         return
     inside = _git(root, "rev-parse", "--is-inside-work-tree")
@@ -260,7 +288,7 @@ def check_branch(root: Path, handoff_text: str, label: str) -> None:
     if name != expected:
         shown = name or "(detached HEAD)"
         other = _worktree_for_branch(root, expected)
-        hint = f"cd {other}" if other else f"git checkout {expected}"
+        hint = f"cd {shlex.quote(other)}" if other else f"git checkout {shlex.quote(expected)}"
         raise ResolutionError(
             f"BRANCH_MISMATCH: {label} expects branch '{expected}' but current branch is '{shown}'; recover with: {hint}"
         )
