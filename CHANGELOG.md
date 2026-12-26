@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2026-12-24
+updated: 2026-12-26
 type: documentation
 status: active
 tags:
@@ -18,14 +18,25 @@ This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored 
 
 ## [Unreleased]
 
-- Fixed `DEBT-0027` boundary-guard and goal-contract-gate hardening:
-  - Codified the owner-approved `accidental-crossing guard` threat-model contract (in-contract accidental boundary crossings vs out-of-contract adversarial shell evasions owned by Tier 1 OS isolation `sandbox-exec`) in `.agents/hooks/vault-boundary-guard.py`, `AGENTS.md`, `profiles/app-build/templates/AGENTS.md`, and `work/build/carik-source/AGENTS.md`.
-  - Replaced transcript-based goal authorization with file-based `.agents/sessions/contracts/<session_id>.md` verification in `.agents/hooks/goal-contract-gate.py`, completing `_expand_cd_destination` (`cd "$CLAUDE_PROJECT_DIR/..."`, `cd ~/...`, conditional/pipeline/subshell `cd`, unknown `cd`) and absolute vault-root alias resolution (symlinks and macOS `/System/Volumes/Data` firmlink).
-  - Hardened `.agents/hooks/brain-lease-guard.py` and `.agents/hooks/vault-boundary-guard.py` against non-canonical, symlinked, and `cd`-rebased delegated writes to `.agents/sessions/contracts/` across all session states.
-  - Closed Round-4 in-contract findings in `.agents/hooks/vault-boundary-guard.py` and `.agents/hooks/public-pretool.py`: macOS `/System/Volumes/Data` firmlink normalization, `git diff --output` write detection, space-containing external paths in `git -C`/`clone`/`worktree`, safe tilde handling (`HEAD~1`, `~5%`, `~nosuchuser/x`), single-quoted `git commit -m "$(cat <<'EOF'...)"` message tolerance without a heredoc parser, and hard-denying mutating `git config --global` (`~/.gitconfig`) while preserving read-only queries.
-  - Allowed writes to files named exactly `.env.example` (owner decision); every other `.env` / `.env.*` name stays hard-denied, including symlinks resolving to `.env`, `cd`-rebased redirects, and names with trailing `.`, `,`, quote, or space characters. The guard now marks sensitive denials with a dedicated hint line that `public-pretool.py` treats as a hard deny instead of a Claude Code `ask`.
-  - Rebuilt sterile `work/build/carik-vault-release.zip` deterministically with updated member delta pins in `scripts/test_assemble_carik.py`.
-- Fixed `DEBT-0017` Codex CLI (`v0.178.0` / `v0.179.0`) `UserPromptSubmit` and `Stop` hook JSON schema mismatch in `.agents/hooks/codex-adapter.py` by projecting child hook stdout strictly onto the Codex wire schemas (dropping unknown fields such as `status`/`session_id`/`turn`, enforcing `hookEventName: "UserPromptSubmit"` and non-empty block reasons, and falling back to `{}` on malformed object/array-like `UserPromptSubmit` output on success and non-object `Stop` output) while keeping Claude Code, Gemini CLI, Antigravity, and DeepSeek hooks unchanged.
+## [0.9.5] - 2026-12-26
+
+- **Baseline:** `main` @ `864db37` (tag `v0.9.4` @ `3f9cb05`).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Restored Python 3.9 compatibility of `.agents/hooks/interview_session_store.py` (copied into spawned and updated `app-build` vaults) by replacing the Python 3.11+ `datetime.UTC` import with `timezone.utc`.
+  - Hard-denied writes into any directory named `.env` or `.env.*` in `.agents/hooks/vault-boundary-guard.py` and `.agents/hooks/public-pretool.py`. This covers parent directories and directory targets such as `cp README.md .env.example/`, an existing `.env.example` directory, or a `mkdir` operand: a `.env.example` directory is not the exempt file. Only a regular file named exactly `.env.example` stays writable.
+  - A sensitive target anywhere in a Bash command now hard-denies the whole call, whatever the segment order, instead of the guard stopping at an earlier ordinary external path that Claude Code would turn into an `ask`.
+  - Fixed `DEBT-0027` boundary-guard and goal-contract-gate hardening:
+    - Codified the owner-approved `accidental-crossing guard` threat-model contract (in-contract accidental boundary crossings vs out-of-contract adversarial shell evasions owned by Tier 1 OS isolation `sandbox-exec`) in `.agents/hooks/vault-boundary-guard.py`, `AGENTS.md`, `profiles/app-build/templates/AGENTS.md`, and `work/build/carik-source/AGENTS.md`.
+    - Replaced transcript-based goal authorization with file-based `.agents/sessions/contracts/<session_id>.md` verification in `.agents/hooks/goal-contract-gate.py`, completing `_expand_cd_destination` (`cd "$CLAUDE_PROJECT_DIR/..."`, `cd ~/...`, conditional/pipeline/subshell `cd`, unknown `cd`) and absolute vault-root alias resolution (symlinks and macOS `/System/Volumes/Data` firmlink).
+    - Hardened `.agents/hooks/brain-lease-guard.py` and `.agents/hooks/vault-boundary-guard.py` against non-canonical, symlinked, and `cd`-rebased delegated writes to `.agents/sessions/contracts/` across all session states.
+    - Closed Round-4 in-contract findings in `.agents/hooks/vault-boundary-guard.py` and `.agents/hooks/public-pretool.py`: macOS `/System/Volumes/Data` firmlink normalization, `git diff --output` write detection, space-containing external paths in `git -C`/`clone`/`worktree`, safe tilde handling (`HEAD~1`, `~5%`, `~nosuchuser/x`), single-quoted `git commit -m "$(cat <<'EOF'...)"` message tolerance without a heredoc parser, and hard-denying mutating `git config --global` (`~/.gitconfig`) while preserving read-only queries.
+    - Allowed writes to files named exactly `.env.example` (owner decision); every other `.env` / `.env.*` name stays hard-denied, including symlinks resolving to `.env`, `cd`-rebased redirects, and names with trailing `.`, `,`, quote, or space characters. The guard now marks sensitive denials with a dedicated hint line that `public-pretool.py` treats as a hard deny instead of a Claude Code `ask`.
+    - Rebuilt sterile `work/build/carik-vault-release.zip` deterministically with updated member delta pins in `scripts/test_assemble_carik.py`.
+  - Fixed `DEBT-0017` Codex CLI (`v0.178.0` / `v0.179.0`) `UserPromptSubmit` and `Stop` hook JSON schema mismatch in `.agents/hooks/codex-adapter.py` by projecting child hook stdout strictly onto the Codex wire schemas (dropping unknown fields such as `status`/`session_id`/`turn`, enforcing `hookEventName: "UserPromptSubmit"` and non-empty block reasons, and falling back to `{}` on malformed object/array-like `UserPromptSubmit` output on success and non-object `Stop` output) while keeping Claude Code, Gemini CLI, Antigravity, and DeepSeek hooks unchanged.
+- **Compatibility / Migration:**
+  - Existing `0.9.4` child vaults upgrade cleanly to `0.9.5`; no manual steps are needed.
+  - Writes into `.env` / `.env.*` directories, including a `.env.example` directory, are now hard-denied. Keep example settings in a regular `.env.example` file.
 
 ## [0.9.4] - 2026-12-22
 

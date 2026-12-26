@@ -1391,6 +1391,77 @@ class TestPublicPretool(unittest.TestCase):
                         with self.subTest(target=target, tool=tool_name, mode=mode):
                             self.assertEqual(res.returncode, 2, res.stdout.decode("utf-8", "replace"))
 
+    def test_env_named_parent_directory_hard_denied(self) -> None:
+        synth_home = "/Users/carik-review-synthetic"
+        demo_dir = f"{synth_home}/Documents/demo"
+        for rel, expected in (
+            (".env/x", 2),
+            ("sub/.env.local/foo", 2),
+            (".env.example/secret", 2),
+            (".ENV.Example/secret", 2),
+            (".environment/notes.md", 0),
+        ):
+            for base, extra_env in (
+                ("work/demo", {}),
+                (demo_dir, {"HOME": synth_home, "VAULT_ALLOW_EXTERNAL": demo_dir}),
+            ):
+                target = f"{base}/{rel}"
+                patch = f"*** Begin Patch\n*** Add File: {target}\n+X=1\n*** End Patch\n"
+                for tool_name, tool_input, agy_call in (
+                    ("Write", {"file_path": target, "content": "X=1"},
+                     {"name": "write_to_file", "args": {"TargetFile": target, "CodeContent": "X=1"}}),
+                    ("Bash", {"command": f"echo X=1 > {target}"},
+                     {"name": "run_command", "args": {"CommandLine": f"echo X=1 > {target}"}}),
+                    ("apply_patch", {"patch": patch},
+                     {"name": "write_to_file", "args": {"TargetFile": target, "CodeContent": "X=1"}}),
+                ):
+                    for mode, res in self._env_example_modes(tool_name, tool_input, agy_call, extra_env):
+                        with self.subTest(target=target, tool=tool_name, mode=mode):
+                            self.assertEqual(res.returncode, expected, res.stdout.decode("utf-8", "replace"))
+                            if expected == 2:
+                                self.assertNotIn(b'"ask"', res.stdout)
+
+    def test_env_example_directory_target_hard_denied_file_allowed(self) -> None:
+        synth_home = "/Users/carik-review-synthetic"
+        demo_dir = f"{synth_home}/Documents/demo"
+        (self.tmp / "work" / "existing" / ".env.example").mkdir(parents=True)
+        auth = {"HOME": synth_home, "VAULT_ALLOW_EXTERNAL": demo_dir}
+        for command, extra_env, expected in (
+            ("cp README.md .env.example/", {}, 2),
+            ("cp README.md work/demo/.env.example/", {}, 2),
+            ("echo X=1 > work/demo/.env.example/", {}, 2),
+            (f"cp README.md {demo_dir}/.env.example/", auth, 2),
+            ("cp README.md work/existing/.env.example", {}, 2),
+            ("mkdir -p work/demo/.env.example", {}, 2),
+            ("mkdir -p work/demo/.env.example && cp README.md work/demo/.env.example", {}, 2),
+            (f"mkdir -p {demo_dir}/.env.example && cp README.md {demo_dir}/.env.example", auth, 2),
+            ("mkdir -p work/demo/examples", {}, 0),
+            ("cp README.md work/demo/.env.example", {}, 0),
+            (f"cp README.md {demo_dir}/.env.example", auth, 0),
+        ):
+            agy_call = {"name": "run_command", "args": {"CommandLine": command}}
+            for mode, res in self._env_example_modes("Bash", {"command": command}, agy_call, extra_env):
+                with self.subTest(command=command, mode=mode):
+                    self.assertEqual(res.returncode, expected, res.stdout.decode("utf-8", "replace"))
+                    if expected == 2:
+                        self.assertNotIn(b'"ask"', res.stdout)
+                        self.assertIn(b"sensitive target", res.stderr)
+
+    def test_sensitive_target_wins_over_earlier_ordinary_external_path(self) -> None:
+        other = "/Users/carik-review-synthetic/Documents/other/z"
+        for sensitive in (".env.example/x", "work/demo/.env.local"):
+            for command in (
+                f"echo x > {other} && echo x > {sensitive}",
+                f"echo x > {sensitive} && echo x > {other}",
+                f"cp README.md {other} && cp README.md {sensitive}",
+            ):
+                agy_call = {"name": "run_command", "args": {"CommandLine": command}}
+                for mode, res in self._env_example_modes("Bash", {"command": command}, agy_call):
+                    with self.subTest(command=command, mode=mode):
+                        self.assertEqual(res.returncode, 2, res.stdout.decode("utf-8", "replace"))
+                        self.assertNotIn(b'"ask"', res.stdout)
+                        self.assertIn(b"sensitive target", res.stderr)
+
     def test_remediation_m3_delegated_identity_preserved_by_public_pretool(self) -> None:
         for env_ov in (
             {"CLAUDE_PROJECT_DIR": str(self.tmp)},
