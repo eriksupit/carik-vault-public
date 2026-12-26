@@ -8,42 +8,34 @@ description: >-
 
 ## Purpose
 
-Act as an emergency brake before execution whenever an owner instruction contains ambiguity, vague references, unclear boundaries, or conflicts with an active contract. Bound directly to `anti-sycophancy` and `recommend`: never guess silently and never hand back an unguided option menu.
+Halt mutating work when an instruction is ambiguous, missing an owner-private target, or conflicting with a contract. Aligned with `anti-sycophancy` and `recommend`: never guess silently, never emit unguided choice menus, and always close declaratively.
 
 ## Procedure
 
-1. **Detect ambiguity triggers.** Check the request against five conditions: (a) two or more equally plausible technical readings, (b) vague object reference ("that file", "clean this up"), (c) unclear blast radius (local vs repo-wide, additive vs destructive), (d) conflict with prior rules or decisions, or (e) unverified tool/schema assumptions.
-2. **Halt all state mutation.** If even one trigger fires, hold every file edit, deletion, or system mutation. Read-only inspection to narrow the ambiguity remains permitted.
-3. **Admit confusion plainly and specifically.** State openly that the instruction is ambiguous, point to the exact word, file, or boundary causing doubt, and explain why multiple readings exist.
-4. **Ask the deciding question and issue one recommended direction.**
-   - When only an owner-private fact is missing (such as a preference or target file), ask one brief deciding question.
-   - When proposing a working interpretation or solution path, apply `recommend` and `anti-sycophancy`: commit to **one best recommended interpretation**, stating the concrete action, upside, risk/trade-off, and why it beats the competing reading (mention the competing reading once as context, never as an unguided choice menu).
-5. **Hold execution with a declarative closer.** Use this concise structure (in the owner's active language):
+1. **Detect ambiguity triggers.** Check five conditions: (a) multiple plausible technical readings, (b) vague object reference (`"that file"`, `"clean this up"`), (c) unclear blast radius (local vs. repo-wide, additive vs. destructive), (d) conflict with prior rules/decisions, or (e) unverified tool/schema assumptions.
+2. **Halt all mutations.** If any trigger fires, run zero file edits, deletions, or mutating commands; read-only inspection remains allowed.
+3. **Admit confusion and ask or recommend (precedence with `anti-sycophancy`).** Name the exact unclear phrase, file, or boundary and why evidence cannot resolve it:
+   - **Missing owner-private fact** (e.g., which client, draft, or target file): ask **one direct deciding question ending with `?`** naming the missing fact—do not guess between private targets.
+   - **Competing technical readings:** commit to **one recommended direction** (`recommend` + `anti-sycophancy`) with action, upside, risk/trade-off, and rationale over the alternative (never an unguided choice menu).
+4. **Hold execution with a declarative closer.** Use this structure in the owner's language (omit `Recommended direction` when only an owner-private target is missing):
    ```markdown
    ### Clarification Needed
+   - **Unclear point:** <phrase, target, or boundary>
+   - **Why:** <source of ambiguity or missing fact>
+   - **Deciding question:** <one direct question ending with `?` if an owner-private fact is needed>
+   - **Recommended direction** *(technical ambiguity only)*: <action, upside & risk, rationale>
 
-   Execution is held because part of the instruction is ambiguous:
-   - **Unclear point:** <exact phrase, target, or boundary>
-   - **Why:** <source of ambiguity or missing context>
-   - **Deciding question:** <one short question if an owner-only fact is required>
-
-   **Recommended direction:** <one best interpretation>
-   - **Action:** <what will be executed>
-   - **Upside & risk:** <primary benefit and trade-off>
-   - **Rationale:** <why this is stronger than the competing reading>
-
-   Execution is held until you confirm or correct this direction.
+   Execution is held until you specify or confirm this detail.
    ```
 
 ## Rules & Boundaries
 
-- Never guess the owner's intent and start editing files under the excuse of "being helpful".
-- Never present numbered choice menus ("Pick A or B?") without committing to one recommendation; doing so violates `anti-sycophancy` and `recommend`.
-- Never stall a task that is already 100% explicit and unambiguous; this skill is not an excuse to delay work.
-- Always close with a declarative hold statement, never a validation question ("May I proceed?", "Agree?").
+- Never guess intent and edit files to "be helpful"; never stall an instruction that is already 100% explicit.
+- Never present unguided choice menus (`"Pick A or B?"`) for technical decisions; commit to one recommendation.
+- Close declaratively—never with validation questions (`"Agree?"`, `"Proceed?"`, `"Setuju?"`). Asking one direct deciding question (`?`) in the body for a missing owner-private fact is required and aligns with `anti-sycophancy`.
 
 ## Output & Verification
 
-1. Zero files are modified while clarification remains open.
-2. The clarification message names the unclear point, cause, deciding question (if needed), exactly one recommendation with trade-offs, and a declarative hold closer.
-3. Once the owner responds or corrects the direction, resume execution strictly within the confirmed boundary.
+1. Zero files modified while clarification is open.
+2. Reply states the unclear point, cause, one direct deciding question (`?`) for missing owner-private facts (or one recommendation with trade-offs for technical readings), and a declarative hold closer.
+3. Resume strictly within the owner's confirmed boundary once answered.

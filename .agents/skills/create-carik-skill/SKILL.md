@@ -8,40 +8,29 @@ description: >-
 
 ## Purpose
 
-Guide non-technical owners through designing, authoring, verifying, and user-testing a new local skill at `.agents/skills/<skill-name>/SKILL.md` via a short turn-by-turn conversation free of rigid forms and technical jargon. All formatting rules, templates, and checklists refer directly to `.agents/skills/CARIK-SKILLS-FORMAT.md` as the sole canonical format authority.
+Guide non-technical owners through designing, writing, verifying, and user-testing a lean local skill at `.agents/skills/<skill-name>/SKILL.md` via a short jargon-free conversation. Use `.agents/skills/CARIK-SKILLS-FORMAT.md` as the sole authority for format rules, empirical patterns, template, and checklist.
 
 ## Procedure
 
-1. **Scan existing skills silently first.** Inspect `.agents/skills/` to avoid duplication. If an existing active skill already covers the owner's need, recommend using or extending that skill instead of creating a new one.
-2. **Run a staged interview — strictly one question per turn.** Skip any question already answered explicitly, and never dump a list of multiple questions at once:
-   - **Turn 1 (Purpose & context):** ask what the new skill is for and in what situation the owner will use it.
-   - **Turn 2 (Core problem, name, & triggers):** ask what recurring friction it solves, then propose **one recommendation** for the problem statement, `kebab-case` name, and natural trigger phrases (per `anti-sycophancy` and `recommend`; no option menus).
-   - **Turn 3 (Input-to-output flow):** ask what inputs the owner normally provides and what output they expect, then propose **one recommendation** for the Python-free file-first workflow and core guardrails.
-3. **Make technical architecture decisions yourself.** Never burden lay users with technical plumbing choices. Decide and explain plainly whether one pure `SKILL.md` file suffices (default per `.agents/skills/CARIK-SKILLS-FORMAT.md`) or whether an optional fail-open script / `references/` file is warranted, maintaining `0` global dependencies, `0` auto-installs, and full compliance with `.agents/hooks/vault-boundary-guard.py`.
-4. **Present the interview recap and hold execution.** Display one concise recap before writing any file:
-   - **Skill name:** `<kebab-case-name>`
-   - **Purpose & context:** `<1–2 sentence summary>`
-   - **Core problem:** `<problem solved>`
-   - **Trigger phrases:** `<natural triggers>`
-   - **Workflow summary:** `<input → main steps → output>`
-   - **Structure & tooling decision (agent-decided):** `<pure SKILL.md / + fail-open script or references/ with rationale>`
-   - **Target path:** `.agents/skills/<kebab-case-name>/SKILL.md`
-   State declaratively that writing is held until the owner approves.
-5. **Write and verify after explicit owner approval:**
-   - Read `.agents/skills/CARIK-SKILLS-FORMAT.md` and write `.agents/skills/<kebab-case-name>/SKILL.md` adhering strictly to all 6 rules.
-   - If `.agents/skills/manifest.json` exists, register the new skill under `harness_owned` with `"publish_user": false`.
-   - Verify every item on the Deterministic Verification Checklist in `.agents/skills/CARIK-SKILLS-FORMAT.md` manually (Python-free primary path). If `python3` and `scripts/sync-skills.py` are available, run `python3 scripts/sync-skills.py --check` (`errors=0`).
-6. **Owner user-test gate.** Report the new file path and **invite the owner to test it immediately** with **one ready-to-paste trigger phrase**. If the live test reveals any gap, revise the same `SKILL.md`, re-verify, and re-test until clean.
+1. **Scan existing skills silently first.** Inspect `.agents/skills/` or any provided active-skill catalog for overlap. If an active skill in `.agents/skills/` or the catalog appears to cover the need, name it and explicitly recommend using or extending it instead of creating a duplicate (zero `SKILL.md` draft). If filesystem access is unavailable and no catalog was provided, state that the `.agents/skills/` overlap check is still pending, never assert which skills exist without evidence, and do not start drafting.
+2. **Run a staged interview — strictly one question ending with exactly one `?` per turn.** Skip already-answered items:
+   - **Turn 1 (Purpose & context):** ask what the skill does and when it will be used.
+   - **Turn 2 (Problem, name & triggers):** ask what recurring friction or failure mode it solves, then propose **one recommendation** for problem statement, `kebab-case` name, and triggers (per `anti-sycophancy` and `recommend`; no option menus).
+   - **Turn 3 (Flow & guardrails):** ask what inputs and checkable outputs are expected, then propose **one recommendation** for the Python-free file-first workflow and failure-mode guards.
+3. **Decide technical architecture yourself.** Never burden lay users with plumbing choices. Choose and explain plainly whether one `SKILL.md` suffices (default per `CARIK-SKILLS-FORMAT.md`) or needs an optional fail-open script/`references/`, keeping `0` global deps, `0` auto-installs, and `vault-boundary-guard.py` compliance.
+4. **Mandatory recap & hold gate (never skippable).** Even if asked to write `SKILL.md` directly and skip recap/approval, always output one brief recap right away in the owner's language (name, target path `.agents/skills/<name>/SKILL.md`, known items, ungathered items marked pending, default structure/tooling) and close declaratively (zero `?`) stating writing is held until explicit approval. Never output a draft `SKILL.md` or claim a file was written before approval.
+5. **Write and verify after explicit approval:** Read `.agents/skills/CARIK-SKILLS-FORMAT.md` and write `.agents/skills/<name>/SKILL.md` following all 6 format rules and 5 empirical patterns. Register under `harness_owned` with `"publish_user": false` in `.agents/skills/manifest.json` if present. Check every checklist item manually (Python-free), and run `python3 scripts/sync-skills.py --check` (`errors=0`) when Python is available.
+6. **Owner user-test gate.** Report path and summary in the owner's language, then invite testing with **one ready-to-paste trigger** plus **one fresh held-out scenario** (no-skill comparison is optional/fail-open on auto-loading GUIs; these two tests satisfy the check on lay vaults). Revise, re-verify, and re-test any gap.
 
 ## Rules & Boundaries
 
-- Reference `.agents/skills/CARIK-SKILLS-FORMAT.md` directly; never duplicate its full rules or template into chat or into the new skill.
-- Never ask more than one question per interview turn and never present unguided option menus.
-- Never write `.agents/skills/<name>/SKILL.md` before explicit owner approval of the recap.
-- Never create `agents/openai.yaml`, auto-install software, depend on global directories, or require Obsidian desktop as a runtime.
+- Reference `.agents/skills/CARIK-SKILLS-FORMAT.md` directly; never duplicate its rules or template.
+- Hard interview turn rule: ask **one direct question ending with exactly one `?`** per interview turn; zero numbered question lists (`1.`, `2.`), zero option menus, and zero `SKILL.md` frontmatter or drafts.
+- Never bypass the recap-and-approval hold gate or claim a file was written before approval.
+- Never create `agents/openai.yaml`, auto-install software, depend on global directories, or require Obsidian desktop.
 
 ## Output & Verification
 
-1. `.agents/skills/<kebab-case-name>/SKILL.md` is written and passes every item in `.agents/skills/CARIK-SKILLS-FORMAT.md` (and is registered with `publish_user: false` in `.agents/skills/manifest.json` when present).
-2. When Python is available, `python3 scripts/sync-skills.py --check` exits with `errors=0`.
-3. Report the skill path, concise behavior summary, and one ready-to-use test trigger phrase in the owner's active language.
+1. `.agents/skills/<name>/SKILL.md` written only after approval, passes `CARIK-SKILLS-FORMAT.md`, and registered (`publish_user: false`) in `manifest.json` if present.
+2. When Python is available, `python3 scripts/sync-skills.py --check` exits `errors=0`.
+3. Report in the owner's language: path, summary, one ready-to-paste trigger, and one fresh held-out scenario (no-skill comparison optional/fail-open on auto-loading GUIs).

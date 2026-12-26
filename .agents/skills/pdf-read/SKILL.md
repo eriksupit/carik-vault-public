@@ -29,13 +29,13 @@ Serve as the mandatory first step whenever a PDF under `raw-kb/` must be read, q
    - If status is `ocr_required` or `partial_extraction` (scanned/image PDF or blank text pages), do not use it as evidence and route to `pdf-ocr`.
    - Only `converted` status may proceed.
 4. **Register the derivative in `raw-kb/SOURCES.md`.** Update the existing source entry's `derived_files` list with the adapter JSON fields (`path`, `sha256`, `kind: faithful-format-conversion`, `tool`, `tool_version`, `source_sha256`, `page_count`, `extraction_options`). Read back both the entry and `.md` file to confirm `<!-- Page N -->` markers cover all pages `1..page_count`.
-5. **Remove the source PDF only when all three conditions hold.** Only after (a) full page coverage is verified in `.md`, (b) `derived_files` is recorded with `source_sha256`, and (c) the `.pdf` is Git-tracked so it remains recoverable via `git show`, remove it via `git rm "raw-kb/<provenance>/<source>.pdf"` (never plain `rm`) while keeping the `SOURCES.md` entry intact.
+5. **Remove the source PDF only for native extraction when all three conditions hold.** Only for `kind: faithful-format-conversion` (never scanned/`pdf-ocr` `kind: ocr-derivative`), after (a) full page coverage is verified in `.md`, (b) `derived_files` is recorded with `source_sha256`, and (c) the `.pdf` is Git-tracked so it remains recoverable via `git show`, remove it via `git rm "raw-kb/<provenance>/<source>.pdf"` (never plain `rm`) while keeping the `SOURCES.md` entry intact.
 
 ## Rules & Boundaries
 
 - Never cite or rely on a raw `.pdf` under `raw-kb/` before its `.md` derivative is verified and registered.
 - Never install software (`pdf2md`, `poppler`, Cargo, etc.) without explicit owner approval.
-- Never delete a PDF that is untracked in Git, fails page verification, or has status `ocr_required` / `partial_extraction`.
+- Never delete or move a scanned/`pdf-ocr` (`kind: ocr-derivative`) PDF—even after OCR succeeds and is registered—nor delete any PDF that is untracked in Git, fails page verification, or has status `ocr_required` / `partial_extraction`.
 - Never store package caches, binaries, or PDF passwords inside the vault.
 
 ## Output & Verification

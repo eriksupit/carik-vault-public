@@ -15,7 +15,7 @@ Save one durable sourced fact, decision, term, or preference to `.agents/memory/
 1. **Choose mode: lookup or save.**
    - **Lookup mode ("do you remember X?"):** inspect `.agents/Memory.md` and matching files in `.agents/memory/`. Answer strictly from `status: active` entries with their effective dates. If absent, reply honestly that no record exists for X and offer to save it if the owner provides it now.
    - **Save mode:** continue to step 2.
-2. **Filter eligibility and security.** Admit only durable facts not cheaply recovered from canonical artifacts (one fact per file). Reject secrets (passwords, PINs, card numbers, bank credentials, API keys, tokens, private keys, OTPs); offer to store a non-secret pointer or mask sensitive segments with `****`.
+2. **Filter eligibility and security.** Admit only durable facts not cheaply recovered from canonical artifacts (one fact per file). Reject secrets and sensitive PII (passwords, PINs, card numbers, bank credentials, API keys, tokens, private keys, OTPs, national ID numbers); never repeat, quote, partially mask, or offer masked storage of their values in replies, files, or commands—even when refusing. Refer to the item only generically (e.g., "the PIN" or `[REDACTED]`) and offer only a non-secret pointer if helpful.
 3. **Establish source and slot.** State the fact in one clear sentence and attach its source: existing vault path, URL, `source_id:<id>` from `raw-kb/SOURCES.md`, or this session's `.agents/Context.md` entry for spoken owner statements. Choose `scope` (e.g., `project`) and `fact_key` (concise `kebab-case`), and check `.agents/Memory.md` for an existing active fact in the same `scope + fact_key` slot.
 4. **Write `.agents/memory/<fact_key>.md`** (append date suffix if filename already exists):
    ```markdown
@@ -48,7 +48,7 @@ Save one durable sourced fact, decision, term, or preference to `.agents/memory/
 
 - **Never copy owner persona.** If `AGENTS.md` defines an owner-persona rule (`PERSONA-PEMILIK.md`), never copy, quote, or paraphrase profile contents into `.agents/memory/`, `.agents/Memory.md`, external app memory mirrors, or shareable outputs, and never store persona details as memory facts.
 - Never write a fact without a valid source.
-- Never store plaintext secrets in `.agents/memory/` or `.agents/Memory.md`.
+- Never store, repeat, quote, partially mask, or offer masked storage of secret or sensitive PII values in `.agents/memory/`, `.agents/Memory.md`, chat replies, or commands—even when refusing; refer to them generically (e.g., `[REDACTED]`).
 - Never fabricate or guess facts during memory lookup.
 - `supersedes` must use inline YAML list syntax (`[]` or `[old-id]`), never a multi-line block list.
 - Never delete superseded fact files; preserve full lineage.

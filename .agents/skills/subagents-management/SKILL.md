@@ -8,15 +8,7 @@ description: >-
 
 ## Purpose
 
-Coordinate Tier 2 native desktop and IDE subagents under Carik's `Session + Skills` paradigm using a single Python-free Markdown governance contract. Outside verified Tier 1 Herdr, the first agent the owner opens acts as primary brain / Reference Monitor, not a separate enforcement process. Delegate deliverables and edits by default under the five `AGENTS.md` exceptions:
-
-| # | Exception | Objective bound | Tier behavior |
-| --- | --- | --- | --- |
-| 1 | Intake, clarifying questions and read-only lookups | Bounded read/search to frame scope or answer a direct question; zero file mutations | Inline in all tiers |
-| 2 | Trivial Solo threshold | Owner explicitly requests Solo, **or** one file, `<= 5` changed lines, non-logic only (typo, label or copy; never multi-file, design or code logic under this threshold) | Inline; disclose owner-requested Solo |
-| 3 | Tier 3 without subagents | Outside Tier 1, either the full native lifecycle is unverified or a matching Tier 2 workflow is not installed, including in participant vaults | Sequential `role-switching`, `enforcement_achieved = honor`, `new chat` boundaries; never claim delegation or independent review |
-| 4 | Monitor-retained Git integration | Only after peer/subagent closure and teardown: `git status`, `git add -- <paths>`, `git commit`, `git push` | Main agent retains integration under existing permission gates |
-| 5 | Owner-only facts, approval gates and `BLOCKED` recovery | Ask the deciding question, record `REC-n` or Goal Contract approval, or halt and diagnose read-only | Inline in all tiers |
+Coordinate Tier 2 native desktop and IDE subagents under Carik's `Session + Skills` paradigm using a single Python-free Markdown governance contract. Outside verified Tier 1 Herdr, the first agent the owner opens acts as primary brain / Reference Monitor, not a separate enforcement process. Delegate deliverables and edits by default. Follow the five delegation exceptions (canonical table in factory `AGENTS.md`, summarized here for standalone vaults): inline work is allowed only for (1) bounded read-only intake/lookups, (2) trivial Solo: one file, <= 5 changed non-logic lines (typo, label or copy; never multi-file or logic), or an explicit owner Solo request (disclosed), (3) Tier 3 sequential `role-switching` (`enforcement_achieved = honor`, `new chat` boundaries; never claim delegation or independent review) when outside Tier 1 and native lifecycle is unverified or no Tier 2 workflow is installed (including participant vaults), (4) monitor-retained Git integration after teardown, and (5) owner-only facts, approval/`REC-n` gates, and read-only `BLOCKED` recovery.
 
 ## Procedure
 
