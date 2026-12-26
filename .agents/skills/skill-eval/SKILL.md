@@ -63,7 +63,7 @@ Establish a reproducible, baseline-first standard operating procedure for evalua
 - Never run `arm_a_noskill` inside a Herdr peer pane (which loads `brave`), and never claim statistical significance from manual runs, from automated runs at `n < 6`, or from naive pooled Fisher p-values across correlated case repeats.
 - Never auto-clone, `git pull`, or install third-party evaluation software without explicit owner authorization (`AGENTS.md`).
 - Never bundle `work/verification/tools/agent-eval-loop/` or `work/verification/` run outputs into Git or into the public participant ZIP.
-- Enforce `anti-sycophancy`, `brave`, and `confidence` (>95% primary-evidence verification) before recommending `KEEP`, `IMPROVE`, `MERGE`, `RETIRE`, or `REBUILD`.
+- Enforce `anti-sycophancy`, `brave`, and `confidence` (`E3` primary-evidence rubric; observed pass rates and Holm statistics remain strictly descriptive unless calibrated) before recommending `KEEP`, `IMPROVE`, `MERGE`, `RETIRE`, or `REBUILD`.
 
 ## Output & Verification
 

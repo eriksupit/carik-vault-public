@@ -98,7 +98,7 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **Contoh kalimat pemicu:** `"Kerjakan sampai tuntas tanpa jalan pintas sampai seluruh bagiannya selesai."`
 
 ### 14. `confidence` `[Otomatis / Koreksi Agen]`
-- **Fungsi:** Memastikan agen hanya menyampaikan klaim atau rencana substantif setelah mencapai keyakinan di atas 95 persen berdasarkan bukti primer.
+- **Fungsi:** Memastikan agen hanya menyampaikan klaim atau rencana substantif berdasarkan rubrik bukti primer yang terverifikasi (berhenti dan menyebut celah bila tak ada cek sah yang tersisa).
 - **Kapan dipakai:** Saat Anda ingin menguji apakah angka, fakta, atau kesimpulan agen benar-benar ditopang bukti.
 - **Contoh kalimat pemicu:** `"Kamu yakin dengan angka ini? Cek lagi datanya dari berkas sumber."`
 

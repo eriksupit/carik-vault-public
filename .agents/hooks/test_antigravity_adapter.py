@@ -491,7 +491,7 @@ class TestAntigravityTranscriptResolution(unittest.TestCase):
         lines = ["---", f"session_id: {CONVERSATION_ID}", "revision: 1", "status: approved", "write_scope:"]
         lines += [f"  - {item}" for item in scope]
         lines += ["---", "", "## Goal Contract", "", "- **Objective:** x", "- **Completion condition:** x",
-                  "- **Evaluator:** x", "- **Out of scope:** x", "- **Ultimate goal:** x", ""]
+                  "- **Evaluator:** python3 -B -m unittest", "- **Out of scope:** x", "- **Ultimate goal:** x", ""]
         path.write_text("\n".join(lines), encoding="utf-8")
 
     def test_pre_tool_goal_contract_gate_ignores_transcript_and_reads_contract_file(self):
@@ -547,6 +547,58 @@ class TestAntigravityTranscriptResolution(unittest.TestCase):
         rc, out, _ = run_adapter("pre-tool", payload, self.env)
         self.assertEqual(out.get("decision"), "deny")
         self.assertIn("outside the approved write_scope", out.get("reason", ""))
+
+    def test_pre_tool_blocks_existing_contract_tampering_via_antigravity_tools(self):
+        self.write_contract(scope=("scripts/",))
+        cpath = f".agents/sessions/contracts/{CONVERSATION_ID}.md"
+
+        # 1. edit_file silent widening (adapter sends lowercase target/replacement + content: "")
+        p_edit = {
+            "conversationId": CONVERSATION_ID,
+            "toolCall": {
+                "name": "edit_file",
+                "args": {
+                    "Path": cpath,
+                    "Target": "  - scripts/",
+                    "Replacement": "  - scripts/\n  - docs/",
+                },
+            },
+        }
+        rc, out, _ = run_adapter("pre-tool", p_edit, self.env)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.get("decision"), "deny", f"edit_file silent widening should deny: {out}")
+        self.assertIn("Goal Contract", out.get("reason", ""))
+
+        # 2. multi_replace_file_content silent widening (adapter sends edits[] + content: "")
+        p_multi = {
+            "conversationId": CONVERSATION_ID,
+            "toolCall": {
+                "name": "multi_replace_file_content",
+                "args": {
+                    "TargetFile": cpath,
+                    "ReplacementChunks": [
+                        {"TargetContent": "  - scripts/", "ReplacementContent": "  - scripts/\n  - docs/"},
+                    ],
+                },
+            },
+        }
+        rc, out, _ = run_adapter("pre-tool", p_multi, self.env)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.get("decision"), "deny", f"multi_replace_file_content widening should deny: {out}")
+        self.assertIn("Goal Contract", out.get("reason", ""))
+
+        # 3. write_file with Append: true on existing contract
+        p_append = {
+            "conversationId": CONVERSATION_ID,
+            "toolCall": {
+                "name": "write_file",
+                "args": {"Path": cpath, "Content": "\nextra\n", "Append": True},
+            },
+        }
+        rc, out, _ = run_adapter("pre-tool", p_append, self.env)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.get("decision"), "deny", f"write_file Append:true on contract should deny: {out}")
+        self.assertIn("Goal Contract", out.get("reason", ""))
 
     def test_stop_advisory_persisted_and_injected_on_next_pre_invocation(self):
         import importlib.util

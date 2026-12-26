@@ -18,6 +18,21 @@ This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored 
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-27
+
+- **Baseline:** `main` @ `c13f569` (`0.9.7`).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Implemented `DEBT-0024` evidence-based confidence rubric (`E3`–`E0`) across all 18 verified repository surfaces (including `.agents/skills/{confidence,recommend,anti-sycophancy,goal,debate,architect,grill-with-docs,skill-eval}/SKILL.md`, `.agents/commands/sepakat-atau-debat.md` and its public source counterpart, all three `AGENTS.md` and `CREATIVE-LAW.md` files, `work/build/carik-source/docs/03-KATALOG-SKILL-VAULT.md`, and `.agents/hooks/governance-reminder.py`): replaced uncalibrated numeric confidence gates (`>95%`, `>98%`, `≤95%`, `~70%`, `Confidence: NN%`) with the observable `E3`–`E0` rubric, weakest-link 3-action router (`Decide`, `Verify once`, `State the blocker`), 4-case response contract (including immediate stop on unobtainable gaps and 2a/2b conflict handling), calibrated-probability vs. observed-rate boundary, and Python-free Knowledge Work readback parity.
+  - Implemented `DEBT-0028` six deterministic behavior controls (Patterns 1, 2, 3, 4, 6, and 7 from `work/research/2026-12-20-behavior-lessons-bbi.md`):
+    - **Class C hook enforcement (factory & `app-build`):** Hardened `.agents/hooks/goal-contract-gate.py` (Python 3.9–3.14 stdlib) to enforce single-line runnable-command `Evaluator` validation (handling redirects, `!=`, numeric flags, and rejecting prose/multiline/dangling/bare-path evaluators), formal bounded reviewer frontmatter (`review_gate: true` / `REVIEW_VERDICT:` requiring `max_review_rounds >= 1` and regular symlink-free in-vault `review_contract`), and pre-filter tamper-resistant contract amendment checks (blocking Bash contract/ancestor mutations and directory copies into `.agents/sessions/contracts/`, requiring native-tool exact post-images, revision monotonicity, fail-closed malformed-old handling, and distinct non-placeholder `owner_approval` on scope widening). Added a dedicated `MultiEdit` matcher group for `goal-contract-gate.py` in `.claude/settings.json` with parity pinning in `.agents/hooks/test_parity.py`.
+    - **Text controls (skills & `WORKFLOW.md`):** Updated `define-goal` (factory, `references/examples.md`, and Python-free public override), `goal`, `brave`, `simplify`, `confidence`, `architect`, `pane-management`, `incident`, and `WORKFLOW.md` with bounded-reviewer criteria, subtraction-first and non-decreasing review-finding stops (Pattern 3), the Hypothesis Probe Gate (Pattern 4), the Review-Finding Regression Rule (Pattern 6), and the Second-Use Workaround Escalation Rule (Pattern 7) while keeping shipped public skills free of factory-only tokens and dangling `INC-0027` references.
+  - Rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `0.9.8` and updated Route A pre-change digest pins in `scripts/test_assemble_carik.py` against the immutable `0.9.7` baseline for the 14 changed shipped content members.
+- **Compatibility / Migration:**
+  - Existing `0.9.7` child vaults (`public` and `app-build`) upgrade cleanly to `0.9.8` via `update_carik.py`; no manual migration is required for `public` vaults.
+  - In factory and `app-build` sessions, active Goal Contracts under `.agents/sessions/contracts/<session_id>.md` must specify a single-line runnable command in `Evaluator`, include `owner_approval` when `revision > 1`, and declare `max_review_rounds` + `review_contract` whenever `review_gate: true` or `REVIEW_VERDICT:` is used.
+  - Six historical pre-`0.9.8` session contracts under `.agents/sessions/contracts/` do not meet the stricter `DEBT-0028` schema (prose evaluators or `revision > 1` without `owner_approval`) and require main-agent migration before any gated write if resumed.
+
 ## [0.9.7] - 2026-12-27
 
 - **Baseline:** `main` @ `5ea4783` (`0.9.6`).

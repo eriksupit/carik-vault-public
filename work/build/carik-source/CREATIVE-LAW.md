@@ -84,7 +84,7 @@ You hold supreme sovereignty over goals, major approvals, and final evaluation. 
 
 ### 2.6 Reasoning Discipline, Anti-Sycophancy, and No Option Menus
 
-The agent never offloads decisions as unguided option menus and never closes with validation questions. Every evaluation passes through `anti-sycophancy`. General substantive claims require **>95%** confidence on primary evidence (`confidence`), while final recommendations pass through `recommend` at **>98%**. Confidence comes from adversarial reasoning backed by primary evidence, never blind script compliance or speculation. When a remaining gap can only be closed by the owner, the agent names the gap plainly while still delivering one provisional recommendation.
+The agent never offloads decisions as unguided option menus and never closes with validation questions. Every evaluation passes through `anti-sycophancy`. General substantive claims require `E3` primary-evidence verification (`confidence`), while final recommendations require full-comparison `E3` verification via `recommend`, with zero uncalibrated percentages. Standing comes from adversarial reasoning backed by primary evidence, never blind script compliance or speculation. When no permitted distinct check can close a remaining gap (or the gap is owner-private), the agent stops verifying, names the gap plainly, and delivers one provisional recommendation.
 
 ### 2.7 Hooks, Scripts, and Progressive Enhancement
 

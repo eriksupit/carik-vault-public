@@ -961,6 +961,62 @@ class TestAssembleCarik(unittest.TestCase):
                 self.assertIn(name, members)
                 self.assertEqual(zf.read('carik-vault/' + name), (ROOT / src_rel).read_bytes(), name)
                 members[name] = pre_change_digest
+            # Gelombang 2 (DEBT-0024 confidence rubric & DEBT-0028 deterministic behavior controls,
+            # release 0.9.8) intentionally updates 14 shipped content members: AGENTS.md and
+            # docs/03-KATALOG-SKILL-VAULT.md (tracked in old_hashes below), incident/SKILL.md
+            # (tracked in incident_self_healing above), plus these 11 shipped members. Each must
+            # equal its tracked source byte-for-byte; its digest is restored to its immutable 0.9.7
+            # ZIP baseline so the full-archive pin still proves zero unexpected drift.
+            gelombang_2_debt_0024_0028 = {
+                '.agents/skills/confidence/SKILL.md': (
+                    '.agents/skills/confidence/SKILL.md',
+                    '4753dbfd4aad1b45231cebb1580ccf565e404cb0a9397edd4af636ca2a784bf0',
+                ),
+                '.agents/skills/recommend/SKILL.md': (
+                    '.agents/skills/recommend/SKILL.md',
+                    '3285ff265718f7c289d1f8800eabbe1121d16fa6a42122637b59bfb6c8653ef7',
+                ),
+                '.agents/skills/anti-sycophancy/SKILL.md': (
+                    '.agents/skills/anti-sycophancy/SKILL.md',
+                    '129f749a4dd8b616f1f977365d891472b17b7fb4e30caa7d24c2295d9fbcabfa',
+                ),
+                '.agents/skills/goal/SKILL.md': (
+                    '.agents/skills/goal/SKILL.md',
+                    '4ee995ff841808faff4a5a409bd1b2d56875acdbf0cf9c81b143efbf8a5bad4c',
+                ),
+                '.agents/skills/debate/SKILL.md': (
+                    '.agents/skills/debate/SKILL.md',
+                    '80d730167b85acda17f3cb4575f9f963f76d2c4ecbdc010d80924a694e3bff38',
+                ),
+                '.agents/skills/brave/SKILL.md': (
+                    '.agents/skills/brave/SKILL.md',
+                    'ab3e8f6e89d6c3894e688f76fdbae4d80ee149334a57a27d72c4dd4175850a93',
+                ),
+                '.agents/skills/simplify/SKILL.md': (
+                    '.agents/skills/simplify/SKILL.md',
+                    'fc06df9d58250fe019d005bd3a603b43ca8276ac94167d4ca1e437ba48e452af',
+                ),
+                '.agents/skills/define-goal/SKILL.md': (
+                    'work/build/carik-source/.agents/skills/define-goal/SKILL.md',
+                    'a8166b366a63c8fcfcdb6ceef1fd7493c8a6f9b946bfecc35c6178525fc39557',
+                ),
+                '.agents/skills/define-goal/references/examples.md': (
+                    '.agents/skills/define-goal/references/examples.md',
+                    '486c6191633fa64179f7c2d52514931158c88d57f2c750684841a4af4b3ef5b0',
+                ),
+                'CREATIVE-LAW.md': (
+                    'work/build/carik-source/CREATIVE-LAW.md',
+                    '2b59caf99d92c91857bb66f20ac5ddb972025ad5f3ca0ca73e770294a875be3f',
+                ),
+                '.agents/commands/sepakat-atau-debat.md': (
+                    'work/build/carik-source/.agents/commands/sepakat-atau-debat.md',
+                    '32ed59c35a0fea982e035bbb20c405af37bd5bb5dd0a5b6881a75a15a0e94429',
+                ),
+            }
+            for name, (src_rel, pre_change_digest) in gelombang_2_debt_0024_0028.items():
+                self.assertIn(name, members)
+                self.assertEqual(zf.read('carik-vault/' + name), (ROOT / src_rel).read_bytes(), name)
+                members[name] = pre_change_digest
             self.assertEqual(['.agents/hooks/checks/'], [n for n in members if n.startswith('.agents/hooks/checks')],
                              'factory incident checks never ship; only the empty owner check store does')
             self.assertEqual(members.pop('.agents/hooks/checks/'), hashlib.sha256(b'').hexdigest())
@@ -1007,6 +1063,17 @@ class TestAssembleCarik(unittest.TestCase):
         )
         for tok in FORBIDDEN_HOST_TOOL_BYTES:
             self.assertNotIn(tok, clean_lower)
+
+    def test_release_zip_has_zero_numeric_confidence_gates_or_dangling_inc_0027(self) -> None:
+        self._run_assemble()
+        thresh_pat = re.compile(r"(>95%|>98%|≤95%|<=95%|95\s*persen|98\s*persen|~70%|Confidence:\s*NN%)", re.I)
+        with zipfile.ZipFile(ZIP_OUT, "r") as zf:
+            for name in zf.namelist():
+                if name.endswith("/") or name.endswith(".py"):
+                    continue
+                text = zf.read(name).decode("utf-8", errors="replace")
+                self.assertIsNone(thresh_pat.search(text), f"Uncalibrated confidence gate leaked into {name}")
+                self.assertNotIn("INC-0027", text, f"Dangling factory incident INC-0027 leaked into {name}")
 
 
 class TestSpawnVaultPersonaProtection(unittest.TestCase):

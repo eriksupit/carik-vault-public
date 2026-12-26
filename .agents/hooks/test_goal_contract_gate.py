@@ -19,7 +19,7 @@ CONTRACT_BODY = (
     "## Goal Contract\n\n"
     "- **Objective:** Fix bug\n"
     "- **Completion condition:** passes tests\n"
-    "- **Evaluator:** unittest\n"
+    "- **Evaluator:** python3 -B -m unittest discover -s .agents/hooks -p 'test_goal_contract_gate.py'\n"
     "- **Out of scope:** unrelated refactors\n"
     "- **Ultimate goal:** keep vault reliable\n"
 )
@@ -31,8 +31,21 @@ def contract_text(
     revision: str = "1",
     scope: tuple[str, ...] = ("scripts/", "docs/plans/", "AGENTS.md"),
     body: str = CONTRACT_BODY,
+    owner_approval: str | None = None,
+    review_gate: bool | None = None,
+    max_review_rounds: str | None = None,
+    review_contract: str | None = None,
 ) -> str:
-    lines = ["---", f"session_id: {session}", f"revision: {revision}", f"status: {status}", "write_scope:"]
+    lines = ["---", f"session_id: {session}", f"revision: {revision}", f"status: {status}"]
+    if owner_approval is not None:
+        lines.append(f"owner_approval: {owner_approval}")
+    if review_gate is not None:
+        lines.append(f"review_gate: {'true' if review_gate else 'false'}")
+    if max_review_rounds is not None:
+        lines.append(f"max_review_rounds: {max_review_rounds}")
+    if review_contract is not None:
+        lines.append(f"review_contract: {review_contract}")
+    lines.append("write_scope:")
     lines += [f"  - {item}" for item in scope]
     lines.append("---")
     return "\n".join(lines) + "\n\n" + body
@@ -138,7 +151,12 @@ class TestContractAuthorization(GateTestBase):
             "zero revision": contract_text(revision="0"),
             "text revision": contract_text(revision="two"),
             "empty scope": contract_text(scope=()),
-            "missing label": contract_text(body=CONTRACT_BODY.replace("- **Evaluator:** unittest\n", "")),
+            "missing label": contract_text(
+                body=CONTRACT_BODY.replace(
+                    "- **Evaluator:** python3 -B -m unittest discover -s .agents/hooks -p 'test_goal_contract_gate.py'\n",
+                    "",
+                )
+            ),
             "wrong heading": contract_text(body=CONTRACT_BODY.replace("## Goal Contract", "## Amended Goal Contract")),
             "no frontmatter": CONTRACT_BODY,
             "unclosed frontmatter": "---\nsession_id: sess-1234\nstatus: approved\n",
@@ -272,7 +290,13 @@ class TestContractAuthorization(GateTestBase):
     def test_amendment_raises_revision_and_rescopes(self):
         self.write_contract(contract_text(revision="1", scope=("scripts/",)))
         self.assertEqual(self.run_gate(self.edit("docs/plans/a.md"))[0], 2)
-        self.write_contract(contract_text(revision="2", scope=("scripts/", "docs/plans/")))
+        self.write_contract(
+            contract_text(
+                revision="2",
+                scope=("scripts/", "docs/plans/"),
+                owner_approval="2026-12-27 owner approved widening to docs/plans/ in chat",
+            )
+        )
         self.assertEqual(self.run_gate(self.edit("docs/plans/a.md"))[0], 0)
 
     def test_transcript_is_ignored_entirely(self):
@@ -361,6 +385,438 @@ class TestShellTargetExtraction(GateTestBase):
         spec.loader.exec_module(mod)
         self.assertEqual(mod._extract_shell_targets("mv a AGENTS.md,bak"), ["AGENTS.md,bak"])
         self.assertEqual(mod._extract_shell_targets("cp a scripts/x@y+1:2.py"), ["scripts/x@y+1:2.py"])
+
+
+class TestControl1DeterministicEvaluator(GateTestBase):
+    def _body_with(self, evaluator: str, completion: str = "passes tests") -> str:
+        return (
+            "## Goal Contract\n\n"
+            "- **Objective:** Fix bug\n"
+            f"- **Completion condition:** {completion}\n"
+            f"- **Evaluator:** {evaluator}\n"
+            "- **Out of scope:** unrelated refactors\n"
+            "- **Ultimate goal:** keep vault reliable\n"
+        )
+
+    def test_positive_runnable_evaluators_and_prose_counterexamples_allow(self):
+        (self.root / "docs" / "design").mkdir(parents=True)
+        (self.root / "docs" / "design" / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        cases = (
+            ("pytest", "passes tests", {}),
+            ('test "$rc" = 0', "passes tests", {}),
+            ('test "$rc" != 0', "passes tests", {}),
+            ('[ "$rc" = 0 ]', "passes tests", {}),
+            ('[ "$rc" != 0 ]', "passes tests", {}),
+            ("python3 -B scripts/reviewer.py", "All tests for scripts/reviewer.py pass", {}),
+            ("python3 -B -m unittest 2>&1", "The reviewer parser tests pass", {}),
+            ("python3 -B scripts/check.py >/dev/null 2>&1", "passes tests", {}),
+            ("python3 -B scripts/check.py | tail -20", "passes tests", {}),
+            ("python3 -B scripts/check.py | head -n 5", "passes tests", {}),
+            ("python3 -B scripts/check.py | tee log", "passes tests", {}),
+            ("mytool --verify docs/", "passes tests", {}),
+            ("`script` — `pytest -q tests/`", "passes tests", {}),
+            # Opus R1 MED-1 + LOW-1 positive controls
+            ("tsc --noEmit", "passes tests", {}),
+            ("ruff check src", "passes tests", {}),
+            ("swift test", "passes tests", {}),
+            ("mvn test", "passes tests", {}),
+            ("gradle test", "passes tests", {}),
+            ("dotnet test", "passes tests", {}),
+            ("npx vitest run", "passes tests", {}),
+            ("npx playwright test", "passes tests", {}),
+            ("bun test", "passes tests", {}),
+            ("uv run pytest", "passes tests", {}),
+            ("deno test", "passes tests", {}),
+            ("cd work/build/app && npm test", "passes tests", {}),
+            ("pnpm -C work/build/app test", "passes tests", {}),
+            ("npm --prefix work/build/app test", "passes tests", {}),
+            ("yarn workspace web test", "passes tests", {}),
+            ("git --no-pager diff --exit-code", "passes tests", {}),
+            ("node app.js", "passes tests", {}),
+            (
+                "python3 -B -m unittest discover -s .agents/hooks -p 'test_goal_contract_gate.py'",
+                "unit tests pass; REVIEW_VERDICT: audit panel PASS (0 HIGH, 0 MED)",
+                {"review_gate": True, "max_review_rounds": "3", "review_contract": "docs/design/spec.md"},
+            ),
+        )
+        for evaluator, completion, extra in cases:
+            with self.subTest(evaluator=evaluator, completion=completion):
+                self.write_contract(
+                    contract_text(scope=("scripts/",), body=self._body_with(evaluator, completion), **extra)
+                )
+                rc, stderr = self.run_gate(self.edit("scripts/x.py"))
+                self.assertEqual(rc, 0, f"{evaluator}: {stderr}")
+
+    def test_non_command_prose_multiline_dangling_and_path_evaluators_deny(self):
+        bad_evaluators = (
+            "git is clean",
+            "all good, make sure",
+            "`.agents/hooks/test_foo.py`",
+            "/bin/bash is installed",
+            "/usr/bin/python3 is installed",
+            "pytest\nnot a command",
+            "pytest &&",
+            "&& pytest",
+            "pytest ; ; true",
+            "pytest;;true",
+            "pytest &&&& true",
+            "See scripts/check.py",
+            "redteam PASS (0 HIGH, 0 MED)",
+            "tanpa debt",
+            "unittest",
+            "test passes",
+            "x",
+            # Opus R1 LOW-1 trailing sentence period & standalone cd
+            "node is installed.",
+            "grep finds nothing.",
+            "diff is empty.",
+            "cd work/build/app",
+        )
+        for evaluator in bad_evaluators:
+            with self.subTest(evaluator=evaluator):
+                self.write_contract(contract_text(scope=("scripts/",), body=self._body_with(evaluator)))
+                rc, stderr = self.run_gate(self.edit("scripts/x.py"))
+                self.assertEqual(rc, 2, f"Expected deny on evaluator {evaluator!r}")
+                self.assertIn("runnable command", stderr)
+
+    def test_unbounded_or_unsafe_review_gate_denies(self):
+        (self.root / "docs" / "design").mkdir(parents=True)
+        real_spec = self.root / "docs" / "design" / "spec.md"
+        real_spec.write_text("# Spec\n", encoding="utf-8")
+
+        outside_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_dir.cleanup)
+        outside_file = Path(outside_dir.name) / "outside.md"
+        outside_file.write_text("# Outside\n", encoding="utf-8")
+
+        sym_file = self.root / "docs" / "design" / "sym-spec.md"
+        sym_file.symlink_to(outside_file)
+        sym_parent = self.root / "docs" / "symdir"
+        sym_parent.symlink_to(Path(outside_dir.name), target_is_directory=True)
+
+        bad_cases = (
+            ("review_gate missing both", "passes tests", {"review_gate": True}, "max_review_rounds"),
+            (
+                "review_gate missing review_contract",
+                "passes tests",
+                {"review_gate": True, "max_review_rounds": "3"},
+                "review_contract",
+            ),
+            (
+                "REVIEW_VERDICT missing bounds",
+                "REVIEW_VERDICT: audit panel PASS",
+                {},
+                "max_review_rounds",
+            ),
+            (
+                "partial max_review_rounds only",
+                "passes tests",
+                {"max_review_rounds": "3"},
+                "review_contract",
+            ),
+            (
+                "partial review_contract only",
+                "passes tests",
+                {"review_contract": "docs/design/spec.md"},
+                "max_review_rounds",
+            ),
+            (
+                "zero max_review_rounds",
+                "passes tests",
+                {"review_gate": True, "max_review_rounds": "0", "review_contract": "docs/design/spec.md"},
+                "max_review_rounds",
+            ),
+            (
+                "missing review_contract file",
+                "passes tests",
+                {"review_gate": True, "max_review_rounds": "3", "review_contract": "docs/design/missing.md"},
+                "review_contract",
+            ),
+            (
+                "traversal review_contract",
+                "passes tests",
+                {"review_gate": True, "max_review_rounds": "3", "review_contract": "../outside.md"},
+                "review_contract",
+            ),
+            (
+                "symlinked review_contract file",
+                "passes tests",
+                {"review_gate": True, "max_review_rounds": "3", "review_contract": "docs/design/sym-spec.md"},
+                "review_contract",
+            ),
+            (
+                "symlinked review_contract parent dir",
+                "passes tests",
+                {"review_gate": True, "max_review_rounds": "3", "review_contract": "docs/symdir/outside.md"},
+                "review_contract",
+            ),
+        )
+        for label, completion, extra, expected_msg in bad_cases:
+            with self.subTest(label=label):
+                self.write_contract(
+                    contract_text(scope=("scripts/",), body=self._body_with("pytest", completion), **extra)
+                )
+                rc, stderr = self.run_gate(self.edit("scripts/x.py"))
+                self.assertEqual(rc, 2, f"{label}: expected exit 2, got {rc} ({stderr})")
+                self.assertIn(expected_msg, stderr)
+
+
+class TestControl2ContractTampering(GateTestBase):
+    def _contract_rel(self, session: str = SESSION) -> str:
+        return f".agents/sessions/contracts/{session}.md"
+
+    def test_valid_revision_widening_narrowing_and_readonly_cp_allow(self):
+        cpath = self.write_contract(contract_text(revision="1", scope=("scripts/",)))
+        widened = contract_text(
+            revision="2",
+            scope=("scripts/", "docs/plans/"),
+            owner_approval="2026-12-27 owner approved widening to docs/plans/ in chat",
+        )
+        rc, stderr = self.run_gate({
+            "tool_name": "Write",
+            "session_id": SESSION,
+            "tool_input": {"file_path": str(cpath), "content": widened},
+        })
+        self.assertEqual(rc, 0, stderr)
+        cpath.write_text(widened, encoding="utf-8")
+
+        # Narrowing at same revision while keeping owner_approval stays allowed
+        narrowed = contract_text(
+            revision="2",
+            scope=("scripts/x.py",),
+            owner_approval="2026-12-27 owner approved widening to docs/plans/ in chat",
+        )
+        rc, stderr = self.run_gate({
+            "tool_name": "Write",
+            "session_id": SESSION,
+            "tool_input": {"file_path": str(cpath), "content": narrowed},
+        })
+        self.assertEqual(rc, 0, stderr)
+
+        # Ordered MultiEdit valid widening from rev 2 -> rev 3 with fresh owner_approval
+        rc, stderr = self.run_gate({
+            "tool_name": "MultiEdit",
+            "session_id": SESSION,
+            "tool_input": {
+                "file_path": str(cpath),
+                "edits": [
+                    {"old_string": "revision: 2", "new_string": "revision: 3"},
+                    {
+                        "old_string": "owner_approval: 2026-12-27 owner approved widening to docs/plans/ in chat",
+                        "new_string": "owner_approval: 2026-12-27 owner approved adding AGENTS.md in chat",
+                    },
+                    {"old_string": "  - docs/plans/", "new_string": "  - docs/plans/\n  - AGENTS.md"},
+                ],
+            },
+        })
+        self.assertEqual(rc, 0, stderr)
+
+        # Read-only copy FROM contract to unrelated path stays allowed
+        rc, stderr = self.run_gate(self.bash(f"cp {self._contract_rel()} work/tmp.md"))
+        self.assertEqual(rc, 0, stderr)
+
+        # Opus R1 LOW-3: moving an unrelated file INTO an ancestor directory is not a contract mutation
+        rc, stderr = self.run_gate(self.bash("mv notes.md .agents/"))
+        self.assertEqual(rc, 0, stderr)
+
+        # Opus R2 HIGH-1 negative controls: non-contract globs stay allowed
+        rc, stderr = self.run_gate(self.bash("rm -f .agents/sessions/runs/*.json"))
+        self.assertEqual(rc, 0, stderr)
+        rc, stderr = self.run_gate(self.bash("sed -i '' 's/a/b/' scripts/*.py"))
+        self.assertEqual(rc, 0, stderr)
+
+    def test_mixed_payload_allowed_contract_op_still_gates_ordinary_target(self):
+        """Regression guard (Opus L5): allowed read-only cp from contract + unauthorized gated target stays denied."""
+        self.write_contract(contract_text(revision="1", scope=("docs/",)))
+        rc, stderr = self.run_gate(
+            self.bash(f"cp {self._contract_rel()} work/tmp.md && echo x > scripts/x.py")
+        )
+        self.assertEqual(rc, 2)
+        self.assertIn("outside the approved write_scope", stderr)
+
+    def test_mixed_payload_forbidden_contract_mutation_with_authorized_gated_target_denies(self):
+        """Baseline RED -> post-fix GREEN (Opus L5): authorized gated target must not mask forbidden contract rm."""
+        self.write_contract(contract_text(revision="1", scope=("scripts/",)))
+        rc, stderr = self.run_gate(
+            self.bash(f"echo x > scripts/x.py && rm {self._contract_rel()}")
+        )
+        self.assertEqual(rc, 2)
+        self.assertIn("Goal Contract", stderr)
+
+    def test_revision_gt_1_missing_or_placeholder_owner_approval_denies(self):
+        for approval in (None, "none", "self", "approved", "short"):
+            with self.subTest(approval=approval):
+                self.write_contract(
+                    contract_text(revision="2", scope=("scripts/",), owner_approval=approval)
+                )
+                rc, stderr = self.run_gate(self.edit("scripts/x.py"))
+                self.assertEqual(rc, 2, f"Expected deny for owner_approval={approval!r}")
+                self.assertIn("owner_approval", stderr)
+
+    def test_silent_widening_reused_approval_rollback_malformed_and_ambiguous_edit_deny(self):
+        cpath = self.write_contract(contract_text(revision="1", scope=("scripts/",)))
+
+        # Silent widening at same revision: 1 via Write
+        widened_same_rev = contract_text(revision="1", scope=("scripts/", "docs/plans/"))
+        rc, _ = self.run_gate({
+            "tool_name": "Write",
+            "session_id": SESSION,
+            "tool_input": {"file_path": str(cpath), "content": widened_same_rev},
+        })
+        self.assertEqual(rc, 2, "silent widening via Write must deny")
+
+        # Silent widening at same revision: 1 via Edit
+        rc, _ = self.run_gate({
+            "tool_name": "Edit",
+            "session_id": SESSION,
+            "tool_input": {
+                "file_path": str(cpath),
+                "old_string": "  - scripts/",
+                "new_string": "  - scripts/\n  - docs/plans/",
+            },
+        })
+        self.assertEqual(rc, 2, "silent widening via Edit must deny")
+
+        # Silent widening at same revision: 1 via MultiEdit
+        rc, _ = self.run_gate({
+            "tool_name": "MultiEdit",
+            "session_id": SESSION,
+            "tool_input": {
+                "file_path": str(cpath),
+                "edits": [{"old_string": "  - scripts/", "new_string": "  - scripts/\n  - docs/plans/"}],
+            },
+        })
+        self.assertEqual(rc, 2, "silent widening via MultiEdit must deny")
+
+        # Ambiguous Edit (duplicate old_string without replace_all)
+        dup_contract = contract_text(revision="1", scope=("scripts/",)) + "\nFix bug\n"
+        cpath.write_text(dup_contract, encoding="utf-8")
+        rc, _ = self.run_gate({
+            "tool_name": "Edit",
+            "session_id": SESSION,
+            "tool_input": {"file_path": str(cpath), "old_string": "Fix bug", "new_string": "Fix other"},
+        })
+        self.assertEqual(rc, 2, "ambiguous Edit on existing contract must deny")
+
+        # Revision 3 widening reusing revision 2's owner_approval
+        rev2 = contract_text(
+            revision="2",
+            scope=("scripts/", "docs/plans/"),
+            owner_approval="2026-12-27 owner approved docs/plans/ in chat",
+        )
+        cpath.write_text(rev2, encoding="utf-8")
+        rev3_reused = contract_text(
+            revision="3",
+            scope=("scripts/", "docs/plans/", "profiles/"),
+            owner_approval="2026-12-27 owner approved docs/plans/ in chat",
+        )
+        rc, _ = self.run_gate({
+            "tool_name": "Write",
+            "session_id": SESSION,
+            "tool_input": {"file_path": str(cpath), "content": rev3_reused},
+        })
+        self.assertEqual(rc, 2, "reused owner_approval on revision 3 widening must deny")
+
+        # Revision rollback (revision 2 -> 1 stripping owner_approval)
+        rollback = contract_text(revision="1", scope=("scripts/",))
+        rc, stderr = self.run_gate({
+            "tool_name": "Write",
+            "session_id": SESSION,
+            "tool_input": {"file_path": str(cpath), "content": rollback},
+        })
+        self.assertEqual(rc, 2, "revision rollback must deny")
+        self.assertIn("decrease", stderr)
+
+        # Malformed-old overwrite smuggling wider scope at revision 1
+        cpath.write_text("---\nbroken yaml without close\n", encoding="utf-8")
+        rc, stderr = self.run_gate({
+            "tool_name": "Write",
+            "session_id": SESSION,
+            "tool_input": {"file_path": str(cpath), "content": contract_text(revision="1", scope=("scripts/", "docs/"))},
+        })
+        self.assertEqual(rc, 2, "malformed-old overwrite must fail closed")
+        self.assertIn("malformed", stderr)
+
+    def test_bash_contract_and_ancestor_mutations_deny(self):
+        self.write_contract(contract_text(revision="1", scope=("scripts/",)))
+        rel = self._contract_rel()
+        bad_cmds = (
+            f"mv {rel} work/moved.md",
+            f"mv work/other.md {rel}",
+            f"rm {rel}",
+            f"cp work/other.md {rel}",
+            f"cp /tmp/{SESSION}.md .agents/sessions/contracts/",
+            f"cp -t .agents/sessions/contracts /tmp/{SESSION}.md",
+            f"install /tmp/{SESSION}.md .agents/sessions/contracts/",
+            f"ln -s {rel} work/alias.md",
+            f"ln -s work/other.md {rel}",
+            f"echo hacked > {rel}",
+            "mv .agents/sessions work/moved-sessions",
+            "rm -rf .agents/sessions",
+            "rm -rf .agents/sessions/contracts",
+            # Opus R1 HIGH-1: glob/brace operands targeting existing contracts must fail closed
+            "rm -f .agents/sessions/contracts/*.md",
+            "sed -i '' 's/scripts\\//profiles\\//' .agents/sessions/contracts/*.md",
+            "perl -pi -e 's/scripts/profiles/' .agents/sessions/contracts/sid?.md",
+            "mv .agents/sessions/contracts/sid1.md{,.bak}",
+            # Opus R2 HIGH-1 residual: ancestor/intermediate glob/brace operands must fail closed
+            "rm -rf .agents/sessions/*",
+            "rm -rf .agents/*",
+            "rm -rf .agents/sessions/contr*",
+            "rm -rf .agents/{sessions,x}",
+            "rm -rf .AGENTS/Sessions/*",
+            "rm .agents/*/contracts/sid1.md",
+            "mv .agents/sessions/c* /tmp/",
+            "sed -i '' 's/a/b/' .agents/sessions/contr*/sid1.md",
+            "perl -pi -e 's/a/b/' .agents/sess*/contracts/sid1.md",
+            "echo x > .agents/sessions/contr*/sid1.md",
+            "tee .agents/s*/contracts/sid1.md </dev/null",
+        )
+        for cmd in bad_cmds:
+            with self.subTest(cmd=cmd):
+                rc, stderr = self.run_gate(self.bash(cmd))
+                self.assertEqual(rc, 2, f"Expected deny on bash cmd: {cmd}")
+                self.assertIn("Goal Contract", stderr)
+
+    def test_translated_antigravity_adapter_contract_tampering_denies(self):
+        """Directly verify antigravity-adapter.py canonical Edit/edits[]/append payloads against existing contract."""
+        cpath = self.write_contract(contract_text(revision="1", scope=("scripts/",)))
+
+        # Translated edit_file: lowercase target/replacement + empty content
+        rc, stderr = self.run_gate({
+            "tool_name": "Edit",
+            "session_id": SESSION,
+            "tool_input": {
+                "file_path": str(cpath),
+                "target": "  - scripts/",
+                "replacement": "  - scripts/\n  - docs/",
+                "content": "",
+            },
+        })
+        self.assertEqual(rc, 2, f"translated edit_file widening must deny: {stderr}")
+        self.assertIn("Goal Contract", stderr)
+
+        # Translated multi_replace_file_content: edits[] + empty content
+        rc, stderr = self.run_gate({
+            "tool_name": "Edit",
+            "session_id": SESSION,
+            "tool_input": {
+                "file_path": str(cpath),
+                "edits": [{"target": "  - scripts/", "replacement": "  - scripts/\n  - docs/"}],
+                "content": "",
+            },
+        })
+        self.assertEqual(rc, 2, f"translated edits[] widening must deny: {stderr}")
+        self.assertIn("Goal Contract", stderr)
+
+        # Translated write_file with append: true
+        rc, stderr = self.run_gate({
+            "tool_name": "Write",
+            "session_id": SESSION,
+            "tool_input": {"file_path": str(cpath), "content": "\nextra\n", "append": True},
+        })
+        self.assertEqual(rc, 2, f"append: true on existing contract must deny: {stderr}")
+        self.assertIn("append", stderr)
 
 
 if __name__ == "__main__":

@@ -17,8 +17,8 @@ import sys
 
 BASE = (
     "Governance active (AGENTS.md): mandatory across all interactions — apply "
-    "anti-sycophancy, clarify (mapping anti-ambigu), brave, confidence (>95% "
-    "primary-evidence check before claims/dispatch, covering research-before-dispatch), "
+    "anti-sycophancy, clarify (mapping anti-ambigu), brave, confidence (E3 "
+    "primary-evidence rubric, no uncalibrated %, covering research-before-dispatch), "
     "incident, scratchpad, and Reference Monitor Peer-Brains discipline. "
     "Precedence rule: ask exactly one deciding question only when an owner-only fact is "
     "missing; otherwise execute within authorization. Standing rules: "
