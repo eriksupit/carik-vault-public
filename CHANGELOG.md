@@ -18,6 +18,19 @@ This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored 
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-27
+
+- **Baseline:** `main` @ `5ea4783` (`0.9.6`).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Fixed `DEBT-0030` hard-link bypass on `.env.example`: `.agents/hooks/vault-boundary-guard.py` and `.agents/hooks/public-pretool.py` now hard-deny writes to any existing regular-file `.env.example` whose `lstat().st_nlink > 1` (covering structured file tools, `apply_patch`, shell redirects, `cd`+redirect, `cp`, and symlinks resolving to a hard-linked `.env.example`) and fail closed on any metadata `OSError` other than `FileNotFoundError` on the path itself, while keeping single-link regular `.env.example` files (`st_nlink == 1`) and non-existent `.env.example` creation writable and preserving Python 3.9 compatibility.
+  - Fixed `DEBT-0018` foreign-sessions scoping bug in `.agents/hooks/vault-boundary-guard.py`: `is_foreign_sessions_target()` now canonicalizes macOS `/System/Volumes/Data` firmlink aliases and evaluates in-vault targets relative to the active `VAULT` root (tracking `cwd` across Bash segments), exempting the vault's own `.agents/sessions/` subtree (including nested peer-brain run snapshots) and allowing normal in-vault writes when the vault itself resides under a parent path containing `/.agents/sessions/`, while hard-denying nested foreign `.agents/sessions/` under other subdirectories, ancestor `.agents/sessions/`, symlinks escaping into foreign `.agents/sessions/`, and external `.agents/sessions/` targets.
+  - Cleaned factory governance anchor hygiene in `.agents/Context.md` (moved four post-`## Arsip` entries chronologically above `## Arsip`) and `.agents/Lessons.md` (added canonical incident pointers for `INC-0029`, `INC-0031`, and `INC-0034`) so `scripts/governance_store.py check` reports zero misplaced entries and zero missing incident pointers.
+  - Rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `0.9.7` and updated Route A hook freshness pins in `scripts/test_assemble_carik.py`.
+- **Compatibility / Migration:**
+  - Existing `0.9.6` child vaults (`public` and `app-build`) upgrade cleanly to `0.9.7` via `update_carik.py`; no manual migration steps are required.
+  - Pre-existing hard-linked `.env.example` files (`st_nlink > 1`) are now hard-denied on write. Keep `.env.example` as a separate regular file (`st_nlink == 1`).
+
 ## [0.9.6] - 2026-12-27
 
 - **Baseline:** `main` @ `7eea1ae` (`0.9.5`).

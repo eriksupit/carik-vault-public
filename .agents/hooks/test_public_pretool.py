@@ -1507,6 +1507,91 @@ class TestPublicPretool(unittest.TestCase):
         )
         self.assertEqual(r_coord.returncode, 0, r_coord.stderr.decode("utf-8", "replace"))
 
+    def test_env_example_hardlink_hard_denied_regular_allowed(self) -> None:
+        hl_dir = self.tmp / "work" / "envhl"
+        reg_dir = self.tmp / "work" / "envreg"
+        hl_dir.mkdir(parents=True)
+        reg_dir.mkdir(parents=True)
+        (hl_dir / ".env").write_text("SECRET=1\n", encoding="utf-8")
+        os.link(hl_dir / ".env", hl_dir / ".env.example")
+        (reg_dir / ".env.example").write_text("APP_MODE=demo\n", encoding="utf-8")
+
+        hl_rel = "work/envhl/.env.example"
+        reg_rel = "work/envreg/.env.example"
+        fresh_rel = "work/envfresh/.env.example"
+        hl_patch = f"*** Begin Patch\n*** Update File: {hl_rel}\n-SECRET=1\n+X=1\n*** End Patch\n"
+
+        for tool_name, tool_input, agy_call in (
+            ("Write", {"file_path": hl_rel, "content": "X=1"},
+             {"name": "write_to_file", "args": {"TargetFile": str(hl_dir / ".env.example"), "CodeContent": "X=1"}}),
+            ("Edit", {"file_path": hl_rel, "old_string": "SECRET=1", "new_string": "X=1"},
+             {"name": "replace_file_content", "args": {"TargetFile": str(hl_dir / ".env.example"), "TargetContent": "SECRET=1", "ReplacementContent": "X=1"}}),
+            ("apply_patch", {"patch": hl_patch},
+             {"name": "write_to_file", "args": {"TargetFile": str(hl_dir / ".env.example"), "CodeContent": "X=1"}}),
+            ("Bash", {"command": f"echo X=1 > {hl_rel}"},
+             {"name": "run_command", "args": {"CommandLine": f"echo X=1 > {hl_rel}"}}),
+            ("Bash", {"command": "cd work/envhl && echo X=1 > .env.example"},
+             {"name": "run_command", "args": {"CommandLine": "cd work/envhl && echo X=1 > .env.example"}}),
+            ("Bash", {"command": f"cp README.md {hl_rel}"},
+             {"name": "run_command", "args": {"CommandLine": f"cp README.md {hl_rel}"}}),
+        ):
+            for mode, res in self._env_example_modes(tool_name, tool_input, agy_call):
+                with self.subTest(case="hardlink", tool=tool_name, tool_input=tool_input, mode=mode):
+                    self.assertEqual(res.returncode, 2, res.stdout.decode("utf-8", "replace"))
+                    self.assertNotIn(b'"ask"', res.stdout)
+                    self.assertIn(b"sensitive target", res.stderr)
+
+        for target_rel, target_abs in (
+            (reg_rel, str(reg_dir / ".env.example")),
+            (fresh_rel, str(self.tmp / fresh_rel)),
+        ):
+            for tool_name, tool_input, agy_call in (
+                ("Write", {"file_path": target_rel, "content": "APP_MODE=demo\n"},
+                 {"name": "write_to_file", "args": {"TargetFile": target_abs, "CodeContent": "APP_MODE=demo\n"}}),
+                ("Bash", {"command": f"echo APP_MODE=demo > {target_rel}"},
+                 {"name": "run_command", "args": {"CommandLine": f"echo APP_MODE=demo > {target_rel}"}}),
+            ):
+                for mode, res in self._env_example_modes(tool_name, tool_input, agy_call):
+                    with self.subTest(case="regular_or_fresh", target=target_rel, tool=tool_name, mode=mode):
+                        self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+
+    def test_env_example_hardlink_metadata_errors_fail_closed(self) -> None:
+        import errno
+        import stat
+        from unittest import mock
+
+        spec = importlib.util.spec_from_file_location("ppt_d30_err", REPO_HOOKS / "public-pretool.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        def _st(mode: int, nlink: int):
+            return os.stat_result((mode, 1, 1, nlink, 0, 0, 10, 0, 0, 0))
+
+        probe = Path("/tmp/carik-ppt-d30-err/.env.example")
+        with mock.patch.object(Path, "lstat", side_effect=FileNotFoundError()):
+            self.assertFalse(mod._is_hardlinked_env_example(probe))
+            self.assertFalse(mod._is_sensitive_external_path(str(probe)))
+        with mock.patch.object(Path, "lstat", side_effect=PermissionError(errno.EPERM, "Operation not permitted")):
+            self.assertTrue(mod._is_hardlinked_env_example(probe))
+            self.assertTrue(mod._is_sensitive_external_path(str(probe)))
+        with mock.patch.object(Path, "lstat", side_effect=OSError(errno.EIO, "Input/output error")):
+            self.assertTrue(mod._is_hardlinked_env_example(probe))
+            self.assertTrue(mod._is_sensitive_external_path(str(probe)))
+        for sym_err in (
+            PermissionError(errno.EPERM, "Operation not permitted"),
+            OSError(errno.EIO, "Input/output error"),
+            FileNotFoundError(),
+        ):
+            with self.subTest(sym_err=type(sym_err).__name__):
+                with mock.patch.object(Path, "lstat", return_value=_st(stat.S_IFLNK | 0o777, 1)), \
+                     mock.patch.object(Path, "stat", side_effect=sym_err):
+                    self.assertTrue(mod._is_hardlinked_env_example(probe))
+                    self.assertTrue(mod._is_sensitive_external_path(str(probe)))
+        with mock.patch.object(Path, "lstat", return_value=_st(stat.S_IFREG | 0o644, 2)):
+            self.assertTrue(mod._is_hardlinked_env_example(probe))
+        with mock.patch.object(Path, "lstat", return_value=_st(stat.S_IFREG | 0o644, 1)):
+            self.assertFalse(mod._is_hardlinked_env_example(probe))
+
 
 if __name__ == "__main__":
     unittest.main()
