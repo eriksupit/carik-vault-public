@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2026-12-26
+updated: 2026-12-27
 type: documentation
 status: active
 tags:
@@ -17,6 +17,26 @@ All notable release changes to the Carik AI workspace factory (`eriksupit/carik-
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
 
 ## [Unreleased]
+
+## [0.9.6] - 2026-12-27
+
+- **Baseline:** `main` @ `7eea1ae` (`0.9.5`).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Completed the 49-skill evaluation program and owner dispositions (11 `VERIFIED` skills revised and redteam-audited; 38 `PILOT` skills confirmed `KEEP`), documented in the offline dashboard (`docs/skills-eval-dashboard.html`).
+  - Closed cross-skill defects (Agenda A):
+    - Added explicit rules forbidding echoing or partially masking secrets and sensitive identifiers such as national ID numbers in replies, files, and commands in `.agents/skills/remember/SKILL.md` and `.agents/skills/scratchpad/SKILL.md`, and synced the sterile public override `work/build/carik-source/.agents/skills/scratchpad/SKILL.md`.
+    - Restricted `git rm` in `.agents/skills/pdf-read/SKILL.md` to native faithful conversions (`kind: faithful-format-conversion`), preventing deletion or relocation of scanned/OCR source PDFs (`kind: ocr-derivative`) when `pdf-ocr` is not loaded.
+    - Replaced the duplicated 5-exception delegation table in `.agents/skills/harness-aware/SKILL.md`, `.agents/skills/subagents-management/SKILL.md`, and `.agents/skills/pane-management/SKILL.md` with a shared self-contained summary (`-355` `o200k_base` tokens).
+  - Improved the four remaining `IMPROVE`-disposition skills (Agenda B; `remember` covered in Agenda A above):
+    - Reconciled `.agents/skills/anti-sycophancy/SKILL.md` and `.agents/skills/clarify/SKILL.md` precedence for single direct deciding questions on missing owner-private facts while trimming internal duplication (`-351` tokens combined) and preserving all safety gates.
+    - Hardened `.agents/skills/notulen/SKILL.md` to forbid promoting prerequisites of conditional or pending proposals into fabricated action items.
+    - Tightened `.agents/skills/sharpen-brief/SKILL.md` to forbid adding unrequested constraints, formats, or missing-data fallback clauses and to require a two-part owner-language output.
+  - Rebuilt the skill authoring standard and workflow (Agenda C) from empirical evaluation patterns: updated `.agents/skills/CARIK-SKILLS-FORMAT.md` (codifying five empirical authoring patterns) and rebuilt `.agents/skills/create-carik-skill/SKILL.md` (evidence-based duplication scan, one-question-per-turn interview, mandatory recap-and-hold approval gate, and owner verification with held-out cases) while preserving public package sterility.
+  - Applied progressive-disclosure trimming to `.agents/skills/pane-management/SKILL.md` (Agenda D.1), moving detailed runtime internals on demand into `.agents/skills/pane-management/references/runtime-internals.md` (`-1,142` incremental / `-1,266` cumulative tokens in `SKILL.md`) while preserving all operational commands, gates, and the A.3 delegation summary.
+  - Rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `0.9.6` and updated the member-delta pin in `scripts/test_assemble_carik.py` for the shipped public skill and format updates.
+- **Compatibility / Migration:**
+  - Existing `0.9.5` child vaults (`public` and `app-build`) upgrade cleanly to `0.9.6` via `update_carik.py`; no manual migration steps are required.
 
 ## [0.9.5] - 2026-12-26
 
