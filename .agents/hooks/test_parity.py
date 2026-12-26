@@ -319,6 +319,15 @@ class BrainLeaseGuardWiringTest(unittest.TestCase):
                 ],
             },
             {
+                "matcher": "NotebookEdit",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'command -v python3 >/dev/null 2>&1 || exit 0; python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/goal-contract-gate.py"',
+                    }
+                ],
+            },
+            {
                 "matcher": "Write|Edit",
                 "hooks": [
                     {

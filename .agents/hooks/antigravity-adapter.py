@@ -60,7 +60,8 @@ def run_canonical_hook(script: str, payload: dict, args: list[str] | None = None
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        return None
+        # Present but unrunnable or timed out: deny. None is reserved for a hook not shipped here.
+        return subprocess.CompletedProcess([script], 2, "", f"Blocked: {script} could not run or timed out; this fails closed.\n")
 
 
 def record_skill_telemetry(session_id: str, skill_name: str) -> None:
@@ -266,8 +267,13 @@ def handle_pre_tool(payload: dict) -> int:
     for gate in gates:
         gate_args = ["--interactive-approval", "--runtime=antigravity"] if gate == "vault-boundary-guard.py" else None
         res = run_canonical_hook(gate, claude_payload, args=gate_args)
-        if res is None and is_runtime_media and gate == "vault-boundary-guard.py":
-            sys.stdout.write(json.dumps({"decision": "deny", "reason": "Blocked: runtime-managed artifact validator unavailable."}))
+        if res is None and gate == "vault-boundary-guard.py":
+            reason = (
+                "Blocked: runtime-managed artifact validator unavailable."
+                if is_runtime_media
+                else "Blocked: vault-boundary-guard.py is unavailable or timed out; failing closed."
+            )
+            sys.stdout.write(json.dumps({"decision": "deny", "reason": reason}))
             return 0
         if res is not None and res.returncode != 0:
             err_msg = res.stderr.strip() or f"Operation denied by {gate}"

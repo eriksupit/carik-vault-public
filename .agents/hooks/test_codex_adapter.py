@@ -193,6 +193,21 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
 
 
+    def test_present_hook_that_cannot_run_denies_and_absent_guard_denies(self) -> None:
+        def _boom(*_a, **_k):
+            raise subprocess.TimeoutExpired(cmd="hook", timeout=30)
+
+        with patch.object(MODULE.subprocess, "run", _boom):
+            res = MODULE.run_hook("goal-contract-gate.py", {"tool_name": "Write", "tool_input": {}})
+        self.assertIsNotNone(res, "a shipped hook that cannot run must not look like an absent hook")
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("fails closed", res.stderr)
+        self.assertIsNone(MODULE.run_hook("no-such-hook.py", {}))
+        with patch.object(MODULE, "run_hook", lambda *_a, **_k: None), patch("sys.stderr", new_callable=io.StringIO) as err:
+            rc = MODULE.direct({"hook_event_name": "PreToolUse"}, "vault-boundary-guard.py")
+        self.assertEqual(rc, 2)
+        self.assertIn("failing closed", err.getvalue())
+
     def test_direct_incident_gate_blocks(self) -> None:
         vault = _make_isolated_vault(self, "codex-adapter.py")
         inc_dir = vault / ".agents" / "incidents"
@@ -692,6 +707,49 @@ class AdapterTests(unittest.TestCase):
         stop_fault = self._codex(vault, "direct", stop_payload, "interview_session_hook.py", "verify", "codex")
         self.assertEqual(stop_fault.returncode, 0, stop_fault.stderr)
         self.assertEqual(self._assert_codex_wire("Stop", stop_fault.stdout), {})
+
+    def test_lifecycle_hooks_fail_open_on_timeout_while_pretool_fails_closed(self) -> None:
+        def timeout(*_args, **_kwargs):
+            raise subprocess.TimeoutExpired(cmd="hook", timeout=30)
+
+        with patch.object(MODULE.subprocess, "run", timeout):
+            # UserPromptSubmit advisory hooks fail open (rc=0, empty stdout, no misleading stderr)
+            for script, extra in (
+                ("governance-reminder.py", None),
+                ("interview_session_hook.py", ["prompt", "codex"]),
+            ):
+                with patch("sys.stdout", new_callable=io.StringIO) as out, patch("sys.stderr", new_callable=io.StringIO) as err:
+                    rc = MODULE.direct({"hook_event_name": "UserPromptSubmit", "prompt": "hi"}, script, extra)
+                self.assertEqual(rc, 0, script)
+                self.assertEqual(out.getvalue(), "", script)
+                self.assertEqual(err.getvalue(), "", script)
+
+            # Stop advisory hooks fail open (rc=0, "{}" stdout, no block, no misleading stderr)
+            for script, extra in (
+                ("incident-gate.py", ["stop"]),
+                ("interview_session_hook.py", ["verify", "codex"]),
+            ):
+                with patch("sys.stdout", new_callable=io.StringIO) as out, patch("sys.stderr", new_callable=io.StringIO) as err:
+                    rc = MODULE.direct({"hook_event_name": "Stop", "session_id": "s1"}, script, extra)
+                self.assertEqual(rc, 0, script)
+                self.assertEqual(out.getvalue(), "{}", script)
+                self.assertEqual(err.getvalue(), "", script)
+
+            # PreToolUse safety gates STILL fail closed (rc=2)
+            for script in ("vault-boundary-guard.py", "goal-contract-gate.py"):
+                with patch("sys.stdout", new_callable=io.StringIO) as out, patch("sys.stderr", new_callable=io.StringIO) as err:
+                    rc = MODULE.direct(
+                        {"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": "docs/a.md"}},
+                        script,
+                    )
+                self.assertEqual(rc, 2, script)
+                self.assertIn("fails closed", err.getvalue(), script)
+
+            # patch_post advisory post hooks return 0 with no misleading "Blocked ... fails closed" stderr
+            with patch("sys.stdout", new_callable=io.StringIO) as out, patch("sys.stderr", new_callable=io.StringIO) as err:
+                rc = MODULE.patch_post({"tool_name": "Write", "tool_input": {"file_path": "docs/a.md"}})
+            self.assertEqual(rc, 0)
+            self.assertEqual(err.getvalue(), "")
 
 
 if __name__ == "__main__":

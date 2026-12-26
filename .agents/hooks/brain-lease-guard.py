@@ -15,7 +15,9 @@ import hashlib
 import hmac
 import json
 import os
+import posixpath
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -38,12 +40,18 @@ RESERVED_PREFIXES = (
     (".claude",),
     (".git",),
     (".agents", "sessions", "runs"),
+    (".agents", "sessions", "contracts"),
     (".agents", "hooks"),
 )
 RESERVED_EXACT = (
     (".agents",),
     (".agents", "sessions"),
 )
+CONTRACTS_REL_PARTS = (".agents", "sessions", "contracts")
+DATA_FIRMLINK_PREFIX = "/System/Volumes/Data"
+SHELL_SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\||\n")
+SHELL_REDIRECT_RE = re.compile(r"(?:\d*>>?|&>>?|>\||>&)\s*([^\s;&|]+)")
+PATCH_PATH_RE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File:\s*(.+)$|^\*\*\* Move to:\s*(.+)$", re.MULTILINE)
 
 
 class GuardDeny(Exception):
@@ -434,6 +442,169 @@ def _is_reserved_rel_path(rel_parts: tuple[str, ...]) -> bool:
     return False
 
 
+def _safe_expanduser(raw: str) -> str:
+    if raw == "~" or raw.startswith("~/"):
+        return os.path.expanduser(raw)
+    if raw.startswith("~"):
+        try:
+            expanded = os.path.expanduser(raw)
+            if expanded != raw:
+                return expanded
+        except (RuntimeError, KeyError):
+            pass
+    return raw
+
+
+def _strip_data_firmlink(path_s: str) -> str:
+    norm = posixpath.normpath(path_s.replace("\\", "/"))
+    low = norm.casefold()
+    prefix = DATA_FIRMLINK_PREFIX.casefold()
+    if low == prefix:
+        return "/"
+    if low.startswith(prefix + "/"):
+        return norm[len(DATA_FIRMLINK_PREFIX):]
+    return norm
+
+
+def _is_contracts_abs_path(abs_path: str, project_root: Path) -> bool:
+    norm = posixpath.normpath(abs_path.replace("\\", "/"))
+    contracts_norm = tuple(_norm_case(p) for p in CONTRACTS_REL_PARTS)
+    for cand in (norm, _strip_data_firmlink(norm)):
+        parts = tuple(_norm_case(p) for p in cand.split("/") if p)
+        for idx in range(len(parts) - len(contracts_norm) + 1):
+            if parts[idx : idx + len(contracts_norm)] == contracts_norm:
+                return True
+        for root_base in (str(project_root), os.path.realpath(str(project_root))):
+            contracts_root = posixpath.normpath(
+                posixpath.join(root_base.replace("\\", "/"), *CONTRACTS_REL_PARTS)
+            )
+            c_low = _norm_case(cand)
+            r_low = _norm_case(contracts_root)
+            if c_low == r_low or c_low.startswith(r_low + "/"):
+                return True
+    return False
+
+
+def _path_touches_contracts(raw_path: str, project_root: Path, cwd: Path | None = None) -> bool:
+    cleaned = raw_path.strip().strip("'\"")
+    if not cleaned:
+        return False
+    base = cwd if cwd is not None else project_root
+    expanded = (
+        cleaned.replace("${CLAUDE_PROJECT_DIR}", str(project_root))
+        .replace("$CLAUDE_PROJECT_DIR", str(project_root))
+        .replace("${AGENT_PROJECT_DIR}", str(project_root))
+        .replace("$AGENT_PROJECT_DIR", str(project_root))
+        .replace("${PWD}", str(base))
+        .replace("$PWD", str(base))
+        .replace("${HOME}", _safe_expanduser("~"))
+        .replace("$HOME", _safe_expanduser("~"))
+    )
+    expanded = _safe_expanduser(expanded).replace("\\", "/")
+    joined = expanded if expanded.startswith("/") else posixpath.join(str(base).replace("\\", "/"), expanded)
+    lexical = posixpath.normpath(joined)
+    if _is_contracts_abs_path(lexical, project_root):
+        return True
+    try:
+        resolved = os.path.realpath(lexical)
+    except OSError:
+        return False
+    return _is_contracts_abs_path(resolved, project_root)
+
+
+def _shell_touches_contracts(command: str, project_root: Path, cwd: Path | None = None, _depth: int = 0) -> bool:
+    if _depth > 3 or not command:
+        return False
+    cur_dir = cwd if cwd is not None else project_root
+    for raw_seg in SHELL_SEGMENT_SPLIT.split(command):
+        seg = raw_seg.strip()
+        if not seg:
+            continue
+        for r_target in SHELL_REDIRECT_RE.findall(seg):
+            if not r_target.startswith("&") and _path_touches_contracts(r_target, project_root, cur_dir):
+                return True
+        try:
+            tokens = shlex.split(seg)
+        except ValueError:
+            tokens = seg.split()
+        if not tokens:
+            continue
+        head = os.path.basename(tokens[0])
+        if head in ("cd", "pushd"):
+            dest = next((t for t in tokens[1:] if t != "--" and not t.startswith("-")), "")
+            if dest:
+                if _path_touches_contracts(dest, project_root, cur_dir):
+                    return True
+                exp = (
+                    dest.strip("'\"")
+                    .replace("${CLAUDE_PROJECT_DIR}", str(project_root))
+                    .replace("$CLAUDE_PROJECT_DIR", str(project_root))
+                    .replace("${AGENT_PROJECT_DIR}", str(project_root))
+                    .replace("$AGENT_PROJECT_DIR", str(project_root))
+                    .replace("${PWD}", str(cur_dir))
+                    .replace("$PWD", str(cur_dir))
+                    .replace("${HOME}", _safe_expanduser("~"))
+                    .replace("$HOME", _safe_expanduser("~"))
+                )
+                exp = _safe_expanduser(exp).replace("\\", "/")
+                if "$" not in exp and "`" not in exp:
+                    nxt = exp if exp.startswith("/") else posixpath.join(str(cur_dir).replace("\\", "/"), exp)
+                    try:
+                        cur_dir = Path(os.path.realpath(posixpath.normpath(nxt)))
+                    except OSError:
+                        cur_dir = Path(posixpath.normpath(nxt))
+            continue
+        if head in ("sh", "bash", "zsh", "dash"):
+            for idx, tok in enumerate(tokens[1:], start=1):
+                if tok == "--":
+                    break
+                if re.fullmatch(r"-[A-Za-z]*c", tok) and idx + 1 < len(tokens):
+                    if _shell_touches_contracts(tokens[idx + 1], project_root, cur_dir, _depth=_depth + 1):
+                        return True
+                    break
+        elif head == "eval":
+            eval_args = [t for t in tokens[1:] if t != "--"]
+            if eval_args and _shell_touches_contracts(" ".join(eval_args), project_root, cur_dir, _depth=_depth + 1):
+                return True
+        for tok in tokens[1:]:
+            if tok == "--":
+                continue
+            cand_list = [tok]
+            if "=" in tok:
+                cand_list.append(tok.split("=", 1)[1])
+            for raw_cand in cand_list:
+                cleaned = re.sub(r"^(?:\d*>>?|<|&>>?|>\||>&)", "", raw_cand.strip().strip("'\""))
+                if cleaned and _path_touches_contracts(cleaned, project_root, cur_dir):
+                    return True
+    return False
+
+
+def _check_delegated_contracts_access(tool_name: str, tool_input: dict[str, object], project_root: Path) -> None:
+    """Block any delegated actor from touching .agents/sessions/contracts/ via canonical,
+    non-canonical, symlinked, or cd-rebased paths."""
+    base_keys = ("file_path", "path", "target_file", "TargetFile", "destination", "notebook_path")
+    keys = (
+        base_keys
+        if ("replacement" in tool_input or any(isinstance(tool_input.get(k), str) and str(tool_input.get(k)).strip() for k in base_keys))
+        else base_keys + ("target",)
+    )
+    for key in keys:
+        val = tool_input.get(key)
+        if isinstance(val, str) and val.strip() and _path_touches_contracts(val, project_root):
+            raise GuardDeny("delegated actor may not touch .agents/sessions/contracts/")
+    if tool_name.lower() == "apply_patch":
+        for key in ("patch", "input", "diff", "content"):
+            val = tool_input.get(key)
+            if isinstance(val, str) and val:
+                for match in PATCH_PATH_RE.finditer(val):
+                    raw_p = (match.group(1) or match.group(2) or "").strip()
+                    if raw_p and _path_touches_contracts(raw_p, project_root):
+                        raise GuardDeny("delegated actor may not touch .agents/sessions/contracts/")
+    command = tool_input.get("command")
+    if isinstance(command, str) and command and _shell_touches_contracts(command, project_root):
+        raise GuardDeny("delegated actor may not touch .agents/sessions/contracts/")
+
+
 def _check_write_target(
     file_path: object,
     ws_root: Path,
@@ -596,6 +767,9 @@ def evaluate(stdin_text: str) -> int:
         raise GuardDeny("half-identity rejected")
 
     project_root = _resolve_project_root()
+
+    if actor == "managed":
+        _check_delegated_contracts_access(tool_name, tool_input, project_root)
 
     # Routing-only session selector
     sel_bytes = _read_regular_under(

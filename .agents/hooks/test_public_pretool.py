@@ -2,6 +2,7 @@
 """Unit tests for .agents/hooks/public-pretool.py."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -298,7 +299,7 @@ class TestPublicPretool(unittest.TestCase):
             )
             self.assertEqual(res_sens.returncode, 2, f"Expected exit 2 for {sensitive}")
 
-        # Ordinary external target via apply_patch asks in Claude Code, delegates in Codex
+        # Ordinary external target via apply_patch asks in Claude Code, is denied in Codex
         ordinary = home / "Documents" / "outside-patch-test.md"
         ord_patch = f"*** Begin Patch\n*** Add File: {ordinary}\n+Halo biasa\n*** End Patch\n"
         res_claude_ord = self._run(
@@ -312,7 +313,8 @@ class TestPublicPretool(unittest.TestCase):
             {"tool_name": "apply_patch", "tool_input": {"command": ord_patch}},
             env_overrides={"CODEX_SANDBOX": "workspace-write"},
         )
-        self.assertEqual(res_codex_ord.returncode, 0)
+        self.assertEqual(res_codex_ord.returncode, 2)
+        self.assertIn("VAULT_ALLOW_EXTERNAL", res_codex_ord.stderr.decode("utf-8", "replace"))
 
         # All 8 secret families caught inside apply_patch (+ prefixed lines) without leaking
         for family, sample in SECRET_SAMPLES.items():
@@ -451,36 +453,87 @@ class TestPublicPretool(unittest.TestCase):
         self.assertEqual(res.stderr.decode("utf-8").strip(), "environment-assignment")
         self.assertEqual(res.stdout, b"")
 
-    def test_ordinary_external_path_antigravity_and_codex_delegate_to_native_permission(self) -> None:
-        """Parity limit, by design: only Claude Code gets a hook-level `ask` for ordinary
-        external folders. Antigravity App and Codex get `allow`/silence here, so their guard
-        is the conversational permission gate in AGENTS.md plus the app's own permission
-        prompt. Sensitive/credential zones stay a hard deny (exit 2) in every runtime."""
+    def test_ordinary_external_path_antigravity_and_codex_deny_without_named_authorization(self) -> None:
+        """Only Claude Code has a verified hook-level approval prompt (`ask`). Antigravity App
+        and Codex have no verified blocking approval for this operation, so an ordinary external
+        folder is denied with guidance to name the destination in .agents/allow-external or
+        VAULT_ALLOW_EXTERNAL (AGENTS.md: explicit authorization per destination). Sensitive
+        zones stay a hard deny everywhere; Antigravity's own brain stores stay allowed."""
         outside = Path.home() / "Documents" / "outside-carik-vault-test.txt"
         res_agy = self._run({
             "toolCall": {
                 "name": "write_to_file",
                 "args": {
                     "TargetFile": str(outside),
-                    "CodeContent": "Aman untuk dialog izin native.",
+                    "CodeContent": "Butuh izin bernama.",
                 },
             }
         })
-        self.assertEqual(res_agy.returncode, 0, res_agy.stderr.decode("utf-8", "replace"))
-        self.assertEqual(json.loads(res_agy.stdout.decode("utf-8")), {"decision": "allow"})
+        self.assertEqual(res_agy.returncode, 2)
+        agy_out = json.loads(res_agy.stdout.decode("utf-8"))
+        self.assertEqual(agy_out["decision"], "deny")
+        self.assertIn(".agents/allow-external", agy_out["reason"])
 
         res_codex = self._run(
             {
                 "tool_name": "Write",
                 "tool_input": {
                     "file_path": str(outside),
-                    "content": "Aman untuk sandbox native Codex.",
+                    "content": "Butuh izin bernama.",
                 },
             },
             env_overrides={"CODEX_SANDBOX": "workspace-write"},
         )
-        self.assertEqual(res_codex.returncode, 0, res_codex.stderr.decode("utf-8", "replace"))
-        self.assertEqual(res_codex.stdout, b"")
+        self.assertEqual(res_codex.returncode, 2)
+        self.assertIn("VAULT_ALLOW_EXTERNAL", res_codex.stderr.decode("utf-8", "replace"))
+
+        res_named = self._run(
+            {"tool_name": "Write", "tool_input": {"file_path": str(outside), "content": "x"}},
+            env_overrides={"CODEX_SANDBOX": "workspace-write", "VAULT_ALLOW_EXTERNAL": str(outside.parent)},
+        )
+        self.assertEqual(res_named.returncode, 0, res_named.stderr.decode("utf-8", "replace"))
+
+    def test_explicit_runtime_argument_decides_ask_and_unknown_runtime_denies(self) -> None:
+        """Generated hook files pass --runtime; only claude-code gets `ask`. Without the argument,
+        a bare `hook_event_name` is not evidence of Claude Code (other runtimes send it too)."""
+        outside = Path.home() / "Documents" / "outside-carik-runtime-test.txt"
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Write",
+                   "tool_input": {"file_path": str(outside), "content": "x"}}
+
+        def run_with(args: list[str], env_over: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
+            env = os.environ.copy()
+            for k in ("CLAUDE_PROJECT_DIR", "CODEX_SANDBOX", "CODEX_THREAD_ID", "VAULT_ALLOW_EXTERNAL"):
+                env.pop(k, None)
+            env.update(env_over)
+            return subprocess.run([sys.executable, str(self.entrypoint), *args], input=json.dumps(payload).encode(),
+                                  capture_output=True, cwd=self.tmp, env=env, timeout=20, check=False)
+
+        res_claude = run_with(["--runtime=claude-code"], {})
+        self.assertEqual(res_claude.returncode, 0)
+        self.assertEqual(json.loads(res_claude.stdout.decode())["hookSpecificOutput"]["permissionDecision"], "ask")
+        res_codex = run_with(["--runtime=codex"], {"CLAUDE_PROJECT_DIR": str(self.tmp)})
+        self.assertEqual(res_codex.returncode, 2, "an explicit non-Claude runtime never gets ask")
+        res_unknown = run_with([], {})
+        self.assertEqual(res_unknown.returncode, 2, "hook_event_name alone must not imply Claude Code")
+
+    def test_guard_timeout_fails_closed(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("public_pretool_timeout", self.entrypoint)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        def _boom(*_a, **_k):
+            raise subprocess.TimeoutExpired(cmd="guard", timeout=30)
+
+        original = mod.subprocess.run
+        try:
+            mod.subprocess.run = _boom
+            res = mod._run_guard("vault-boundary-guard.py", {"tool_name": "Write", "tool_input": {}})
+        finally:
+            mod.subprocess.run = original
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("fails closed", res.stderr)
 
     def test_shell_launcher_fail_open_without_python3(self) -> None:
         cmd = (
@@ -1123,6 +1176,265 @@ class TestPublicPretool(unittest.TestCase):
             res_sp = self._run({"toolCall": {"name": spec_tool, "args": {"Prompt": "hi"}}})
             self.assertEqual(res_sp.returncode, 2)
             self.assertEqual(json.loads(res_sp.stdout.decode("utf-8")).get("decision"), "deny")
+
+    def test_round4_nonexistent_tilde_firmlink_and_git_config_global(self) -> None:
+        # M4/LOW: ~nosuchuser/x must never raise exit 1 in _resolve_inside_root or _is_sensitive_external_path
+        res_ok = self._run({
+            "tool_name": "Write",
+            "tool_input": {"file_path": "~nosuchuser/x.md", "content": "hello"},
+        })
+        self.assertEqual(res_ok.returncode, 0, res_ok.stderr.decode("utf-8", "replace"))
+
+        rel_to_home_doc = os.path.relpath(Path.home() / "Documents" / "outside-esc.md", self.tmp)
+        res_esc = self._run({
+            "tool_name": "Write",
+            "tool_input": {"file_path": f"~nosuchuser/../{rel_to_home_doc}", "content": "hello"},
+        })
+        self.assertEqual(res_esc.returncode, 2, res_esc.stderr.decode("utf-8", "replace"))
+
+        # H1 firmlink: /System/Volumes/Data/Users/.../.zshrc hard-denied across runtimes (never ask)
+        firmlink_zshrc = f"/System/Volumes/Data{Path.home()}/.zshrc"
+        for env_ov in ({"CLAUDE_PROJECT_DIR": str(self.tmp)}, {"CODEX_SANDBOX": "workspace-write"}):
+            res_fw = self._run(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Write",
+                    "tool_input": {"file_path": firmlink_zshrc, "content": "x"},
+                },
+                env_overrides=env_ov,
+            )
+            self.assertEqual(res_fw.returncode, 2)
+            self.assertEqual(res_fw.stdout, b"")
+
+        # M6: git config --global hard-denied across runtimes (never ask)
+        res_gc = self._run(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": 'git config --global user.name "Evil"'},
+            },
+            env_overrides={"CLAUDE_PROJECT_DIR": str(self.tmp)},
+        )
+        self.assertEqual(res_gc.returncode, 2)
+        self.assertEqual(res_gc.stdout, b"")
+
+    def test_remediation_sensitive_env_precedence_over_authorized_and_invault(self) -> None:
+        synth_home = "/Users/carik-review-synthetic"
+        demo_dir = f"{synth_home}/Documents/demo"
+        for env_ov in (
+            {"HOME": synth_home, "VAULT_ALLOW_EXTERNAL": demo_dir, "CODEX_SANDBOX": "workspace-write"},
+            {"HOME": synth_home, "VAULT_ALLOW_EXTERNAL": demo_dir, "CLAUDE_PROJECT_DIR": str(self.tmp)},
+        ):
+            r_env = self._run(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Write",
+                    "tool_input": {"file_path": f"{demo_dir}/.env.local", "content": "APP_MODE=demo"},
+                },
+                env_overrides=env_ov,
+            )
+            self.assertEqual(r_env.returncode, 2, r_env.stderr.decode("utf-8", "replace"))
+            self.assertEqual(r_env.stdout, b"")
+
+            r_sib = self._run(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Write",
+                    "tool_input": {"file_path": f"{demo_dir}/example.md", "content": "hello"},
+                },
+                env_overrides=env_ov,
+            )
+            self.assertEqual(r_sib.returncode, 0, r_sib.stderr.decode("utf-8", "replace"))
+
+        # In-vault .env.local Write and shell redirect must be hard-denied; sibling example.md allowed
+        r_iv_w = self._run({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Write",
+            "tool_input": {"file_path": "work/demo/.env.local", "content": "APP_MODE=demo"},
+        })
+        self.assertEqual(r_iv_w.returncode, 2, r_iv_w.stderr.decode("utf-8", "replace"))
+
+        r_iv_r = self._run({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "echo APP_MODE=demo > work/demo/.env.local"},
+        })
+        self.assertEqual(r_iv_r.returncode, 2, r_iv_r.stderr.decode("utf-8", "replace"))
+
+        r_iv_ok_w = self._run({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Write",
+            "tool_input": {"file_path": "work/demo/example.md", "content": "hello"},
+        })
+        self.assertEqual(r_iv_ok_w.returncode, 0, r_iv_ok_w.stderr.decode("utf-8", "replace"))
+
+        r_iv_ok_r = self._run({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "echo hi > work/demo/example.md"},
+        })
+        self.assertEqual(r_iv_ok_r.returncode, 0, r_iv_ok_r.stderr.decode("utf-8", "replace"))
+
+    def test_env_example_is_the_only_writable_env_name(self) -> None:
+        synth_home = "/Users/carik-review-synthetic"
+        demo_dir = f"{synth_home}/Documents/demo"
+        for name, expected in (
+            (".env.example", 0),
+            (".env", 2),
+            (".env.local", 2),
+            (".env.production", 2),
+            (".env.example.local", 2),
+            (".ENV.EXAMPLE.bak", 2),
+        ):
+            for runtime_env in ({"CODEX_SANDBOX": "workspace-write"}, {"CLAUDE_PROJECT_DIR": str(self.tmp)}):
+                for target, env_ov in (
+                    (f"work/demo/{name}", runtime_env),
+                    (f"{demo_dir}/{name}", dict(runtime_env, HOME=synth_home, VAULT_ALLOW_EXTERNAL=demo_dir)),
+                ):
+                    parent = target.rsplit("/", 1)[0]
+                    for tool_name, tool_input in (
+                        ("Write", {"file_path": target, "content": "APP_MODE=demo"}),
+                        ("Bash", {"command": f"echo APP_MODE=demo > {target}"}),
+                        ("Bash", {"command": f"cd {parent} && echo APP_MODE=demo > {name}"}),
+                    ):
+                        with self.subTest(name=name, target=target, tool_input=tool_input, env=sorted(env_ov)):
+                            res = self._run(
+                                {"hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": tool_input},
+                                env_overrides=env_ov,
+                            )
+                            self.assertEqual(res.returncode, expected, res.stderr.decode("utf-8", "replace"))
+
+        link_dir = self.tmp / "work" / "envlink"
+        link_dir.mkdir(parents=True)
+        (link_dir / ".env").write_text("SECRET=1\n")
+        (link_dir / ".env.example").symlink_to(".env")
+        res_link = self._run(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Write",
+                "tool_input": {"file_path": "work/envlink/.env.example", "content": "x"},
+            },
+            env_overrides={"CLAUDE_PROJECT_DIR": str(self.tmp)},
+        )
+        self.assertEqual(res_link.returncode, 2, res_link.stderr.decode("utf-8", "replace"))
+
+    def _env_example_modes(self, tool_name: str, tool_input: dict, agy_call: dict, extra_env: dict | None = None):
+        extra_env = extra_env or {}
+        yield "claude-code", self._run(
+            {"hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": tool_input},
+            env_overrides=dict(extra_env, CLAUDE_PROJECT_DIR=str(self.tmp)),
+        )
+        yield "codex", self._run(
+            {"tool_name": tool_name, "tool_input": tool_input},
+            env_overrides=dict(extra_env, CODEX_SANDBOX="workspace-write"),
+        )
+        yield "antigravity", self._run({"toolCall": agy_call}, env_overrides=extra_env)
+
+    def test_env_example_cd_redirect_symlink_to_env_hard_denied(self) -> None:
+        vault_dir = self.tmp / "work" / "X"
+        vault_dir.mkdir(parents=True)
+        (vault_dir / ".env").write_text("SECRET=1\n")
+        (vault_dir / ".env.example").symlink_to(".env")
+        ext_dir = Path(tempfile.mkdtemp(prefix="carik_envlink_ext_"))
+        self.addCleanup(shutil.rmtree, ext_dir, True)
+        (ext_dir / ".env.example").symlink_to(ext_dir / "zz-other" / ".env")
+        for folder in ("work/X", str(ext_dir)):
+            command = f"cd {folder} && echo X > .env.example"
+            for mode, res in self._env_example_modes(
+                "Bash", {"command": command}, {"name": "run_command", "args": {"CommandLine": command}}
+            ):
+                with self.subTest(folder=folder, mode=mode):
+                    self.assertEqual(res.returncode, 2, res.stdout.decode("utf-8", "replace"))
+                    self.assertNotIn(b'"ask"', res.stdout)
+
+    def test_sensitive_hint_phrase_in_path_still_asks_in_claude_code(self) -> None:
+        target = Path.home() / "Downloads" / "sensitive target" / "x.md"
+        res = self._run(
+            {"hook_event_name": "PreToolUse", "tool_name": "Write",
+             "tool_input": {"file_path": str(target), "content": "x"}},
+            env_overrides={"CLAUDE_PROJECT_DIR": str(self.tmp)},
+        )
+        self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+        out = json.loads(res.stdout.decode("utf-8"))
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_sensitive_hint_line_matches_guard_constant(self) -> None:
+        def _load(name: str, file_name: str):
+            spec = importlib.util.spec_from_file_location(name, REPO_HOOKS / file_name)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+
+        guard = _load("vbg_hint_probe", "vault-boundary-guard.py")
+        pretool = _load("pretool_hint_probe", "public-pretool.py")
+        self.assertEqual(guard.SENSITIVE_TARGET_HINT.strip(), pretool.SENSITIVE_TARGET_HINT_LINE)
+
+    def test_env_example_with_stripped_trailing_chars_hard_denied(self) -> None:
+        synth_home = "/Users/carik-review-synthetic"
+        demo_dir = f"{synth_home}/Documents/demo"
+        for suffix in (".", "..", ",", "'", '"', " "):
+            for base, extra_env in (
+                ("work/demo", {}),
+                (demo_dir, {"HOME": synth_home, "VAULT_ALLOW_EXTERNAL": demo_dir}),
+            ):
+                target = f"{base}/.env.example{suffix}"
+                patch = f"*** Begin Patch\n*** Add File: {target}\n+X=1\n*** End Patch\n"
+                for tool_name, tool_input, agy_call in (
+                    ("Write", {"file_path": target, "content": "X=1"},
+                     {"name": "write_to_file", "args": {"TargetFile": target, "CodeContent": "X=1"}}),
+                    ("NotebookEdit", {"notebook_path": target, "new_source": "X=1"},
+                     {"name": "write_to_file", "args": {"TargetFile": target, "CodeContent": "X=1"}}),
+                    ("apply_patch", {"patch": patch},
+                     {"name": "write_to_file", "args": {"TargetFile": target, "CodeContent": "X=1"}}),
+                ):
+                    for mode, res in self._env_example_modes(tool_name, tool_input, agy_call, extra_env):
+                        with self.subTest(target=target, tool=tool_name, mode=mode):
+                            self.assertEqual(res.returncode, 2, res.stdout.decode("utf-8", "replace"))
+
+    def test_remediation_m3_delegated_identity_preserved_by_public_pretool(self) -> None:
+        for env_ov in (
+            {"CLAUDE_PROJECT_DIR": str(self.tmp)},
+            {"CODEX_SANDBOX": "workspace-write"},
+        ):
+            r_write = self._run(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "session_id": "s-m3",
+                    "agent_id": "sub-1",
+                    "agent_type": "general-purpose",
+                    "tool_name": "Write",
+                    "tool_input": {"file_path": ".agents/sessions/./contracts/s-m3.md", "content": "status: approved"},
+                },
+                env_overrides=env_ov,
+            )
+            self.assertEqual(r_write.returncode, 2, r_write.stderr.decode("utf-8", "replace"))
+            self.assertEqual(r_write.stdout, b"")
+
+            r_bash = self._run(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "session_id": "s-m3",
+                    "agent_id": "sub-1",
+                    "agent_type": "general-purpose",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": "cd .agents/sessions && cat > contracts/s-m3.md"},
+                },
+                env_overrides=env_ov,
+            )
+            self.assertEqual(r_bash.returncode, 2, r_bash.stderr.decode("utf-8", "replace"))
+            self.assertEqual(r_bash.stdout, b"")
+
+        # Coordinator write (no agent_id) remains permitted
+        r_coord = self._run(
+            {
+                "hook_event_name": "PreToolUse",
+                "session_id": "s-m3",
+                "tool_name": "Write",
+                "tool_input": {"file_path": ".agents/sessions/contracts/s-m3.md", "content": "status: approved"},
+            },
+            env_overrides={"CLAUDE_PROJECT_DIR": str(self.tmp)},
+        )
+        self.assertEqual(r_coord.returncode, 0, r_coord.stderr.decode("utf-8", "replace"))
 
 
 if __name__ == "__main__":

@@ -918,6 +918,48 @@ class TestAssembleCarik(unittest.TestCase):
                 self.assertIn(name, members)
                 self.assertEqual(zf.read('carik-vault/' + name), (ROOT / src_rel).read_bytes(), name)
                 members[name] = pre_change_digest
+            # DEBT-0027 boundary-guard contract & Round-4 hardening intentionally updates these eight
+            # shipped members (in addition to public-pretool.py, incident/SKILL.md, and AGENTS.md
+            # tracked above). Each must equal its tracked source byte-for-byte; its digest is restored
+            # to the pre-DEBT-0027 HEAD digest so the full-archive pin still proves zero unexpected drift.
+            debt_0027_boundary_guard = {
+                '.agents/hooks.json': (
+                    'work/build/carik-source/.agents/hooks.json',
+                    '35b9d9eedd8ce927a60cdc1b90ebec7a3c5c91b658724f0a7b32a8389e7ad0f9',
+                ),
+                '.agents/hooks/vault-boundary-guard.py': (
+                    '.agents/hooks/vault-boundary-guard.py',
+                    '0aa04c5fdd3f99be03bc833a5294a6bfa868d14fc2eb226ed95c0504b5960d13',
+                ),
+                '.agents/skills/bootstrap/SKILL.md': (
+                    '.agents/skills/bootstrap/SKILL.md',
+                    'cac306c9f0a33c814426729d534427dc238af93d57c26b71c4cbc1951a48a4f7',
+                ),
+                '.agents/skills/bootstrap/scripts/resolve_handoff.py': (
+                    '.agents/skills/bootstrap/scripts/resolve_handoff.py',
+                    '313332bc12c6287ede424281528c22e0f99b81c244dfbe767788c94231845e7b',
+                ),
+                '.agents/skills/handoff/references/handoff-skeleton.md': (
+                    '.agents/skills/handoff/references/handoff-skeleton.md',
+                    'c4f97a94dabc3b7770da25c878c086051e1819aa09b3e987a3bdace6f2478618',
+                ),
+                '.claude/settings.json': (
+                    'work/build/carik-source/.claude/settings.json',
+                    '5a6a7121b32f25b68a19b87a9f43be41e391044e2e6676143cb5d13204fb4415',
+                ),
+                '.codex/hooks.json': (
+                    'work/build/carik-source/.codex/hooks.json',
+                    '6c59ce0844e55dcdc1feb9529165fc30fa5be14fa329b36b23112346c5eea245',
+                ),
+                'scripts/governance_store.py': (
+                    'scripts/governance_store.py',
+                    '40fa13eaf16101fd1e0603ba6b5020f500a58853e1f21f1b562e70b7e194859a',
+                ),
+            }
+            for name, (src_rel, pre_change_digest) in debt_0027_boundary_guard.items():
+                self.assertIn(name, members)
+                self.assertEqual(zf.read('carik-vault/' + name), (ROOT / src_rel).read_bytes(), name)
+                members[name] = pre_change_digest
             self.assertEqual(['.agents/hooks/checks/'], [n for n in members if n.startswith('.agents/hooks/checks')],
                              'factory incident checks never ship; only the empty owner check store does')
             self.assertEqual(members.pop('.agents/hooks/checks/'), hashlib.sha256(b'').hexdigest())

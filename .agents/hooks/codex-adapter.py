@@ -101,7 +101,12 @@ def run_hook(script: str, payload: dict, args: list[str] | None = None) -> subpr
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        return None
+        # Present but unrunnable or timed out: fail-closed sentinel for PreToolUse;
+        # advisory lifecycle hooks (UserPromptSubmit/Stop/patch_post) inspect _adapter_exec_error
+        # and degrade to a clean fail-open no-op instead of blocking prompts or Stop turns.
+        cp = subprocess.CompletedProcess([script], 2, "", f"Blocked: {script} could not run or timed out; this fails closed.\n")
+        setattr(cp, "_adapter_exec_error", True)
+        return cp
 
 
 _CODEX_UNIVERSAL_FIELDS = (
@@ -309,7 +314,23 @@ def file_payload(
 
 
 def direct(payload: dict, script: str, extra_args: list[str] | None = None) -> int:
-    return emit(run_hook(script, payload, extra_args), str(payload.get("hook_event_name") or ""))
+    event = str(payload.get("hook_event_name") or "")
+    result = run_hook(script, payload, extra_args)
+    if result is None and script == "vault-boundary-guard.py":
+        # The boundary guard ships with every vault; a missing, unreadable, or timed-out guard
+        # must never become an allow.
+        sys.stderr.write("Blocked: vault-boundary-guard.py is unavailable or timed out; failing closed.\n")
+        return 2
+    if (
+        result is not None
+        and getattr(result, "_adapter_exec_error", False)
+        and event in ("UserPromptSubmit", "Stop")
+        and script != "vault-boundary-guard.py"
+    ):
+        if event == "Stop":
+            sys.stdout.write("{}")
+        return 0
+    return emit(result, event)
 
 
 def tool_payloads(payload: dict) -> list[tuple[str, dict]]:
@@ -382,7 +403,7 @@ def patch_post(payload: dict) -> int:
             f_payload["tool_name"] = "Edit"
         for script in ("frontmatter-reminder.py", "artifact-preview-gate.py"):
             result = run_hook(script, f_payload)
-            if result is not None and result.stderr:
+            if result is not None and result.stderr and not getattr(result, "_adapter_exec_error", False):
                 sys.stderr.write(result.stderr)
     return 0
 

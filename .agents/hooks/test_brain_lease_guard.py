@@ -1411,6 +1411,89 @@ class ToolMatrixAndPathContainmentTest(_LeaseFixtureMixin, unittest.TestCase):
                 )
                 self.assertEqual(check_write(str(repo / "docs" / "a.md")), 2)
 
+    def test_delegated_subagent_cannot_write_contracts_via_noncanonical_or_cd_paths_m3(self):
+        repo = self._make_repo()
+        (repo / ".agents" / "sessions" / "contracts").mkdir(parents=True, exist_ok=True)
+        (repo / "work").mkdir(parents=True, exist_ok=True)
+        sym_contracts = repo / "work" / "contracts-link"
+        sym_contracts.symlink_to(repo / ".agents" / "sessions" / "contracts", target_is_directory=True)
+
+        # Ordinary session (no selector) and CLOSED session: non-Carik delegated subagent
+        # must still be blocked from touching .agents/sessions/contracts/ via any path spelling or cd.
+        for session_id, write_closed in (("sess-ordinary-m3", False), ("sess-closed-m3", True)):
+            if write_closed:
+                self._write_selector(repo, session_id, phase="CLOSED")
+
+            # Coordinator writing contract stays allowed
+            coord = self._run_guard(
+                repo,
+                {
+                    "hook_event_name": "PreToolUse",
+                    "session_id": session_id,
+                    "tool_name": "Write",
+                    "tool_input": {"file_path": str(repo / ".agents" / "sessions" / "contracts" / f"{session_id}.md")},
+                },
+            )
+            self.assertEqual(coord.returncode, 0, f"coordinator write blocked ({session_id})")
+
+            # Delegated subagent writing ordinary file stays allowed
+            ok_sub = self._run_guard(
+                repo,
+                {
+                    "hook_event_name": "PreToolUse",
+                    "session_id": session_id,
+                    "agent_id": "sub-1",
+                    "agent_type": "general-purpose",
+                    "tool_name": "Write",
+                    "tool_input": {"file_path": str(repo / "README.md")},
+                },
+            )
+            self.assertEqual(ok_sub.returncode, 0, f"ordinary delegated write blocked ({session_id})")
+
+            for bad_path in (
+                f"{repo}/.agents/sessions/contracts/{session_id}.md",
+                f"{repo}/.agents/sessions//contracts/{session_id}.md",
+                f"{repo}/.agents/sessions/./contracts/{session_id}.md",
+                f"{repo}/.agents/sessions/runs/../contracts/{session_id}.md",
+                ".agents/sessions//contracts/s1.md",
+                ".agents/sessions/./contracts/s1.md",
+                str(sym_contracts / f"{session_id}.md"),
+            ):
+                with self.subTest(session=session_id, bad_path=bad_path):
+                    res = self._run_guard(
+                        repo,
+                        {
+                            "hook_event_name": "PreToolUse",
+                            "session_id": session_id,
+                            "agent_id": "sub-1",
+                            "agent_type": "general-purpose",
+                            "tool_name": "Write",
+                            "tool_input": {"file_path": bad_path},
+                        },
+                    )
+                    self.assertEqual(res.returncode, 2, f"expected deny for {bad_path}")
+
+            for bad_cmd in (
+                f"echo x > .agents/sessions//contracts/{session_id}.md",
+                f"echo x > .agents/sessions/./contracts/{session_id}.md",
+                f"cd .agents/sessions && cat > contracts/{session_id}.md",
+                f"cd .agents && cd sessions/contracts && tee {session_id}.md",
+                f"echo x > work/contracts-link/{session_id}.md",
+            ):
+                with self.subTest(session=session_id, bad_cmd=bad_cmd):
+                    res = self._run_guard(
+                        repo,
+                        {
+                            "hook_event_name": "PreToolUse",
+                            "session_id": session_id,
+                            "agent_id": "sub-1",
+                            "agent_type": "general-purpose",
+                            "tool_name": "Bash",
+                            "tool_input": {"command": bad_cmd},
+                        },
+                    )
+                    self.assertEqual(res.returncode, 2, f"expected deny for {bad_cmd}")
+
 
 if __name__ == "__main__":
     unittest.main()

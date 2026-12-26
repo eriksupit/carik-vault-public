@@ -19,7 +19,7 @@ tags:
 
 # HANDOFF — <short title: the work in progress + the object it acts on>
 
-**Date:** YYYY-MM-DD | **Worktree:** <path or "n/a"> | **Branch:** <branch> | **HEAD:** <short SHA + subject at write time; instruct re-discovery via `git log -1 --oneline` at session start>
+**Date:** YYYY-MM-DD | **Worktree:** <path or "n/a"> | **Branch:** <exact branch name only, or n/a for a detached or branchless session; no notes, spaces, or parentheses; backtick a name that contains a pipe> | **HEAD:** <short SHA + subject at write time; instruct re-discovery via `git log -1 --oneline` at session start>
 
 <Orientation paragraph, un-headed. One paragraph: session type (AUDIT-ONLY / EXEC / DESIGN / TEST), the task, why now, and explicitly what this session does NOT do. This fences scope before any detail.>
 

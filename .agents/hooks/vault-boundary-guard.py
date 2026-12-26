@@ -58,6 +58,25 @@ scan, `ALWAYS_ALLOWED`, and the memory-mirror slug assume `/`-separated paths; o
 native Windows the system temp directory sits under the user root and would be denied.
 Native Windows behavior is unverified until the P10 test matrix.
 
+Threat-model contract (`accidental-crossing guard`):
+  This hook (and `public-pretool.py`) is an accidental-crossing guard, NOT an
+  adversarial shell sandbox.
+  - In contract: catch accidental, unintentional boundary crossings across file tools
+    and common shell commands — redirects, common writers, `cd` rebasing, `~`/`$HOME`/
+    `../` external paths, macOS `/System/Volumes/Data` firmlink aliases, sensitive
+    credential/system zones, `.agents/allow-external`, `.agents/sessions/contracts/`
+    writes by delegated actors, and `git -C`/`clone`/`worktree`/`diff --output`/
+    `config --global`.
+  - Explicitly out of contract (belongs to OS isolation, Tier 1 `sandbox-exec`):
+    deliberate adversarial shell evasion — writing and running an in-vault script,
+    arbitrary shell variable indirection (`X=..; touch "$X/evil"`, H3),
+    command-substitution paths (`cd "$(dirname "$PWD")"`, H3), shell quote/backslash-
+    splitting (`'/Users'/<user>/.zshrc`, `/Us\\ers/...`, H1), env-var command hooks
+    (`GIT_EXTERNAL_DIFF=...`, `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY`/`GIT_CONFIG_VALUE`,
+    H2), conditional/pipeline `cd` tricks (`false && cd work; touch ../evil`, H4),
+    attached short-option values (`sort -o../evil`, H6), and Write-tool content
+    scanning (LOW).
+
 Never blocks on a parse failure — a broken guard must not break the session.
 """
 from __future__ import annotations
@@ -66,6 +85,7 @@ import codecs
 import fnmatch
 import json
 import os
+import posixpath
 import re
 import shlex
 import stat
@@ -74,6 +94,7 @@ import unicodedata
 from pathlib import Path
 
 VAULT = Path(__file__).resolve().parent.parent.parent
+DATA_FIRMLINK_PREFIX = "/System/Volumes/Data"
 
 # Paths under user root that are allowed even though they sit outside the vault.
 ALWAYS_ALLOWED = (
@@ -145,6 +166,44 @@ def _norm_case(s: str) -> str:
     return unicodedata.normalize("NFC", s).casefold()
 
 
+def _strip_data_firmlink(path_str: str) -> str:
+    norm = posixpath.normpath(path_str.replace("\\", "/"))
+    low = _norm_case(norm)
+    prefix = _norm_case(DATA_FIRMLINK_PREFIX)
+    if low == prefix:
+        return "/"
+    if low.startswith(prefix + "/"):
+        return norm[len(DATA_FIRMLINK_PREFIX):]
+    return norm
+
+
+def _safe_expanduser_str(raw: str) -> str:
+    """Expand leading `~` / `~/` (or a valid `~user/...`) without crashing or rewriting mid-token `~`."""
+    if raw == "~" or raw.startswith("~/"):
+        return os.path.expanduser(raw)
+    if raw.startswith("~"):
+        try:
+            expanded = os.path.expanduser(raw)
+            if expanded != raw:
+                return expanded
+        except (RuntimeError, KeyError):
+            pass
+    return raw
+
+
+def _safe_expand_tilde_in_token(tok: str) -> str:
+    """Expand tilde only at path start (or right after `=`), never inside tokens like `HEAD~1` or `~5%`."""
+    if tok == "~" or tok.startswith("~/"):
+        return str(Path.home()) + tok[1:]
+    if tok.startswith("~"):
+        return _safe_expanduser_str(tok)
+    if "=" in tok:
+        key, val = tok.split("=", 1)
+        if val == "~" or val.startswith("~/"):
+            return f"{key}={Path.home()}{val[1:]}"
+    return tok
+
+
 def _relative_to_norm(p: Path, base: Path) -> str | None:
     p_norm = _norm_case(p.as_posix()).rstrip("/")
     base_norm = _norm_case(base.as_posix()).rstrip("/")
@@ -194,13 +253,16 @@ def _normalize_diff_path(raw_path: str, *, strip_ab: bool = False) -> str:
     return s
 
 
-def extract_patch_paths(tool_input: dict) -> list[str]:
-    patch_text = ""
+def _patch_text(tool_input: dict) -> str:
     for key in ("patch", "input", "command", "cmd", "diff", "content"):
         val = tool_input.get(key)
         if isinstance(val, str) and val:
-            patch_text = val
-            break
+            return val
+    return ""
+
+
+def extract_patch_paths(tool_input: dict) -> list[str]:
+    patch_text = _patch_text(tool_input)
     if not patch_text:
         return []
     paths = [_normalize_diff_path(m.group(1)) for m in PATCH_HEADER_RE.finditer(patch_text)]
@@ -351,7 +413,8 @@ def memory_mirror_prefix() -> str:
 
 USER_ROOT = str(Path.home().parent)
 PATH_TOKEN = re.compile(re.escape(USER_ROOT) + r"/[^\s'\"`,;:()\[\]{}<>|&]+", re.IGNORECASE)
-TILDE_TOKEN = re.compile(r"~[^\s'\"`,;:()\[\]{}<>|&]*")
+TILDE_TOKEN = re.compile(r"(?:(?<=^)|(?<=[\s'\"`=(,:;<>|&]))~[^\s'\"`,;:()\[\]{}<>|&]*")
+STANDALONE_TILDE_RE = re.compile(r"(?:(?<=^)|(?<=[\s'\"`=(,:;<>|&]))~(?=/|[\s'\"`,;:()\[\]{}<>|&]|$)")
 
 
 def GENERATED_VAULTS_ARE_NEVER_WRITABLE() -> None:
@@ -362,7 +425,6 @@ MUTATING_HEADS = {
     "cp", "mv", "tee", "touch", "sed", "install", "rm", "truncate", "mkdir",
 }
 INTERPRETERS = {"python", "python3", "perl", "ruby", "node", "bash", "sh", "zsh"}
-INTERPRETER_EVAL_FLAGS = {"-c", "-e"}
 INLINE_EXTERNAL_WRITE_MARKERS = (
     "Path.home()", "os.path.expanduser", "os.environ['HOME']", 'os.environ["HOME"]',
     "os.environ.get('HOME')", 'os.environ.get("HOME")', "$ENV{HOME}",
@@ -385,15 +447,15 @@ INLINE_MUTATION_PATTERNS = re.compile(
 
 
 def _expand_shell_token(tok: str, current_dir: Path) -> str:
-    return (
+    expanded = (
         tok.replace("${HOME}", str(Path.home()))
         .replace("$HOME", str(Path.home()))
-        .replace("~", str(Path.home()))
         .replace("${PWD}", str(current_dir))
         .replace("$PWD", str(current_dir))
         .replace("$(pwd)", str(current_dir))
         .replace("`pwd`", str(current_dir))
     )
+    return _safe_expand_tilde_in_token(expanded)
 
 
 def _allow_external_targets() -> tuple[str, str]:
@@ -408,7 +470,7 @@ def is_allow_external_target(path_str: str, cwd: Path | None = None) -> bool:
         if not raw:
             return False
         base = cwd if cwd is not None else VAULT
-        p = Path(raw).expanduser()
+        p = Path(_safe_expanduser_str(raw))
         lexical = Path(os.path.abspath(p if p.is_absolute() else base / p))
         try:
             resolved = lexical.resolve()
@@ -429,7 +491,7 @@ def _is_agents_dir_or_ancestor(path_str: str, cwd: Path | None = None) -> bool:
         if not raw:
             return False
         base = cwd if cwd is not None else VAULT
-        p = Path(raw).expanduser()
+        p = Path(_safe_expanduser_str(raw))
         lexical = Path(os.path.abspath(p if p.is_absolute() else base / p))
         try:
             resolved = lexical.resolve()
@@ -456,13 +518,15 @@ def _glob_matches_allow_external(tok: str, cwd: Path) -> bool:
     if not raw:
         return False
     exp = _expand_shell_token(raw, cwd)
-    p = Path(exp).expanduser()
+    p = Path(_safe_expanduser_str(exp))
     pat_abs = os.path.abspath(str(p) if p.is_absolute() else os.path.join(str(cwd), str(p)))
     pat_norm = _norm_case(pat_abs).rstrip("/")
     pat_parts = [part for part in pat_norm.split("/") if part]
     for target in _allow_external_targets():
         t_norm = target.rstrip("/")
-        if "**" in pat_parts:
+        # `**` recurses only as `**/<more>` (zsh, bash globstar). A trailing or bare `**` matches
+        # one component like `*`, so markdown bold `**` in text never matches a nested file.
+        if "**" in pat_parts[:-1]:
             if fnmatch.fnmatchcase(t_norm, pat_norm):
                 return True
             continue
@@ -533,7 +597,9 @@ def _extract_allow_external_candidates(tok: str) -> list[str]:
         rhs = tok.split("=", 1)[1]
         if rhs:
             cands.append(rhs)
-    for sub in re.findall(r"[^\s'\"`;:()\[\]<>|&]+", tok):
+    # Commas also split sub-candidates (`open('.agents/allow-external','w')`); the whole token
+    # stays a candidate above, so brace expansion like `{allow-external,x}` is still checked.
+    for sub in re.findall(r"[^\s'\"`;:()\[\]<>|&,]+", tok):
         if sub not in cands:
             cands.append(sub)
         if "=" in sub:
@@ -755,7 +821,7 @@ def is_foreign_sessions_target(path_str: str) -> bool:
         raw = path_str.strip().strip("'\"")
         if not raw:
             return False
-        p = Path(raw).expanduser()
+        p = Path(_safe_expanduser_str(raw))
         lexical = Path(os.path.abspath(p if p.is_absolute() else VAULT / p))
         try:
             resolved = lexical.resolve()
@@ -799,7 +865,7 @@ def allowed_prefixes() -> list[str]:
                         if not line or line.startswith("#"):
                             continue
                         if line.startswith("~"):
-                            prefixes.append(str(Path(line).expanduser()))
+                            prefixes.append(_safe_expanduser_str(line))
                         elif Path(line).is_absolute():
                             prefixes.append(line)
                         else:
@@ -824,9 +890,8 @@ def is_external(token: str, prefixes: list[str], cwd: Path | None = None) -> boo
     candidate = token.strip().strip("'\"")
     if len(candidate) > 2 and (candidate.endswith(",") or candidate.endswith(";")):
         candidate = candidate.rstrip(",;")
-    if candidate.startswith("~"):
-        candidate = str(Path(candidate).expanduser())
-    elif not Path(candidate).is_absolute():
+    candidate = _safe_expanduser_str(candidate)
+    if not Path(candidate).is_absolute():
         try:
             candidate = str((cwd / candidate).resolve())
         except Exception as err:
@@ -837,6 +902,9 @@ def is_external(token: str, prefixes: list[str], cwd: Path | None = None) -> boo
             candidate = str(Path(candidate).resolve())
         except Exception:
             pass
+    candidate = _strip_data_firmlink(candidate)
+    if _is_sensitive_external_path(candidate, cwd=cwd):
+        return True
     cand_norm = _norm_case(candidate)
     user_root_norm = _norm_case(USER_ROOT + os.sep)
     if not cand_norm.startswith(user_root_norm):
@@ -864,6 +932,171 @@ def git_subcommand(tokens: list[str]) -> str:
     return ""
 
 
+def _git_subcommand_index(tokens: list[str]) -> tuple[str, int]:
+    index = 1
+    while index < len(tokens):
+        token = tokens[index]
+        if token in GIT_VALUE_FLAGS:
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        return token, index
+    return "", -1
+
+
+GIT_CONFIG_WRITE_FLAGS = frozenset({
+    "--unset", "--unset-all", "--add", "--replace-all",
+    "--rename-section", "--remove-section", "--edit", "-e",
+})
+GIT_CONFIG_READ_FLAGS = frozenset({
+    "--list", "-l", "--get", "--get-all", "--get-regexp",
+    "--get-urlmatch", "--get-color", "--get-colorbool",
+})
+GIT_CONFIG_VALUE_FLAGS = frozenset({"-f", "--file", "--blob", "--type", "--default"})
+GIT_CONFIG_WRITE_SUBCMDS = frozenset({"set", "unset", "edit", "rename-section", "remove-section"})
+GIT_CONFIG_READ_SUBCMDS = frozenset({"list", "get"})
+
+
+def _git_config_global_writes(tokens: list[str]) -> bool:
+    """Return True when `git config --global` mutates ~/.gitconfig rather than reading it."""
+    sub, sub_idx = _git_subcommand_index(tokens)
+    if sub != "config" or sub_idx < 0:
+        return False
+    cfg_args = tokens[sub_idx + 1:]
+    if "--global" not in cfg_args:
+        return False
+    has_read_flag = False
+    positionals: list[str] = []
+    idx = 0
+    end_opts = False
+    while idx < len(cfg_args):
+        tok = cfg_args[idx]
+        if not end_opts and tok == "--":
+            end_opts = True
+            idx += 1
+            continue
+        if not end_opts and tok.startswith("-") and tok != "-":
+            if tok in GIT_CONFIG_WRITE_FLAGS:
+                return True
+            if tok in GIT_CONFIG_READ_FLAGS:
+                has_read_flag = True
+            if tok in GIT_CONFIG_VALUE_FLAGS:
+                idx += 2
+                continue
+            idx += 1
+            continue
+        positionals.append(tok)
+        idx += 1
+    if positionals and positionals[0] in GIT_CONFIG_WRITE_SUBCMDS:
+        return True
+    if has_read_flag or (positionals and positionals[0] in GIT_CONFIG_READ_SUBCMDS):
+        return False
+    return len(positionals) >= 2
+
+
+def _git_write_path_operands(tokens: list[str]) -> list[str]:
+    """Extract path operands from mutating `git` invocations (preserving paths with spaces)."""
+    sub, sub_idx = _git_subcommand_index(tokens)
+    operands: list[str] = []
+    has_exec_override = any(
+        t in ("-c", "--exec-path") or t.startswith(("--exec-path=", "--config-env"))
+        for t in tokens[1:]
+    )
+    sub_args = tokens[sub_idx + 1:] if sub_idx >= 0 else []
+    diff_has_output = sub == "diff" and any(t == "--output" or t.startswith("--output=") for t in sub_args)
+    is_read_only_git = (sub in GIT_READ_SUBCOMMANDS) and not has_exec_override and not diff_has_output
+
+    if not is_read_only_git:
+        # Global git path flags before the subcommand (`-C <dir>`, `--git-dir`, `--work-tree`).
+        limit = sub_idx if sub_idx >= 0 else len(tokens)
+        idx = 1
+        while idx < limit:
+            tok = tokens[idx]
+            if tok in ("-C", "--git-dir", "--work-tree") and idx + 1 < limit:
+                operands.append(tokens[idx + 1])
+                idx += 2
+                continue
+            for prefix in ("--git-dir=", "--work-tree=", "--exec-path="):
+                if tok.startswith(prefix):
+                    operands.append(tok[len(prefix):])
+                    break
+            idx += 1
+
+    # Output-file flags on `diff`, `format-patch`, `archive`
+    if sub in ("diff", "format-patch", "archive"):
+        idx = 0
+        while idx < len(sub_args):
+            tok = sub_args[idx]
+            if tok == "--":
+                break
+            if tok == "--output" or (sub in ("format-patch", "archive") and tok == "-o"):
+                if idx + 1 < len(sub_args):
+                    operands.append(sub_args[idx + 1])
+                    idx += 2
+                    continue
+            elif tok.startswith("--output="):
+                operands.append(tok.split("=", 1)[1])
+            idx += 1
+
+    # `git clone <src> <dst>` destination path
+    if sub == "clone":
+        clone_value_flags = {
+            "-o", "--origin", "-b", "--branch", "-u", "--upload-pack", "--reference",
+            "--reference-if-able", "--depth", "--shallow-since", "--shallow-exclude",
+            "--separate-git-dir", "--template", "-c", "--config", "-j", "--jobs", "--filter",
+        }
+        pos: list[str] = []
+        idx = 0
+        end_opts = False
+        while idx < len(sub_args):
+            tok = sub_args[idx]
+            if not end_opts and tok == "--":
+                end_opts = True
+                idx += 1
+                continue
+            if not end_opts and tok in clone_value_flags:
+                idx += 2
+                continue
+            if not end_opts and tok.startswith("-"):
+                idx += 1
+                continue
+            pos.append(tok)
+            idx += 1
+        if len(pos) >= 2:
+            operands.append(pos[1])
+
+    # `git worktree add|move|remove <path>`
+    if sub == "worktree" and sub_args:
+        wt_action = sub_args[0]
+        if wt_action in ("add", "move", "remove", "repair"):
+            wt_value_flags = {"-b", "-B", "--reason"}
+            pos = []
+            idx = 1
+            end_opts = False
+            while idx < len(sub_args):
+                tok = sub_args[idx]
+                if not end_opts and tok == "--":
+                    end_opts = True
+                    idx += 1
+                    continue
+                if not end_opts and tok in wt_value_flags:
+                    idx += 2
+                    continue
+                if not end_opts and tok.startswith("-"):
+                    idx += 1
+                    continue
+                pos.append(tok)
+                idx += 1
+            if wt_action in ("add", "remove") and pos:
+                operands.append(pos[0])
+            elif wt_action in ("move", "repair") and pos:
+                operands.extend(pos)
+
+    return [op for op in operands if op]
+
+
 def bash_reads_only(command: str) -> bool:
     if SUBSTITUTION.search(command):
         return False
@@ -884,8 +1117,18 @@ def bash_reads_only(command: str) -> bool:
         if tokens[0] in CONTROL_WORD_LISTS:
             continue
         head = os.path.basename(tokens[0])
+        # Options that make a "read" command run another program are not reads.
+        if head == "rg" and any(t == "--pre" or t.startswith("--pre=") for t in tokens[1:]):
+            return False
+        if head == "diff" and any(t.startswith("--diff-program") for t in tokens[1:]):
+            return False
         if head == "git":
-            if git_subcommand(tokens) not in GIT_READ_SUBCOMMANDS:
+            if any(t in ("-c", "--exec-path") or t.startswith(("--exec-path=", "--config-env")) for t in tokens[1:]):
+                return False
+            sub = git_subcommand(tokens)
+            if sub == "diff" and any(t == "--output" or t.startswith("--output=") for t in tokens[1:]):
+                return False
+            if sub not in GIT_READ_SUBCOMMANDS:
                 return False
         elif head == "find":
             if any(token in FIND_WRITE_ACTIONS for token in tokens[1:]):
@@ -898,6 +1141,15 @@ def bash_reads_only(command: str) -> bool:
     return True
 
 
+def _path_input_keys(tool_input: dict) -> tuple[str, ...]:
+    base = ("file_path", "path", "target_file", "TargetFile", "destination", "notebook_path")
+    # Antigravity `edit_file` translates `Target` (old text) + `Replacement` into `target`/`replacement`
+    # alongside `file_path`; only inspect `target` as a path when no `file_path`/`replacement` is present.
+    if "replacement" in tool_input or any(isinstance(tool_input.get(k), str) and tool_input.get(k).strip() for k in base):
+        return base
+    return base + ("target",)
+
+
 def offending_paths(payload: dict) -> list[str]:
     tool_input = payload.get("tool_input") or {}
     if not isinstance(tool_input, dict):
@@ -906,19 +1158,35 @@ def offending_paths(payload: dict) -> list[str]:
     prefixes = allowed_prefixes()
     offenders: list[str] = []
 
-    for key in ("file_path", "path", "target_file", "TargetFile", "destination", "notebook_path", "target"):
+    for key in _path_input_keys(tool_input):
         val = tool_input.get(key)
         if isinstance(val, str) and val.strip():
+            if _is_sensitive_external_path(val):
+                # The literal value names a secret even if the cosmetic strip below would not.
+                if val not in offenders:
+                    offenders.append(val)
+                continue
             candidate = val.strip().rstrip(".,'\"")
             if is_external(candidate, prefixes) and candidate not in offenders:
                 offenders.append(candidate)
 
     if str(payload.get("tool_name") or "").lower() == "apply_patch":
+        patch_text = _patch_text(tool_input)
+        for rx in (PATCH_HEADER_RE, PATCH_MOVE_RE):
+            for m in rx.finditer(patch_text):
+                # Literal header value: normalization strips trailing quotes/whitespace from the name.
+                if _is_sensitive_external_path(m.group(1)) and m.group(1) not in offenders:
+                    offenders.append(m.group(1))
         for p_cand in extract_patch_paths(tool_input):
+            if _is_sensitive_external_path(p_cand):
+                if p_cand not in offenders:
+                    offenders.append(p_cand)
+                continue
             candidate = p_cand.strip().rstrip(".,'\"")
             if is_external(candidate, prefixes):
                 try:
-                    resolved_c = str((VAULT / candidate).resolve()) if not Path(candidate).expanduser().is_absolute() else candidate
+                    exp_c = _safe_expanduser_str(candidate)
+                    resolved_c = str((VAULT / exp_c).resolve()) if not Path(exp_c).is_absolute() else exp_c
                 except Exception:
                     resolved_c = candidate
                 if resolved_c not in offenders:
@@ -938,12 +1206,12 @@ def offending_paths(payload: dict) -> list[str]:
         expanded = (
             text.replace("${HOME}", str(Path.home()))
             .replace("$HOME", str(Path.home()))
-            .replace("~", str(Path.home()))
             .replace("${PWD}", str(VAULT))
             .replace("$PWD", str(VAULT))
             .replace("$(pwd)", str(VAULT))
             .replace("`pwd`", str(VAULT))
         )
+        expanded = STANDALONE_TILDE_RE.sub(lambda _m: str(Path.home()), expanded)
         if expanded != text:
             expanded_haystack.append(expanded)
 
@@ -954,6 +1222,8 @@ def offending_paths(payload: dict) -> list[str]:
                 offenders.append(candidate)
         for match in TILDE_TOKEN.findall(text):
             candidate = match.rstrip(".,'\"")
+            if _safe_expanduser_str(candidate) == candidate:
+                continue  # non-existent ~user or literal like ~5%; not a home expansion
             if is_external(candidate, prefixes) and candidate not in offenders:
                 offenders.append(candidate)
         # Traversal checks for non-command targets (command strings are CWD-evaluated in main)
@@ -970,12 +1240,23 @@ def offending_paths(payload: dict) -> list[str]:
     return offenders
 
 
-def _is_sensitive_external_path(path_str: str) -> bool:
+def _is_secret_env_name(name: str) -> bool:
+    """`.env` and every `.env.*` name except exactly `.env.example` (case-folded) hold secrets."""
+    name_norm = _norm_case(name)
+    return name_norm == ".env" or (name_norm.startswith(".env.") and name_norm != ".env.example")
+
+
+def _is_sensitive_external_path(path_str: str, cwd: Path | None = None) -> bool:
+    # Judge the literal name too: trailing `.`, `,`, quotes or spaces stripped below are part of
+    # the real filename a structured tool writes (`.env.example.` is not `.env.example`).
+    if _is_secret_env_name(Path(path_str).name):
+        return True
     raw = path_str.strip().strip("'\"")
     if not raw:
         return False
-    expanded = Path(raw).expanduser()
-    lexical = Path(os.path.abspath(expanded if expanded.is_absolute() else VAULT / expanded))
+    base = cwd if cwd is not None else VAULT
+    expanded = Path(_safe_expanduser_str(raw))
+    lexical = Path(os.path.abspath(expanded if expanded.is_absolute() else base / expanded))
     try:
         resolved = lexical.resolve()
     except Exception:
@@ -986,13 +1267,23 @@ def _is_sensitive_external_path(path_str: str) -> bool:
     safe_subs_norm = tuple(_norm_case(sub) for sub in SAFE_HOME_SUBDIRS)
     sens_dirs_norm = tuple(_norm_case(d) for d in SENSITIVE_HOME_DIRS)
     sens_files_norm = frozenset(_norm_case(f) for f in SENSITIVE_HOME_FILES)
+    mirror_norm = _norm_case(memory_mirror_prefix().rstrip(os.sep))
 
-    for p in (lexical, resolved):
-        name_norm = _norm_case(p.name)
-        if name_norm == ".env" or name_norm.startswith(".env."):
+    candidates: list[Path] = []
+    for base_p in (lexical, resolved):
+        candidates.append(base_p)
+        stripped = Path(_strip_data_firmlink(base_p.as_posix()))
+        if stripped != base_p:
+            candidates.append(stripped)
+
+    for p in candidates:
+        if _is_secret_env_name(p.name):
             return True
-        if ".agents/allow-external" in _norm_case(p.as_posix()):
+        p_norm = _norm_case(p.as_posix()).rstrip("/")
+        if ".agents/allow-external" in p_norm:
             return True
+        if p_norm == mirror_norm or p_norm.startswith(mirror_norm + "/"):
+            continue
         for home in (home_lexical, home_resolved):
             rel_posix = _relative_to_norm(p, home)
             if rel_posix is None:
@@ -1071,7 +1362,7 @@ def _validate_runtime_managed_artifact(tool: str, raw_input: object) -> tuple[bo
                 return False, "ImagePaths contains invalid control character"
             if _is_sensitive_external_path(item):
                 return False, "ImagePaths targets sensitive path"
-            expanded = Path(item.strip()).expanduser()
+            expanded = Path(_safe_expanduser_str(item.strip()))
             lexical = Path(os.path.abspath(expanded if expanded.is_absolute() else VAULT / expanded))
             try:
                 resolved = lexical.resolve()
@@ -1094,16 +1385,294 @@ def _parse_cli_mode() -> tuple[bool, str]:
     return interactive, runtime
 
 
+# Short-option letters that take an argument, per interpreter family, read getopt-style: the rest
+# of the cluster (or the next token) is the argument (`-Wonce`, `-MFile::Temp`, `-rset`).
+INTERPRETER_ARG_LETTERS = {
+    "python": "WXQ",
+    "perl": "IMmx",
+    "ruby": "IrCEFx",
+    "node": "r",
+    "sh": "oO",
+}
+INTERPRETER_INLINE_LETTERS = {
+    "python": "c",
+    "perl": "eE",
+    "ruby": "e",
+    "node": "ep",
+    "sh": "c",
+}
+INTERPRETER_INLINE_LONG = {"--eval", "--print", "--command"}
+INTERPRETER_ARG_LONG = {"--require", "--import", "--loader", "--input-type", "--experimental-loader"}
+
+
+def _interpreter_family(head: str) -> str:
+    """Interpreter family for a command head, or "" when the head is not an interpreter."""
+    if re.fullmatch(r"(python|pypy)[0-9.]*[a-z]?", head):
+        return "python"
+    if head in ("bash", "sh", "zsh", "dash", "ksh"):
+        return "sh"
+    if re.fullmatch(r"perl[0-9.]*", head):
+        return "perl"
+    if re.fullmatch(r"ruby[0-9.]*", head):
+        return "ruby"
+    if head in ("node", "nodejs"):
+        return "node"
+    return ""
+
+
+def _interpreter_invocation(tokens: list[str]) -> tuple[str, str]:
+    """Classify `<interpreter> ...` by reading options in order until the script operand.
+
+    Returns ("inline", ""), ("module", ""), ("script", operand), or ("stdin", ""). Options after
+    the script operand belong to the script (`python3 tool.py -c` runs tool.py). Other path
+    operands (module arguments, preloads) are enforced separately by the generic external-path
+    check, so this classification only decides inline-code inspection and the EXECUTES label.
+    """
+    family = _interpreter_family(os.path.basename(tokens[0]))
+    arg_letters = INTERPRETER_ARG_LETTERS.get(family, "")
+    inline_letters = INTERPRETER_INLINE_LETTERS.get(family, "")
+    index = 1
+    while index < len(tokens):
+        tok = tokens[index]
+        if tok == "--":
+            if index + 1 >= len(tokens) or tokens[index + 1] == "-":
+                return ("stdin", "")
+            return ("script", tokens[index + 1])
+        if tok == "-":
+            return ("stdin", "")
+        if tok in INTERPRETER_INLINE_LONG or tok.split("=", 1)[0] in INTERPRETER_INLINE_LONG:
+            return ("inline", "")
+        if tok.startswith("--"):
+            index += 2 if (tok in INTERPRETER_ARG_LONG and "=" not in tok) else 1
+            continue
+        if tok.startswith("-") and len(tok) > 1:
+            consumed_next = False
+            for pos, letter in enumerate(tok[1:], start=1):
+                if letter in inline_letters:
+                    return ("inline", "")
+                if family == "python" and letter == "m":
+                    return ("module", "")
+                if letter in arg_letters:
+                    consumed_next = pos == len(tok) - 1  # argument is the next token
+                    break
+            index += 2 if consumed_next else 1
+            continue
+        if tok.startswith("+") and family == "sh":
+            index += 1
+            continue
+        return ("script", tok)
+    return ("stdin", "")
+
+
+def _segment_has_unquoted_expansion(segment: str) -> bool:
+    """True when `$` or a backtick appears outside single quotes and unescaped, i.e. the shell
+    would expand it. Single-quoted text (`'price$usd.py'`) is literal."""
+    in_single = False
+    in_double = False
+    escaped = False
+    for ch in segment:
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and not in_single:
+            escaped = True
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            continue
+        if ch in "$`" and not in_single:
+            return True
+    return False
+
+
+def _resolve_operand(operand: str, current_dir: Path, literal: bool = False) -> str | None:
+    """Lexically resolve an executed path against the segment's working directory.
+
+    Returns None for a dynamic operand (`$VAR`, backticks) unless `literal` says the segment has no
+    shell expansion at all, in which case `$` and backticks are ordinary filename characters.
+    """
+    expanded = _expand_home_and_pwd(operand.strip("'\""), current_dir)
+    if ("$" in expanded or "`" in expanded) and not literal:
+        return None
+    joined = expanded if os.path.isabs(expanded) else os.path.join(str(current_dir), expanded)
+    return os.path.normpath(joined)
+
+
+def _expand_home_and_pwd(tok: str, current_dir: Path) -> str:
+    return _expand_shell_token(tok, current_dir)
+
+
+def _vault_local_twin(script_path: str) -> str | None:
+    """Map `<anywhere>/skills/<name>/<rest>` to this vault's own copy, when one exists."""
+    match = re.search(r"/skills/([^/]+)/(.+)$", script_path.replace("\\", "/"))
+    if not match:
+        return None
+    try:
+        vault_root = VAULT.resolve()
+        for base in (".agents/skills", ".claude/skills"):
+            rel = f"{base}/{match.group(1)}/{match.group(2)}"
+            candidate = VAULT / rel
+            if not candidate.is_file() or candidate.is_symlink():
+                continue
+            resolved = candidate.resolve()
+            if resolved == vault_root or vault_root not in resolved.parents:
+                continue  # a `..` in the operand must never point the hint outside the vault
+            return resolved.relative_to(vault_root).as_posix()
+    except (OSError, ValueError, RuntimeError):
+        # e.g. ENAMETOOLONG from an attacker-padded operand on Python <= 3.13: no hint, never a crash.
+        return None
+    return None
+
+
+# Separators that cannot be part of a path a shell would pass on: redirections, assignments,
+# whitespace inside quoted code (`bash -c '...'`), and code punctuation (`open("../x","a")`).
+PATH_PIECE_SPLIT = re.compile(r"[<>=\s(),;'\"`]")
+
+
+# Commands whose multi-word quoted arguments are data (commit messages, printed text), never code.
+# A command made only of these heads keeps such strings whole; any other head (an interpreter, a
+# shell, an unknown program, a heredoc body line) gets every word checked, the fail-safe default.
+DATA_TEXT_HEADS = frozenset({
+    "git", "echo", "printf", "cat", "tee", "grep", "egrep", "fgrep", "rg", "head", "tail", "wc",
+    "sort", "uniq", "ls", "mkdir", "touch", "true", "false", "test", "[", "[[", ":", "cd", "pushd",
+    "popd", "pwd", "diff", "cmp", "basename", "dirname", "realpath", "stat", "file", "du",
+})
+
+
+def _command_is_data_only(command: str) -> bool:
+    for segment in SEGMENT_SPLIT.split(command):
+        try:
+            tokens = unwrap_command_tokens(shlex.split(segment))
+        except ValueError:
+            return False
+        if tokens and os.path.basename(tokens[0]) not in DATA_TEXT_HEADS:
+            return False
+    return True
+
+
+SPACE_PATH_PREFIXES = ("/", "~/", "../", "./", "$HOME/", "${HOME}/", "$PWD/", "${PWD}/")
+
+
+def _record_path_pieces(
+    tokens: list[str], current_dir: Path, literal: bool, counts: dict[str, int], split_words: bool = True
+) -> None:
+    """Resolve every path-shaped piece of the tokens against the segment's working directory and
+    count it; the caller treats any piece outside the vault as an offender. With split_words off
+    (a data-only command), prose arguments are skipped, while path-prefixed arguments containing
+    spaces (such as `../other repo`) are still resolved whole so space paths cannot slip past."""
+    head = os.path.basename(tokens[0]) if tokens else ""
+    skip_next_msg = False
+    for idx, tok in enumerate(tokens):
+        if skip_next_msg:
+            skip_next_msg = False
+            continue
+        if not split_words and head == "git" and tok in ("-m", "--message") and idx + 1 < len(tokens):
+            skip_next_msg = True
+            continue
+        if not split_words and any(ch.isspace() for ch in tok):
+            if head in ("echo", "printf") or (head == "git" and tok.startswith(("-m", "--message="))):
+                continue
+            cand = tok.split("=", 1)[1] if ("=" in tok and tok.startswith("-")) else tok
+            if cand.startswith(SPACE_PATH_PREFIXES):
+                resolved_whole = _resolve_operand(cand, current_dir, literal)
+                if resolved_whole:
+                    counts[resolved_whole] = counts.get(resolved_whole, 0) + 1
+            continue
+        for piece in PATH_PIECE_SPLIT.split(tok):
+            if not piece or piece.startswith("-") and "/" not in piece:
+                continue
+            resolved_piece = _resolve_operand(piece, current_dir, literal)
+            if resolved_piece:
+                counts[resolved_piece] = counts.get(resolved_piece, 0) + 1
+
+
+def _norm_ref(path: str) -> str:
+    return _strip_data_firmlink(os.path.normpath(_safe_expanduser_str(path.strip("'\""))))
+
+
+def _external_execution_message(
+    offenders: list[str],
+    exec_records: list[tuple[str, str]],
+    deferred_external: list[str],
+    mention_counts: dict[str, int],
+) -> str | None:
+    """Label a decision as EXECUTION only when every offender is an executed external script.
+
+    The decision itself is made by the caller from the same records; this only selects the
+    message. The WRITES label is kept when the command names any non-script external path, when
+    a script path is itself a write target (redirect, copy destination, mutating command), or
+    when a script path is mentioned anywhere besides its own operand (`curl -o`, `f.py f.py`).
+    Mentions are counted per segment against that segment's working directory.
+    """
+    if not exec_records:
+        return None
+    scripts = {_norm_ref(path): (interp, path) for interp, path in exec_records}
+    if any(_norm_ref(o) not in scripts for o in offenders):
+        return None
+    if any(_norm_ref(d) in scripts for d in deferred_external):
+        return None
+    if any(mention_counts.get(key, 0) != 1 for key in scripts):
+        return None
+    lines = ["Blocked: this tool call EXECUTES a script outside the vault; the guard cannot verify what that script writes."]
+    for interp, path in scripts.values():
+        lines.append(f"  {path}")
+        twin = _vault_local_twin(path)
+        if twin:
+            lines.append(f"  hint: This vault ships its own copy. Run it instead: {f'{interp} {twin}'.strip()}")
+    return "\n".join(lines) + "\n"
+
+
+# Advisory lines carry a `  hint:` prefix so wrappers that parse indented stderr lines as
+# offending paths (public-pretool.py) can skip them.
+NO_VERIFIED_APPROVAL = (
+    "  hint: This runtime has no verified approval prompt, so the guard denies instead of asking.\n"
+    "  hint: To authorize this exact destination, the owner adds it to .agents/allow-external or\n"
+    "  hint: exports VAULT_ALLOW_EXTERNAL before starting the runtime (explicit authorization per destination).\n"
+)
+
+
+# Marks a deny whose target is sensitive (.env* secrets, credential zones): wrappers must
+# hard-deny it and never turn it into an approval prompt, whatever path label they re-check.
+SENSITIVE_TARGET_HINT = "  hint: sensitive target; hard-denied, never asked.\n"
+
+
+def _is_runtime_owned_artifact(target: str) -> bool:
+    """Antigravity's own brain artifact stores under the user home (SAFE_HOME_SUBDIRS).
+
+    Both the lexical path and its resolved form must sit inside a store, so a symlink planted
+    in a brain store cannot redirect a write elsewhere.
+    """
+    lexical = Path(os.path.abspath(_safe_expanduser_str(target.strip("'\""))))
+    try:
+        resolved = lexical.resolve()
+    except (OSError, RuntimeError):
+        return False
+
+    def _inside_store(p: Path) -> bool:
+        for home in (Path(os.path.abspath(Path.home())), Path.home().resolve()):
+            rel = _relative_to_norm(p, home)
+            if rel and any(rel == _norm_case(sub) or rel.startswith(_norm_case(sub) + "/") for sub in SAFE_HOME_SUBDIRS):
+                return True
+        return False
+
+    return _inside_store(lexical) and _inside_store(resolved)
+
+
 def _handle_external_write(
     targets: list[str],
     payload: dict,
     interactive: bool,
     runtime: str,
     deny_message: str,
+    ask_action: str = "menulis ke folder",
 ) -> int:
     """Apply hard-deny or interactive-approval policy for external write targets."""
-    if not interactive or not targets or any(_is_sensitive_external_path(t) for t in targets):
-        sys.stderr.write(deny_message)
+    sensitive = any(_is_sensitive_external_path(t) for t in targets)
+    if not interactive or not targets or sensitive:
+        sys.stderr.write(deny_message + (SENSITIVE_TARGET_HINT if sensitive else ""))
         return 2
 
     is_claude = (
@@ -1123,17 +1692,186 @@ def _handle_external_write(
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "ask",
                 "permissionDecisionReason": (
-                    f"Agen ingin menulis ke folder di luar vault ({target_label}). "
+                    f"Agen ingin {ask_action} di luar vault ({target_label}). "
                     "Klik Allow jika Anda mengizinkan tindakan ini."
                 ),
             }
         }
         sys.stdout.write(json.dumps(out) + "\n")
         return 0
-    return 0
+    if runtime == "antigravity" and all(_is_runtime_owned_artifact(t) for t in targets):
+        return 0
+    sys.stderr.write(deny_message + NO_VERIFIED_APPROVAL)
+    return 2
+
+
+CONTRACTS_MARKER = ".agents/sessions/contracts"
+CONTRACTS_REL_PARTS = (".agents", "sessions", "contracts")
+CONTRACTS_SHELL_REDIRECT_RE = re.compile(r"(?:\d*>>?|&>>?|>\||>&)\s*([^\s;&|]+)")
+
+# Strictly single-quoted `git commit -m "$(cat <<'TAG'\n<body>\nTAG\n)"` commit-message idiom
+# (NOT a general heredoc parser): only replaces the literal message body when single-quoted
+# and free of command-substitution breakout (`)"`) or embedded closing delimiters.
+GIT_COMMIT_QUOTED_MSG_RE = re.compile(
+    r"(?P<prefix>(?:^|[;&|\n])\s*git\b[^;&|\n`$]*?\bcommit\b[^;&|\n`$]*?(?:-m\s+|--message=))"
+    r'"\$\(cat\s+<<-?\'(?P<tag>[A-Za-z_][A-Za-z0-9_]*)\'\r?\n'
+    r"(?P<body>.*?)"
+    r'\r?\n[ \t]*(?P=tag)\r?\n[ \t]*\)"',
+    re.DOTALL,
+)
+
+
+def _sanitize_safe_git_commit_heredoc_message(command: str) -> str:
+    """Replace only strictly single-quoted `git commit -m "$(cat <<'TAG'...)"` message literals
+    with a neutral placeholder, leaving all git flags, paths, and chained commands untouched."""
+    def _replace(match: re.Match[str]) -> str:
+        tag = match.group("tag")
+        body = match.group("body")
+        if ')"' in body:
+            return match.group(0)
+        if any(line.strip(" \t") == tag for line in body.splitlines()):
+            return match.group(0)
+        return f'{match.group("prefix")}"COMMIT_MSG"'
+
+    return GIT_COMMIT_QUOTED_MSG_RE.sub(_replace, command)
+
+
+def _is_contracts_abs_path(abs_path: str) -> bool:
+    norm = posixpath.normpath(abs_path.replace("\\", "/"))
+    contracts_norm = tuple(_norm_case(p) for p in CONTRACTS_REL_PARTS)
+    for cand in (norm, _strip_data_firmlink(norm)):
+        parts = tuple(_norm_case(p) for p in cand.split("/") if p)
+        for idx in range(len(parts) - len(contracts_norm) + 1):
+            if parts[idx : idx + len(contracts_norm)] == contracts_norm:
+                return True
+        for root_base in (str(VAULT), str(VAULT.resolve())):
+            contracts_root = posixpath.normpath(
+                posixpath.join(root_base.replace("\\", "/"), *CONTRACTS_REL_PARTS)
+            )
+            c_low = _norm_case(cand)
+            r_low = _norm_case(contracts_root)
+            if c_low == r_low or c_low.startswith(r_low + "/"):
+                return True
+    return False
+
+
+def _path_touches_contracts(raw_path: str, cwd: Path | None = None) -> bool:
+    cleaned = raw_path.strip().strip("'\"")
+    if not cleaned:
+        return False
+    base = cwd if cwd is not None else VAULT
+    expanded = (
+        cleaned.replace("${CLAUDE_PROJECT_DIR}", str(VAULT))
+        .replace("$CLAUDE_PROJECT_DIR", str(VAULT))
+        .replace("${AGENT_PROJECT_DIR}", str(VAULT))
+        .replace("$AGENT_PROJECT_DIR", str(VAULT))
+    )
+    expanded = _expand_shell_token(expanded, base).replace("\\", "/")
+    joined = expanded if expanded.startswith("/") else posixpath.join(str(base).replace("\\", "/"), expanded)
+    lexical = posixpath.normpath(joined)
+    if _is_contracts_abs_path(lexical):
+        return True
+    try:
+        resolved = os.path.realpath(lexical)
+    except OSError:
+        return False
+    return _is_contracts_abs_path(resolved)
+
+
+def _shell_touches_contracts(command: str, cwd: Path | None = None, _depth: int = 0) -> bool:
+    if _depth > 3 or not command:
+        return False
+    cur_dir = cwd if cwd is not None else VAULT
+    for raw_seg in SEGMENT_SPLIT.split(command):
+        seg = raw_seg.strip()
+        if not seg:
+            continue
+        for r_target in CONTRACTS_SHELL_REDIRECT_RE.findall(seg):
+            if not r_target.startswith("&") and _path_touches_contracts(r_target, cur_dir):
+                return True
+        try:
+            tokens = shlex.split(seg)
+        except ValueError:
+            tokens = seg.split()
+        tokens = unwrap_command_tokens(tokens)
+        if not tokens:
+            continue
+        head = os.path.basename(tokens[0])
+        if head in ("cd", "pushd"):
+            dest = next((t for t in tokens[1:] if t != "--" and not t.startswith("-")), "")
+            if dest:
+                if _path_touches_contracts(dest, cur_dir):
+                    return True
+                exp = _expand_shell_token(
+                    dest.strip("'\"")
+                    .replace("${CLAUDE_PROJECT_DIR}", str(VAULT))
+                    .replace("$CLAUDE_PROJECT_DIR", str(VAULT))
+                    .replace("${AGENT_PROJECT_DIR}", str(VAULT))
+                    .replace("$AGENT_PROJECT_DIR", str(VAULT)),
+                    cur_dir,
+                ).replace("\\", "/")
+                if "$" not in exp and "`" not in exp:
+                    nxt = exp if exp.startswith("/") else posixpath.join(str(cur_dir).replace("\\", "/"), exp)
+                    try:
+                        cur_dir = Path(os.path.realpath(posixpath.normpath(nxt)))
+                    except OSError:
+                        cur_dir = Path(posixpath.normpath(nxt))
+            continue
+        if head in ("sh", "bash", "zsh", "dash"):
+            for idx, tok in enumerate(tokens[1:], start=1):
+                if tok == "--":
+                    break
+                if re.fullmatch(r"-[A-Za-z]*c", tok) and idx + 1 < len(tokens):
+                    if _shell_touches_contracts(tokens[idx + 1], cur_dir, _depth=_depth + 1):
+                        return True
+                    break
+        elif head == "eval":
+            eval_args = [t for t in tokens[1:] if t != "--"]
+            if eval_args and _shell_touches_contracts(" ".join(eval_args), cur_dir, _depth=_depth + 1):
+                return True
+        for tok in tokens[1:]:
+            if tok == "--":
+                continue
+            cand_list = [tok]
+            if "=" in tok:
+                cand_list.append(tok.split("=", 1)[1])
+            for raw_cand in cand_list:
+                cleaned = re.sub(r"^(?:\d*>>?|<|&>>?|>\||>&)", "", raw_cand.strip().strip("'\""))
+                if cleaned and _path_touches_contracts(cleaned, cur_dir):
+                    return True
+    return False
+
+
+def _agent_touches_contracts(payload: dict, tool_input: dict) -> bool:
+    """A delegated actor (any payload with an agent_id) may never write an approval record."""
+    if not payload.get("agent_id"):
+        return False
+    inputs = [tool_input]
+    if isinstance(payload.get("tool_input"), dict) and payload["tool_input"] is not tool_input:
+        inputs.append(payload["tool_input"])
+    for inp in inputs:
+        for key in _path_input_keys(inp):
+            val = inp.get(key)
+            if isinstance(val, str) and val.strip() and _path_touches_contracts(val):
+                return True
+        for p_cand in extract_patch_paths(inp):
+            if _path_touches_contracts(p_cand):
+                return True
+        cmd = inp.get("command")
+        if isinstance(cmd, str) and cmd and _shell_touches_contracts(cmd):
+            return True
+    return False
 
 
 def main() -> int:
+    try:
+        return _main()
+    except Exception as exc:  # fail closed: exit 1 would be non-blocking in Claude Code
+        sys.stderr.write(f"Blocked: vault-boundary-guard failed closed ({type(exc).__name__}).\n")
+        return 2
+
+
+def _main() -> int:
     interactive, runtime = _parse_cli_mode()
     try:
         payload = json.load(sys.stdin)
@@ -1166,10 +1904,17 @@ def main() -> int:
 
     tool_input = raw_input if isinstance(raw_input, dict) else {}
 
+    if _agent_touches_contracts(payload, tool_input):
+        sys.stderr.write(
+            "Blocked: a delegated agent may not touch .agents/sessions/contracts/; "
+            "only the main agent records an owner-approved Goal Contract.\n"
+        )
+        return 2
+
     # Anti-privilege escalation on tool write/edit/apply_patch
     escalation_candidates = [
         val.strip()
-        for key in ("file_path", "path", "target_file", "TargetFile", "destination", "notebook_path", "target")
+        for key in _path_input_keys(tool_input)
         for val in (tool_input.get(key),)
         if isinstance(val, str) and val.strip()
     ]
@@ -1202,21 +1947,22 @@ def main() -> int:
             current_dir = VAULT
             prefixes = allowed_prefixes()
             deferred_external: list[str] = []
-            for segment in SEGMENT_SPLIT.split(command):
+            exec_records: list[tuple[str, str]] = []
+            mention_counts: dict[str, int] = {}
+            # Heredoc bodies stay under scan: a lexical guard cannot model bash's heredoc grammar
+            # (quoting, continuations, substitutions, process substitution) without parser
+            # differentials, and a body the guard skips is a body bash may execute.
+            # Only the single-quoted `git commit -m "$(cat <<'TAG'...)"` message literal is
+            # neutralized before scanning so markdown `../` links in commit prose do not false-positive.
+            scan_command = _sanitize_safe_git_commit_heredoc_message(command)
+            data_only_command = _command_is_data_only(scan_command)
+            for segment in SEGMENT_SPLIT.split(scan_command):
                 # Evaluate shell redirections within this segment against current_dir
                 for target in REDIRECT_TARGET.findall(segment):
                     if target.startswith("&"):
                         continue
                     clean_target = target.strip("'\"")
-                    target_exp = (
-                        clean_target.replace("${HOME}", str(Path.home()))
-                        .replace("$HOME", str(Path.home()))
-                        .replace("~", str(Path.home()))
-                        .replace("${PWD}", str(current_dir))
-                        .replace("$PWD", str(current_dir))
-                        .replace("$(pwd)", str(current_dir))
-                        .replace("`pwd`", str(current_dir))
-                    )
+                    target_exp = _expand_shell_token(clean_target, current_dir)
                     # If unresolved variable or dynamic substitution remains, fail closed
                     if "$" in target_exp or "`" in target_exp:
                         sys.stderr.write(
@@ -1233,10 +1979,11 @@ def main() -> int:
                         sys.stderr.write("Blocked: writing to foreign .agents/sessions/ is strictly prohibited.\n")
                         return 2
                     if is_external(target_exp, prefixes, cwd=current_dir):
-                        if not interactive or _is_sensitive_external_path(target_exp):
+                        sensitive = _is_sensitive_external_path(target_exp, cwd=current_dir)
+                        if not interactive or sensitive:
                             sys.stderr.write(
                                 "Blocked: shell redirection WRITES to a user path outside the vault.\n"
-                                f"  {target_exp}\n"
+                                f"  {target_exp}\n" + (SENSITIVE_TARGET_HINT if sensitive else "")
                             )
                             return 2
                         if target_exp not in deferred_external:
@@ -1250,6 +1997,9 @@ def main() -> int:
                             "Blocked: Bash commands referencing .agents/allow-external are strictly prohibited (use native Read).\n"
                         )
                         return 2
+                    # An unparseable fragment (e.g. `find ... \;` split at the escaped `;`) still
+                    # contributes its path pieces to the external-path check.
+                    _record_path_pieces(segment.split(), current_dir, False, mention_counts)
                     continue
                 tokens = unwrap_command_tokens(tokens)
                 if _bash_references_allow_external(segment, tokens, current_dir):
@@ -1259,28 +2009,58 @@ def main() -> int:
                     return 2
                 if not tokens:
                     continue
+                segment_literal = not _segment_has_unquoted_expansion(segment)
+                _record_path_pieces(tokens, current_dir, segment_literal, mention_counts, split_words=not data_only_command)
                 head = os.path.basename(tokens[0])
-                if head in ("cd", "pushd"):
+                if head == "git":
+                    if _git_config_global_writes(tokens):
+                        gitconfig_path = str(Path.home() / ".gitconfig")
+                        sys.stderr.write(
+                            "Blocked: git config --global WRITES to user global config outside the vault.\n"
+                            f"  {gitconfig_path}\n"
+                        )
+                        return 2
+                    for git_op in _git_write_path_operands(tokens):
+                        exp_op = _expand_shell_token(git_op, current_dir)
+                        if is_allow_external_target(exp_op, cwd=current_dir):
+                            sys.stderr.write(
+                                "Blocked: agent modification to .agents/allow-external is strictly prohibited.\n"
+                            )
+                            return 2
+                        if is_foreign_sessions_target(exp_op):
+                            sys.stderr.write("Blocked: writing to foreign .agents/sessions/ is strictly prohibited.\n")
+                            return 2
+                        if is_external(exp_op, prefixes, cwd=current_dir):
+                            resolved_op = _resolve_operand(git_op, current_dir, segment_literal) or exp_op
+                            sensitive = _is_sensitive_external_path(resolved_op)
+                            if not interactive or sensitive:
+                                sys.stderr.write(
+                                    "Blocked: this tool call WRITES to a user path outside the vault.\n"
+                                    f"  {resolved_op}\n" + (SENSITIVE_TARGET_HINT if sensitive else "")
+                                )
+                                return 2
+                            if resolved_op not in deferred_external:
+                                deferred_external.append(resolved_op)
+                elif head in ("cd", "pushd"):
                     args = [t for t in tokens[1:] if not t.startswith("-") and t != "--"]
                     dest = args[0] if args else "~"
-                    dest_exp = (
-                        dest.replace("${HOME}", str(Path.home()))
-                        .replace("$HOME", str(Path.home()))
-                        .replace("~", str(Path.home()))
-                        .replace("${PWD}", str(current_dir))
-                        .replace("$PWD", str(current_dir))
-                        .replace("$(pwd)", str(current_dir))
-                        .replace("`pwd`", str(current_dir))
-                    )
-                    if Path(dest_exp).is_absolute():
-                        resolved_dest = Path(dest_exp).resolve()
-                    else:
-                        resolved_dest = (current_dir / dest_exp).resolve()
+                    dest_exp = _expand_shell_token(dest, current_dir)
+                    lexical_dest = Path(dest_exp) if Path(dest_exp).is_absolute() else current_dir / dest_exp
+                    try:
+                        resolved_dest = lexical_dest.resolve()
+                    except (OSError, RuntimeError):
+                        # A symlink loop (RuntimeError on Python <= 3.12) must not crash the guard.
+                        sys.stderr.write(
+                            "Blocked: the cd destination cannot be resolved (symlink loop?); this fails closed.\n"
+                            f"  {dest_exp}\n"
+                        )
+                        return 2
                     if is_external(str(resolved_dest), prefixes, cwd=current_dir):
-                        if not interactive or _is_sensitive_external_path(str(resolved_dest)):
+                        sensitive = _is_sensitive_external_path(str(resolved_dest))
+                        if not interactive or sensitive:
                             sys.stderr.write(
                                 "Blocked: this tool call changes directory outside the vault.\n"
-                                f"  {dest_exp}\n"
+                                f"  {dest_exp}\n" + (SENSITIVE_TARGET_HINT if sensitive else "")
                             )
                             return 2
                         if str(resolved_dest) not in deferred_external:
@@ -1292,15 +2072,7 @@ def main() -> int:
                     dest_candidates = [t for t in tokens[1:] if t != "--" and not t.startswith("-")]
                     if dest_candidates:
                         dest_tok = dest_candidates[-1]
-                        expanded_tok = (
-                            dest_tok.replace("${HOME}", str(Path.home()))
-                            .replace("$HOME", str(Path.home()))
-                            .replace("~", str(Path.home()))
-                            .replace("${PWD}", str(current_dir))
-                            .replace("$PWD", str(current_dir))
-                            .replace("$(pwd)", str(current_dir))
-                            .replace("`pwd`", str(current_dir))
-                        )
+                        expanded_tok = _expand_shell_token(dest_tok, current_dir)
                         if is_allow_external_target(expanded_tok):
                             sys.stderr.write(
                                 "Blocked: agent modification to .agents/allow-external is strictly prohibited.\n"
@@ -1310,10 +2082,11 @@ def main() -> int:
                             sys.stderr.write("Blocked: writing to foreign .agents/sessions/ is strictly prohibited.\n")
                             return 2
                         if is_external(expanded_tok, prefixes, cwd=current_dir):
-                            if not interactive or _is_sensitive_external_path(expanded_tok):
+                            sensitive = _is_sensitive_external_path(expanded_tok, cwd=current_dir)
+                            if not interactive or sensitive:
                                 sys.stderr.write(
                                     "Blocked: this tool call WRITES to a user path outside the vault.\n"
-                                    f"  {expanded_tok}\n"
+                                    f"  {expanded_tok}\n" + (SENSITIVE_TARGET_HINT if sensitive else "")
                                 )
                                 return 2
                             if expanded_tok not in deferred_external:
@@ -1322,15 +2095,7 @@ def main() -> int:
                     for tok in tokens[1:]:
                         if tok == "--" or tok.startswith("-"):
                             continue
-                        expanded_tok = (
-                            tok.replace("${HOME}", str(Path.home()))
-                            .replace("$HOME", str(Path.home()))
-                            .replace("~", str(Path.home()))
-                            .replace("${PWD}", str(current_dir))
-                            .replace("$PWD", str(current_dir))
-                            .replace("$(pwd)", str(current_dir))
-                            .replace("`pwd`", str(current_dir))
-                        )
+                        expanded_tok = _expand_shell_token(tok, current_dir)
                         if is_allow_external_target(expanded_tok):
                             sys.stderr.write(
                                 "Blocked: agent modification to .agents/allow-external is strictly prohibited.\n"
@@ -1340,37 +2105,87 @@ def main() -> int:
                             sys.stderr.write("Blocked: writing to foreign .agents/sessions/ is strictly prohibited.\n")
                             return 2
                         if is_external(expanded_tok, prefixes, cwd=current_dir):
-                            if not interactive or _is_sensitive_external_path(expanded_tok):
+                            sensitive = _is_sensitive_external_path(expanded_tok, cwd=current_dir)
+                            if not interactive or sensitive:
                                 sys.stderr.write(
                                     "Blocked: this tool call WRITES to a user path outside the vault.\n"
-                                    f"  {expanded_tok}\n"
+                                    f"  {expanded_tok}\n" + (SENSITIVE_TARGET_HINT if sensitive else "")
                                 )
                                 return 2
                             if expanded_tok not in deferred_external:
                                 deferred_external.append(expanded_tok)
-                elif head in INTERPRETERS and any(f in tokens for f in INTERPRETER_EVAL_FLAGS):
-                    code_str = " ".join(tokens)
-                    if any(marker in code_str for marker in INLINE_EXTERNAL_WRITE_MARKERS):
+                elif head in INTERPRETERS or _interpreter_family(head):
+                    kind, operand = _interpreter_invocation(tokens)
+                    if kind == "inline":
+                        code_str = " ".join(tokens)
+                        if any(marker in code_str for marker in INLINE_EXTERNAL_WRITE_MARKERS):
+                            sys.stderr.write(
+                                "Blocked: inline script attempts to resolve or write to user home outside vault.\n"
+                            )
+                            return 2
+                        if INLINE_MUTATION_PATTERNS.search(code_str):
+                            sys.stderr.write(
+                                "Blocked: inline script file-writing and mutating calls are blocked by vault boundary guard.\n"
+                            )
+                            return 2
+                    elif kind == "script":
+                        resolved_script = _resolve_operand(operand, current_dir, segment_literal)
+                        if resolved_script is None:
+                            sys.stderr.write(
+                                "Blocked: the executed script path is dynamic and cannot be resolved; this fails closed.\n"
+                                f"  {operand}\n"
+                            )
+                            return 2
+                        if is_external(resolved_script, prefixes, cwd=current_dir):
+                            exec_records.append((head, resolved_script))
+                elif "/" in tokens[0]:
+                    resolved_exec = _resolve_operand(tokens[0], current_dir, segment_literal)
+                    if resolved_exec is None:
                         sys.stderr.write(
-                            "Blocked: inline script attempts to resolve or write to user home outside vault.\n"
+                            "Blocked: the executed program path is dynamic and cannot be resolved; this fails closed.\n"
+                            f"  {tokens[0]}\n"
                         )
                         return 2
-                    if INLINE_MUTATION_PATTERNS.search(code_str):
-                        sys.stderr.write(
-                            "Blocked: inline script file-writing and mutating calls are blocked by vault boundary guard.\n"
-                        )
-                        return 2
+                    if is_external(resolved_exec, prefixes, cwd=current_dir):
+                        exec_records.append(("", resolved_exec))
 
-            if not deferred_external and bash_reads_only(command):
+            if not deferred_external and not exec_records and bash_reads_only(scan_command):
                 return 0
 
             # Check absolute or tilde offender paths in command
-            offenders = offending_paths(payload)
-            for item in deferred_external:
-                if item not in offenders:
+            scan_payload = payload
+            if scan_command != command:
+                scan_input = dict(tool_input)
+                scan_input["command"] = scan_command
+                scan_payload = dict(payload, tool_input=scan_input)
+            offenders = offending_paths(scan_payload)
+            # A relative path is the absolute path it resolves to: every token that resolves
+            # (against its segment's working directory) outside the vault is an offender, whatever
+            # wraps it (timeout, sudo, xargs, find -exec, source, bash -c, a subshell).
+            relative_external = [
+                piece for piece in mention_counts
+                if piece not in {_norm_ref(o) for o in offenders} and is_external(piece, prefixes)
+            ]
+            for item in deferred_external + [path for _interp, path in exec_records] + relative_external:
+                if _norm_ref(item) not in {_norm_ref(o) for o in offenders}:
                     offenders.append(item)
             if offenders:
                 listed = "\n".join(f"  {p}" for p in offenders[:5])
+                try:
+                    exec_message = _external_execution_message(offenders, exec_records, deferred_external, mention_counts)
+                except Exception:
+                    # Label selection must never turn a deny into a crash (exit 1 is non-blocking in
+                    # Claude Code). Any failure falls back to the WRITES message and the same decision.
+                    exec_message = None
+                if exec_message:
+                    return _handle_external_write(
+                        offenders,
+                        payload,
+                        interactive,
+                        runtime,
+                        exec_message,
+                        ask_action="menjalankan script",
+                    )
                 return _handle_external_write(
                     offenders,
                     payload,
@@ -1383,7 +2198,7 @@ def main() -> int:
 
     if tool in KNOWN_WRITE_TOOLS:
         target_path = None
-        for key in ("file_path", "path", "target_file", "TargetFile", "destination", "notebook_path", "target"):
+        for key in _path_input_keys(tool_input):
             val = tool_input.get(key)
             if isinstance(val, str) and val.strip():
                 target_path = val.strip()
