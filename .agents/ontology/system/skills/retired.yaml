@@ -1,0 +1,99 @@
+schema_version: 1
+domain: skills
+scope: sys
+entities:
+  - id: sys:skills:skill:anti-translationese
+    kind: skill
+    name: anti-translationese
+    definition: Retired Indonesian prose translationese audit skill replaced by id-prose.
+    replaced_by: sys:skills:skill:id-prose
+    provenance: agent_inference
+    review_status: "retired"
+    anchors:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:skills:skill:film-agentic-init
+    kind: skill
+    name: film-agentic-init
+    definition: Retired film-vault initializer removed from the active Carik skill manifest.
+    replaced_by: null
+    provenance: agent_inference
+    review_status: "retired"
+    anchors:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:skills:skill:harness-architect
+    kind: skill
+    name: harness-architect
+    definition: Retired harness architecture skill removed from the active Carik skill manifest.
+    replaced_by: null
+    provenance: agent_inference
+    review_status: "retired"
+    anchors:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:skills:skill:obsidian-bases
+    kind: skill
+    name: obsidian-bases
+    definition: Retired Obsidian Bases helper skill removed from the active Carik skill manifest.
+    replaced_by: null
+    provenance: agent_inference
+    review_status: "retired"
+    anchors:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:skills:skill:obsidian-cli
+    kind: skill
+    name: obsidian-cli
+    definition: Retired Obsidian CLI helper skill removed from the active Carik skill manifest.
+    replaced_by: null
+    provenance: agent_inference
+    review_status: "retired"
+    anchors:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:skills:skill:obsidian-vault
+    kind: skill
+    name: obsidian-vault
+    definition: Retired Obsidian vault helper skill removed from the active Carik skill manifest.
+    replaced_by: null
+    provenance: agent_inference
+    review_status: "retired"
+    anchors:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+links:
+  - id: sys:skills:link:id-prose-replaces-anti-translationese
+    from: sys:skills:skill:id-prose
+    relation: replaces
+    to: sys:skills:skill:anti-translationese
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []

@@ -1,0 +1,221 @@
+schema_version: 1
+domain: skills
+scope: sys
+links:
+  - id: sys:skills:link:pane-management-requires-os-sandbox-exec
+    from: sys:skills:skill:pane-management
+    relation: requires
+    to: sys:harness:capability:os-sandbox-exec
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/pane-management/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:pane-management-requires-local-shell-exec
+    from: sys:skills:skill:pane-management
+    relation: requires
+    to: sys:harness:capability:local-shell-exec
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/pane-management/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:subagents-management-requires-define
+    from: sys:skills:skill:subagents-management
+    relation: requires
+    to: sys:harness:capability:native-subagent-define
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/subagents-management/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:subagents-management-requires-invoke
+    from: sys:skills:skill:subagents-management
+    relation: requires
+    to: sys:harness:capability:native-subagent-invoke
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/subagents-management/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:subagents-management-requires-send-message
+    from: sys:skills:skill:subagents-management
+    relation: requires
+    to: sys:harness:capability:native-subagent-send-message
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/subagents-management/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:subagents-management-requires-wait-notify
+    from: sys:skills:skill:subagents-management
+    relation: requires
+    to: sys:harness:capability:native-subagent-wait-notify
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/subagents-management/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:subagents-management-requires-inspect
+    from: sys:skills:skill:subagents-management
+    relation: requires
+    to: sys:harness:capability:native-subagent-inspect
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/subagents-management/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:subagents-management-requires-stop-cancel
+    from: sys:skills:skill:subagents-management
+    relation: requires
+    to: sys:harness:capability:native-subagent-stop-cancel
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/subagents-management/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:deepseek-runner-requires-python3-runtime
+    from: sys:skills:skill:deepseek-runner
+    relation: requires
+    to: sys:harness:capability:python3-runtime
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/deepseek-runner/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:pdf-ocr-requires-ocr-cli-tools
+    from: sys:skills:skill:pdf-ocr
+    relation: requires
+    to: sys:harness:capability:ocr-cli-tools
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/pdf-ocr/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:pdf-ocr-requires-python3-runtime
+    from: sys:skills:skill:pdf-ocr
+    relation: requires
+    to: sys:harness:capability:python3-runtime
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/pdf-ocr/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:make-pdf-requires-show-visual
+    from: sys:skills:skill:make-pdf
+    relation: requires
+    to: sys:skills:skill:show-visual
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/make-pdf/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:pdf-ocr-requires-pdf-read
+    from: sys:skills:skill:pdf-ocr
+    relation: requires
+    to: sys:skills:skill:pdf-read
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/pdf-ocr/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:recommend-requires-confidence
+    from: sys:skills:skill:recommend
+    relation: requires
+    to: sys:skills:skill:confidence
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/recommend/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:recommend-requires-brave
+    from: sys:skills:skill:recommend
+    relation: requires
+    to: sys:skills:skill:brave
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/recommend/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:closing-requires-session-log
+    from: sys:skills:skill:closing
+    relation: requires
+    to: sys:skills:skill:session-log
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/closing/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+
+  - id: sys:skills:link:orca-bots-conflicts-pane-management
+    from: sys:skills:skill:orca-bots
+    relation: conflicts_with
+    to: sys:skills:skill:pane-management
+    precedence_rule: "AGENTS.md strict Peer-Brains separation"
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/orca-bots/SKILL.md"
+        heading: "Rules & Boundaries"
+        line_hint: 38
+    approval_evidence: []
+
+  - id: sys:skills:link:orca-bots-conflicts-subagents-management
+    from: sys:skills:skill:orca-bots
+    relation: conflicts_with
+    to: sys:skills:skill:subagents-management
+    precedence_rule: "AGENTS.md strict Peer-Brains separation"
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/orca-bots/SKILL.md"
+        heading: "Rules & Boundaries"
+        line_hint: 38
+    approval_evidence: []

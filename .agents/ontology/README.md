@@ -1,13 +1,15 @@
 ---
 title: Carik Portable Text Ontology Reference
 date: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-28
 type: ontology-reference
 status: active
 tags:
   - ontology
   - harness
+  - skills
   - stage-1
+  - stage-2
   - plain-text
 ---
 
@@ -19,11 +21,11 @@ This directory holds plain-text UTF-8 YAML sidecar records for Carik's portable 
 
 | Tree | Knowledge class | Allowed ID scope | Update policy | Git tracking |
 | --- | --- | --- | --- | --- |
-| `.agents/ontology/system/` | Carik System Knowledge | `sys:` | Upstream-owned (`app-build` at `>= 0.9.10`; public promotion deferred per OQ2) | Tracked |
+| `.agents/ontology/system/` | Carik System Knowledge | `sys:` | Upstream-owned (`app-build` at `>= 0.9.10`; profile-filtered `public` at `>= 0.9.11`) | Tracked |
 | `.agents/ontology/workspace/` | User Workspace Knowledge | `ws:` | Owner-protected; never modified by `update-carik` | Vault choice; gitignored in factory |
 | `.agents/ontology/private/` | Private Owner Data (opt-in Stage 7) | `owner:` | Owner-protected; excluded from releases and exports | Mandatory `.gitignore` entry |
 
-Stage 1 (`harness` pilot) ships `.agents/ontology/README.md` and `.agents/ontology/system/harness/{capabilities,interfaces,links,assessments}.yaml`. Local host fit links and session observations belong only under `.agents/ontology/workspace/harness/`.
+Stage 1 (`harness` pilot) ships `.agents/ontology/system/harness/{capabilities,interfaces,links,assessments}.yaml`. Stage 2 (`skills`) adds `.agents/ontology/system/skills/{catalog,retired,links}.yaml`, projected per target profile (`factory`: 50 active skills + 6 retired; `app-build`: 44 Carik skills + 6 retired; `public`: 39 active public skills plus any retired public slugs listed in staged `.agents/skills/manifest.json`). Local host fit links, session observations, and workspace skill relationships belong only under `.agents/ontology/workspace/`.
 
 ## YAML format and quoted scalar rules
 
@@ -48,7 +50,7 @@ Every record uses a four-segment lowercase identifier:
 
 - `<scope>`: `sys`, `ws`, or `owner`.
 - `<domain>`: `harness`, `skills`, `governance`, `memory`, `project`, `research`, `owner`, or `domain`.
-- `<kind>`: domain noun (`vendor`, `app`, `interface`, `version`, `platform`, `doc_source`, `capability`, `limitation`, `execution_mode`, `link`, `assessment`, `metric`, and later-stage kinds).
+- `<kind>`: domain noun (`vendor`, `app`, `interface`, `version`, `platform`, `doc_source`, `capability`, `limitation`, `execution_mode`, `skill`, `link`, `assessment`, `metric`, and later-stage kinds).
 - `<slug>`: `[a-z0-9-]+`, maximum 64 characters.
 
 Containment rules:
@@ -90,11 +92,12 @@ Eligible `approval_evidence` classes for `review_status: approved`:
 - **Class 6a (child-profile release attestation):** `.agents/carik-release.json` with `symbol: "release_digest"`, valid only in `child` mode for `sys:` records projected from a factory `sys:` record already `approved` via Classes 1 through 5 (R3-L1). Projection never promotes `proposed`, `disputed`, `superseded`, or `retired` records.
 - **Class 6b (constitutional mandate restatement):** `CARIK-CHARTER.md` or `CREATIVE-LAW.md` heading valid only for `sys:governance:rule:*` records whose primary `anchors` cite that exact same heading.
 
-Supersession rules (including R3-L2):
+Supersession and retirement rules:
 
 - If a record declares `supersedes: [<old_id>]` and `<old_id>` exists on disk, `<old_id>` must declare `review_status: "superseded"` and `superseded_by: <new_id>` (else Class C `BROKEN_SUPERSESSION`).
 - If `<old_id>` is a `sys:` ID absent from disk in `child` mode and the referencing record is an `approved` `sys:` record, the checker reports Class B `PREDECESSOR_NOT_DISTRIBUTED` (informational, exit `0`).
 - A missing predecessor in `factory` mode, or any missing `ws:` or `owner:` predecessor in any mode, fails Class C `MISSING_SUPERSESSION_PREDECESSOR`.
+- Whenever a `ws:` link references a `sys:` entity whose `review_status == "retired"`, the checker reports Class B `RETIRED_REFERENCE` (advisory, exit `0`), naming the `ws:` link file, record ID, retired target ID, and `replaced_by` pointer if present without mutating workspace files.
 
 ## Stage 1 Harness five-dimension assessments and review label (R2-L5)
 
@@ -106,7 +109,15 @@ Each capability assessment scores five independent dimensions using `"yes"`, `"n
 4. `available_now`: live and usable in the active session (resets to `"unknown"` on every host, interface, or session switch).
 5. `authorized`: explicit owner consent and `AGENTS.md` / Goal Contract permission for the current task (never inherited from `available_now: "yes"` or Owner preferences).
 
-**Proposed/unreviewed notice (R2-L5):** All Stage 1 `sys:` catalog records under `.agents/ontology/system/harness/` are authored with `review_status: "proposed"`, `approval_evidence: []`, and `provenance: "agent_inference"`. Every plain-text query and optional script query labels `sys`-derived `documented` values as `proposed/unreviewed` until explicit owner approval promotes them via an eligible D5 anchor. Never present `proposed/unreviewed` catalog values as owner-approved policy or live runtime proof.
+**Proposed/unreviewed notice (R2-L5):** All Stage 1 and Stage 2 active `sys:` catalog records under `.agents/ontology/system/` are authored with `review_status: "proposed"`, `approval_evidence: []`, and `provenance: "agent_inference"` (and retired entries at `review_status: "retired"`). Every plain-text query and optional script query labels `sys`-derived `documented` and catalog records as `proposed/unreviewed` until explicit owner approval promotes them via an eligible D5 anchor. Never present `proposed/unreviewed` catalog values as owner-approved policy or live runtime proof.
+
+## Stage 2 Skills schema and grounding rules
+
+Stage 2 models active and retired Carik skills in `.agents/ontology/system/skills/` without touching `SKILL.md` frontmatter:
+
+- **`catalog.yaml`**: active `sys:skills:skill:<slug>` entities carrying `kind: skill`, `name`, `category` (`behavior`, `knowledge-work`, or `software-engineering`), `profiles`, `definition`, descriptive `triggers` (verbatim phrases from `SKILL.md` `description`; for overridden public skills, strictly shared text present in both factory and shipped copies), primary `anchors` (`.agents/skills/<slug>/SKILL.md` `heading: "Purpose"` plus `.agents/skills/manifest.json` `symbol: "harness_owned.<slug>"`), and Stage 2 repeatable count metrics.
+- **`retired.yaml`**: retired `sys:skills:skill:<slug>` entities (`review_status: "retired"`, anchored to `.agents/skills/manifest.json` `symbol: "retired"`, with `replaced_by` when a successor exists) plus `proposed` `replaces` links (`review_status: "proposed"`, `approval_evidence: []`).
+- **`links.yaml`**: strictly binding acyclic `requires` edges (skill -> `sys:harness:capability:*` or skill -> skill only when `SKILL.md` states a mandatory prerequisite, never optional fallback or mutual steps) and grounded `conflicts_with` edges.
 
 ## Plain-text Stage 1 query procedure (100% Python-free)
 
@@ -132,6 +143,28 @@ Run these five procedures by reading the YAML files directly (or via the matchin
    - Read `.agents/skills/manifest.json` (`symbol: "harness_owned.<skill>"`) and `work/build/carik-manifest.json` (`symbol: "skills"`) directly without requiring Stage 2 `skills` entities.
    - Pair profile membership with Stage 1 invocation capabilities (`slash-command-invocation`, `dollar-skill-picker`, `project-skill-discovery`) per interface, labeling `sys`-derived `documented` paths as `proposed/unreviewed`, marking unverified discovery paths `"unknown"`, and distinguishing on-request invocation from always-on activation.
 
+## Plain-text Stage 2 query procedure (100% Python-free)
+
+Run these five procedures by reading `.agents/ontology/system/skills/*.yaml`, `.agents/ontology/system/harness/capabilities.yaml`, and any `.agents/ontology/workspace/` YAML files directly (or via the matching pure functions in `scripts/ontology_check.py`):
+
+1. **Separate skill triggers from executable prerequisites (`TC-S1` — `evaluate_skill_prerequisites`):**
+   - Open `.agents/ontology/system/skills/catalog.yaml` and read the skill's descriptive `triggers`.
+   - Follow outgoing `requires` edges in `links.yaml` (and any `ws:` links) transitively with an explicit `visited` set to collect required skills and required `sys:harness:capability:*` IDs.
+   - Check each required capability against live session assessments (defaulting unproven capabilities to `available_now: "unknown"`). If any required capability is `"no"` or `"unknown"`, stop before execution, report the exact missing capability ID, its `available_now` state, and its primary anchor, and never silently swap to a different skill or tool.
+2. **Detect dependency cycles safely (`TC-S2` — `detect_skill_dependency_cycles`):**
+   - Walk `requires` edges across `system/` and `workspace/` keeping both an active path stack and a `visited` set.
+   - On the second encounter of any active-path node, record the ordered cycle path, participating link IDs, and `evidence` anchors, then stop traversing that branch without emitting duplicate rows.
+   - Cycles in `requires` are Class C `DEPENDENCY_CYCLE` errors that must be repaired before proceeding.
+3. **Surface skill conflicts and precedence (`TC-S3` — `find_skill_conflicts`):**
+   - Scan `conflicts_with` edges across `system/` and `workspace/` where both endpoints are in the active skill set.
+   - Report both conflicting skill IDs, the `conflicts_with` link ID, its `evidence` anchors, its review label (`proposed/unreviewed` vs. `approved`), and any documented precedence rule (`AGENTS.md` local Carik precedence) without hiding or silently resolving the conflict.
+4. **Inspect skill retirement and replacement candidates (`TC-S4` — `inspect_skill_replacements`):**
+   - Locate the target skill in `catalog.yaml` or `retired.yaml` and inspect its `review_status`, `replaced_by` pointer, and incoming `replaces` links.
+   - Display candidate replacements alongside their `review_status` and `evidence`/`approval_evidence` anchors. Never auto-substitute unless an incoming `replaces` link has `review_status: "approved"` with valid eligible `approval_evidence`.
+5. **Audit workspace references after upstream updates (`TC-X4` — `find_retired_workspace_references`):**
+   - After an upstream ontology update, verify `.agents/ontology/workspace/` files remain untouched and inspect every `ws:` link whose `from` or `to` targets a `sys:` entity with `review_status: "retired"`.
+   - Report each hit as advisory Class B `RETIRED_REFERENCE` with the `ws:` link file, `record_id`, retired target ID, `replaced_by` pointer, and anchors so the owner decides whether to migrate the workspace link.
+
 ## Optional fail-open structural checker
 
 In factory and `app-build` vaults with Python 3.9+, run:
@@ -141,4 +174,4 @@ python3 -B scripts/ontology_check.py --mode auto
 python3 -B scripts/ontology_check.py --mode factory --json
 ```
 
-Exit codes: `0` when Class C findings equal `0` (Class B advisories still exit `0`), `1` when one or more Class C structural errors exist, and `2` on invalid CLI arguments. Without Python, the plain-text YAML files remain readable and usable directly.
+Exit codes: `0` when Class C findings equal `0` (Class B advisories such as `STALE_LINE_HINT`, `PREDECESSOR_NOT_DISTRIBUTED`, and `RETIRED_REFERENCE` still exit `0`), `1` when one or more Class C structural errors exist, and `2` on invalid CLI arguments. Without Python, the plain-text YAML files remain readable and usable directly.

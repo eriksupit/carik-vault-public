@@ -56,12 +56,10 @@ def _make_session_assessment(
 
 def _build_self_contained_vault(tmp_dir: Path) -> Path:
     shutil.copytree(REPO_ROOT / ".agents/ontology/system", tmp_dir / ".agents/ontology/system")
-    shutil.copytree(REPO_ROOT / ".agents/skills/harness-aware", tmp_dir / ".agents/skills/harness-aware")
-    shutil.copytree(REPO_ROOT / ".agents/skills/restate-goal", tmp_dir / ".agents/skills/restate-goal")
-    _write(
-        tmp_dir,
-        ".agents/skills/manifest.json",
-        (REPO_ROOT / ".agents/skills/manifest.json").read_text(encoding="utf-8"),
+    shutil.copytree(
+        REPO_ROOT / ".agents/skills",
+        tmp_dir / ".agents/skills",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
     _write(
         tmp_dir,

@@ -29,12 +29,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from scripts.skill_store import implementation_digest
 from scripts.spawn_vault import (
     APP_BUILD_CHILD_RUNTIME_SCRIPTS,
-    _parse_version_tuple,
-    legacy_app_build_release_digest,
+    legacy_app_build_release_digests,
     profile_release_metadata,
     profile_skills,
-    project_sys_ontology_yaml,
-    runtime_scripts_for_version,
+    project_sys_ontology_tree,
 )
 
 DEFAULT_RELEASE_ZIP_URL = (
@@ -225,19 +223,11 @@ def _is_app_build_source_root(path: Path) -> bool:
     )
 
 
-def _is_app_build_excluded(rel_posix: str, release_version: str | None = None) -> bool:
-    allowed_scripts = (
-        runtime_scripts_for_version(release_version)
-        if release_version is not None
-        else APP_BUILD_CHILD_RUNTIME_SCRIPTS
-    )
-    if rel_posix.startswith("scripts/") and rel_posix[len("scripts/"):] not in allowed_scripts:
+def _is_app_build_excluded(rel_posix: str) -> bool:
+    if rel_posix.startswith("scripts/") and rel_posix[len("scripts/"):] not in APP_BUILD_CHILD_RUNTIME_SCRIPTS:
         return True
     if rel_posix.startswith(".agents/ontology/system/") and not rel_posix.endswith(".yaml"):
         return True
-    if release_version is not None and _parse_version_tuple(release_version) < (0, 9, 10):
-        if rel_posix == ".agents/ontology/README.md" or rel_posix.startswith(".agents/ontology/system/"):
-            return True
     parts = rel_posix.split("/")
     for part in parts:
         folded = part.casefold()
@@ -1224,7 +1214,7 @@ def validate(meta, installed=False):
     return number
 
 
-def transition(old, new, *, legacy_bootstrap_digest=None):
+def transition(old, new, *, legacy_bootstrap_digests=None):
     before, after = validate(old, True), validate(new)
     if after is None:
         raise Rejection('version-malformed')
@@ -1239,8 +1229,8 @@ def transition(old, new, *, legacy_bootstrap_digest=None):
         if (
             after >= (0, 9, 10)
             and new.get("profile") == "app-build"
-            and legacy_bootstrap_digest is not None
-            and old["release_digest"] == legacy_bootstrap_digest
+            and legacy_bootstrap_digests
+            and old["release_digest"] in legacy_bootstrap_digests
         ):
             return "idempotent-repair"
         raise Rejection("same-version-conflict")
@@ -1770,13 +1760,9 @@ def _plan(
         release_built_date=release_meta.get("built_date"),
         commit_sha=manifest and manifest["commit_sha"],
     )
-    legacy_bootstrap_digest = None
-    if (
-        release_profile == "app-build"
-        and effective_src_manifest is not None
-        and _parse_version_tuple(release_meta["release_version"]) >= (0, 9, 10)
-    ):
-        legacy_bootstrap_digest = legacy_app_build_release_digest(
+    legacy_bootstrap_digests = None
+    if release_profile == "app-build" and effective_src_manifest is not None:
+        legacy_bootstrap_digests = legacy_app_build_release_digests(
             release_root,
             release_meta["release_version"],
             effective_src_manifest,
@@ -1785,7 +1771,7 @@ def _plan(
     report["compatibility_status"] = transition(
         old,
         release_meta,
-        legacy_bootstrap_digest=legacy_bootstrap_digest,
+        legacy_bootstrap_digests=legacy_bootstrap_digests,
     )
     require(not apply or expected, "plan-digest-required")
     release_meta.pop("release_zip_url", None)
@@ -1871,6 +1857,28 @@ def _plan(
     planned_writes: list[tuple[str, bytes, bool]] = []
     symlinked: list[str] = [p for p in ("work", "work/archive") if _has_symlink(target_root, p)]
 
+    projected_sys_ontology: dict[str, str] | None = None
+    if release_profile == "app-build":
+        ont_sys_dir = release_root / ".agents" / "ontology" / "system"
+        if ont_sys_dir.is_dir() and not ont_sys_dir.is_symlink():
+            ont_allowed_skills = (
+                set(effective_src_manifest["harness_owned"])
+                if effective_src_manifest is not None
+                else set(upstream_skills)
+            )
+            ont_allowed_retired = (
+                set(effective_src_manifest.get("retired", []))
+                if effective_src_manifest is not None
+                else set(release_meta.get("retired_skills", []))
+            )
+            projected_sys_ontology, _ = project_sys_ontology_tree(
+                release_root,
+                ont_sys_dir,
+                target_profile=release_profile,
+                allowed_skill_slugs=ont_allowed_skills,
+                allowed_retired_slugs=ont_allowed_retired,
+            )
+
     for root_s, dirnames, filenames in os.walk(release_root, followlinks=False):
         if release_profile == "app-build":
             dirnames[:] = [
@@ -1896,9 +1904,7 @@ def _plan(
                     continue
                 elif rel_posix.startswith('.agents/skills/') and rel_posix.split('/')[2] in digests:
                     continue
-            if release_profile == "app-build" and _is_app_build_excluded(
-                rel_posix, release_meta.get("release_version")
-            ):
+            if release_profile == "app-build" and _is_app_build_excluded(rel_posix):
                 continue
             seed_set = SEED_IF_MISSING if release_profile == "public" else APP_BUILD_SEED_IF_MISSING
             if rel_posix in seed_set:
@@ -1935,10 +1941,11 @@ def _plan(
                 and rel_posix.startswith(".agents/ontology/system/")
                 and rel_posix.endswith(".yaml")
             ):
-                projected_text, _ = project_sys_ontology_yaml(
-                    src_file.read_text(encoding="utf-8"),
-                    release_root,
-                    target_profile=release_profile,
+                sub_rel = rel_posix[len(".agents/ontology/system/"):]
+                projected_text = (
+                    projected_sys_ontology.get(sub_rel)
+                    if projected_sys_ontology is not None
+                    else None
                 )
                 if projected_text is None:
                     continue

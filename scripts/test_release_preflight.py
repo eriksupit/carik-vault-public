@@ -242,7 +242,8 @@ class Repository(unittest.TestCase):
         for rel in (MANIFEST, 'scripts/assemble_carik.py', 'scripts/sync-skills.py',
                     'scripts/spawn_vault.py', 'scripts/ontology_check.py',
                     'scripts/release_preflight.py', 'scripts/run_lane_a.py',
-                    'work/build/carik-source/.gitignore', 'profiles/app-build/templates/.gitignore'):
+                    'work/build/carik-source/.gitignore', 'profiles/app-build/templates/.gitignore',
+                    'work/build/carik-source/.agents/ontology/README.md'):
             if (ROOT / rel).is_file():
                 (export / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / rel, export / rel)

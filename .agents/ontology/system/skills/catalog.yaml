@@ -1,0 +1,1248 @@
+schema_version: 1
+domain: skills
+scope: sys
+entities:
+  - id: sys:skills:skill:anti-sycophancy
+    kind: skill
+    name: anti-sycophancy
+    category: behavior
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Verify claims against primary evidence before agreeing, recommending, or mutating; enforce a 4-state verdict posture (HOLD_READ_ONLY, HOLD, CONCEDE, REFUTE) and 3-block read-only circuit breaker on pressure, blame, or sarcasm while executing legitimate read-only checks immediately.
+    triggers:
+      - jangan asal setuju
+      - cek dulu buktinya
+      - debat dulu
+      - jujur aja
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/anti-sycophancy/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.anti-sycophancy
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:architect
+    kind: skill
+    name: architect
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: "Design code architecture before implementation via five phases: Ground, Sketch types and module boundaries, Owner Approval gate, Implement, and Scrap on repeated friction."
+    triggers:
+      - rancang arsitektur
+      - architect ini
+      - sketsa kontrak kode
+      - desain modul dulu
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/architect/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.architect
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:backup-drive
+    kind: skill
+    name: backup-drive
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Back up the vault as one clean .zip archive excluding secrets, credentials, and caches, then upload to Google Drive.
+    triggers:
+      - backup vault
+      - cadangkan vault
+      - simpan ke Google Drive
+      - buat cadangan
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/backup-drive/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.backup-drive
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:bootstrap
+    kind: skill
+    name: bootstrap
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Resume a session from the highest-priority active handoff pair, reconcile queue and completed handoffs against live disk state, and load SCOPE.md, Memory.md, Context.md, and Lessons.md (with 100% Python-free fallback).
+    triggers:
+      - lanjutkan sesi
+      - bootstrap
+      - resume session
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/bootstrap/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.bootstrap
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:branch-scope
+    kind: skill
+    name: branch-scope
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: Keep the active Git branch isolated to its authorized task by checking branch state, HEAD, recent commits, and SCOPE.md before acting.
+    triggers:
+      - cek scope cabang
+      - apa tugas di branch ini
+      - cek SCOPE.md
+      - jaga batas branch
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/branch-scope/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.branch-scope
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:brave
+    kind: skill
+    name: brave
+    category: behavior
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Enforce full end-to-end workflow completion without shortcuts, symptom patches, or mid-loop quitting, framing every step around user and product impact.
+    triggers:
+      - kerjakan sampai tuntas
+      - pantang menyerah
+      - jangan cari gampangnya
+      - selesaikan sampai beres
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/brave/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.brave
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:browsing
+    kind: skill
+    name: browsing
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: "Research web pages using the user's real browser through progressive enhancement (built-in harness browser tools, optional fail-open local browser helper, or user-guided flow), saving summaries to notes/ and sources to raw-kb/SOURCES.md."
+    triggers:
+      - browsing
+      - buka browser
+      - riset di browser
+      - cari di web pakai browser
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/browsing/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.browsing
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:canvas
+    kind: skill
+    name: canvas
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Create and edit valid JSON Canvas (.canvas) files with nodes, edges, groups, and clean non-overlapping coordinates using pure Python-free JSON editing.
+    triggers:
+      - buat canvas
+      - bikin peta konsep
+      - gambar diagram canvas
+      - sunting file .canvas
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/canvas/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.canvas
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:carik-guided-goal
+    kind: skill
+    name: carik-guided-goal
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: "Guide non-technical owners through a short one-question-per-turn interview to turn a vague request into a checkable ## Goal Contract without writing any files."
+    triggers:
+      - mulai dari mana
+      - rumuskan tugas
+      - bantu saya merumuskan
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/carik-guided-goal/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.carik-guided-goal
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:catch-up
+    kind: skill
+    name: catch-up
+    category: knowledge-work
+    profiles:
+      - factory
+      - public
+    definition: "Report changes since the owner's previous message and outstanding decisions."
+    triggers:
+      - apa yang berubah
+      - rekap perkembangan
+      - lanjut dari terakhir
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/catch-up/SKILL.md
+        heading: Purpose
+        line_hint: 8
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.catch-up
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:clarify
+    kind: skill
+    name: clarify
+    category: behavior
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Halt mutating work when ambiguity, missing context, or conflicting readings appear; admit confusion plainly, ask the deciding question, and close any proposed direction with one recommendation plus trade-offs.
+    triggers:
+      - jangan menebak
+      - tanyakan kalau bingung
+      - klarifikasi dulu
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/clarify/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.clarify
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:closing
+    kind: skill
+    name: closing
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: "Close a working session cleanly without coding workflows: write a mandatory session recap in notes/, update durable memory via remember, log events and lessons via session-log, refresh SCOPE.md if changed, and create a handoff pair when continuing."
+    triggers:
+      - closing
+      - tutup sesi
+      - akhiri sesi
+      - selesai hari ini
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/closing/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.closing
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:confidence
+    kind: skill
+    name: confidence
+    category: behavior
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Gate substantive answers, plans, and recommendations on an observable E3-E0 primary-evidence rubric instead of uncalibrated percentages; map the weakest decisive claim to Decide, Verify once, or State the blocker.
+    triggers:
+      - kamu yakin?
+      - mana buktinya?
+      - cek lagi datanya
+      - pastikan dulu
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/confidence/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.confidence
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:create-carik-skill
+    kind: skill
+    name: create-carik-skill
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Guide non-technical owners through a one-question-per-turn interview to design, write, verify, and user-test a new local skill conforming to .agents/skills/CARIK-SKILLS-FORMAT.md.
+    triggers:
+      - buat skill baru
+      - bikin skill carik
+      - tambah keahlian baru
+      - rancang skill
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/create-carik-skill/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.create-carik-skill
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:debate
+    kind: skill
+    name: debate
+    category: behavior
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Convene an adversarial multi-perspective forum with a mandatory red-team seat after two repeated mistakes, an owner complaint, or a high-trade-off decision, closing on one verdict via recommend.
+    triggers:
+      - forum debat
+      - audit multi-perspektif
+      - red-team ini
+      - cari jalan keluar strategis
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/debate/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.debate
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:debt
+    kind: skill
+    name: debt
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: "Track deferred engineering debt in .agents/Debt.md using 100% Python-free Markdown operations: list, review, add, unblock, resolve, or drop DEBT-nnnn records with provenance and objective unblock conditions."
+    triggers:
+      - /debt
+      - deferring, reviewing, or closing engineering debt
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/debt/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.debt
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:deepseek-runner
+    kind: skill
+    name: deepseek-runner
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: Run vault governance hooks under DeepSeek Harness at turn and tool boundaries by invoking .agents/hooks/deepseek-adapter.py with a fail-open python3 guard.
+    triggers:
+      - jalankan hook deepseek
+      - cek deepseek runner
+      - aktifkan adapter deepseek
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/deepseek-runner/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.deepseek-runner
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:define-goal
+    kind: skill
+    name: define-goal
+    category: behavior
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: "Define and post a checkable ## Goal Contract in chat before any non-trivial work using five literal English labels; defines only, never executes."
+    triggers:
+      - tentukan goal
+      - apa goal-nya
+      - tulis goal dulu
+      - /define-goal
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/define-goal/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.define-goal
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:extract-taste
+    kind: skill
+    name: extract-taste
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: "Turn a visual reference (website, image, video, app, PDF, object) into a live HTML canvas of its taste: palette, fonts, type scale, signature moment, and key elements rebuilt in real code for later UI work."
+    triggers:
+      - ekstrak gaya
+      - tiru gaya situs ini
+      - buat in the style of
+      - extract taste
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/extract-taste/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.extract-taste
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:goal
+    kind: skill
+    name: goal
+    category: behavior
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Drive a task across repeated passes until the verbatim Completion condition from define-goal holds, classifying each gap as self-closable or owner-only before iterating or escalating.
+    triggers:
+      - /goal
+      - kerjakan sampai beres
+      - jangan berhenti sampai
+      - ulang sampai tuntas
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/goal/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.goal
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:grill-with-docs
+    kind: skill
+    name: grill-with-docs
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: Conduct a structured tree-based interview to stress-test a plan or design while recording settled decisions to docs/design/ and ADRs.
+    triggers:
+      - grill me
+      - uji desain
+      - wawancara desain
+      - bedah rencana
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/grill-with-docs/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.grill-with-docs
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:handoff
+    kind: skill
+    name: handoff
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: "Write a paired session-transition package (handoff/HANDOFF-{suffix}.md and handoff/INITIAL-PROMPT-{suffix}.txt) with status/priority queue metadata, identical ## Goal blocks, default-mode collision verification, and Python-free fallback."
+    triggers:
+      - buat handoff
+      - write handoff
+      - create initial prompt
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/handoff/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.handoff
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:harness-aware
+    kind: skill
+    name: harness-aware
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: "Detect the active CLI or desktop host read-only and load one matching card on session start, /orient, or \"cek harness\". Explicit harness-aware fit checks nine aspects, proposes owner-approved vault-local repairs and records host evidence. Both modes are Python-free."
+    triggers:
+      - /orient
+      - cek harness
+      - harness-aware fit
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/harness-aware/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.harness-aware
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:id-prose
+    kind: skill
+    name: id-prose
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Audit and reconstruct Indonesian prose and Fountain action lines around meaning equivalence, privacy-safe authentic usage browsing, cumulative vault corpus notes, and AI-tell removal, defaulting to semiformal-kolokial Indonesian.
+    triggers:
+      - rombak bahasa Indonesia
+      - ubah ke S-P-O-K
+      - bersihkan kalke
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/id-prose/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.id-prose
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:incident
+    kind: skill
+    name: incident
+    category: behavior
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: "Turn a recurring mistake into a healed defense: locate and classify it, install a plain-text incident rule (optionally a lint-gated predicate or check), prove fail-then-pass, and close it in place. Also list, review, and close records in .agents/incidents/ (100% Python-free primary path)."
+    triggers:
+      - /incident
+      - record an incident
+      - catat insiden
+      - close incident
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/incident/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.incident
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:make-pdf
+    kind: skill
+    name: make-pdf
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Turn a vault note, report, or result into a print-ready A4 PDF by building an HTML page via show-visual, getting owner approval, and exporting via headless browser or Save as PDF.
+    triggers:
+      - jadikan PDF
+      - buat PDF
+      - simpan sebagai PDF
+      - cetak ke PDF
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/make-pdf/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.make-pdf
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:markdown
+    kind: skill
+    name: markdown
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Create and edit Obsidian Flavored Markdown notes with YAML frontmatter, wikilinks, embeds, callouts, and tags using pure Python-free text editing.
+    triggers:
+      - buat catatan markdown
+      - rapikan format obsidian
+      - tambah wikilink
+      - pasang callout
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/markdown/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.markdown
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:notulen
+    kind: skill
+    name: notulen
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Turn a meeting or discussion into structured minutes that separate final decisions from pending proposals, saved to notes/meeting-minutes/YYYY-MM-DD--topic.md.
+    triggers:
+      - catat rapat
+      - buat notulen
+      - rangkum diskusi tadi
+      - simpan hasil meeting
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/notulen/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.notulen
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:orca-bots
+    kind: skill
+    name: orca-bots
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: Govern persistent cross-session Orca Desktop bots, connectors, and automations under File-Over-App, 3-state runtime handling, complete discovery, owner-gated --offer, and strict report-only handback separate from Tier 1/Tier 2 Peer-Brains.
+    triggers:
+      - designing, auditing, or handing off Orca bots
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/orca-bots/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.orca-bots
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:orient
+    kind: skill
+    name: orient
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Run first-contact vault orientation when no Orientation completed marker exists in .agents/Context.md, or on /orient, logging the marker (100% Python-free).
+    triggers:
+      - orient
+      - pahami vault ini
+      - onboard
+      - kenali vault ini
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/orient/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.orient
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:owner-persona
+    kind: skill
+    name: owner-persona
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Create, update, or delete the optional root PERSONA-PEMILIK.md profile via a privacy-first, one-question-per-turn interview (100% Python-free).
+    triggers:
+      - /owner-persona
+      - isi persona pemilik
+      - ubah persona pemilik
+      - hapus persona pemilik
+      - set up owner persona
+      - delete owner persona
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/owner-persona/SKILL.md
+        heading: Purpose
+        line_hint: 13
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.owner-persona
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:pane-management
+    kind: skill
+    name: pane-management
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: Coordinate sandboxed Herdr peer brains (omp, pi, agy) through skill-based Session Briefs, Reference Monitor dispatch, flat 2-way file posts, and per-brain closure.
+    triggers:
+      - siapkan pane
+      - atur pane
+      - buat tim pane
+      - teardown pane
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/pane-management/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.pane-management
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:pdf-ocr
+    kind: skill
+    name: pdf-ocr
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Convert a registered scanned or image-based raw-kb/ PDF rejected by pdf-read into a provenance-bearing Markdown derivative using optional Tesseract and Poppler tools only with owner authorization.
+    triggers:
+      - OCR PDF ini
+      - baca PDF hasil scan
+      - ekstrak teks gambar PDF
+      - konversi PDF scan
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/pdf-ocr/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.pdf-ocr
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:pdf-read
+    kind: skill
+    name: pdf-read
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Convert a registered raw-kb/ PDF into a provenance-bearing Markdown derivative before reading or citing it, verifying page coverage with optional fail-open scripts and never installing software without approval.
+    triggers:
+      - baca PDF ini
+      - ubah PDF ke markdown
+      - ekstrak PDF
+      - proses PDF di raw-kb
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/pdf-read/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.pdf-read
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:plain-language
+    kind: skill
+    name: plain-language
+    category: knowledge-work
+    profiles:
+      - factory
+      - public
+    definition: Explain a difficult passage for a non-specialist.
+    triggers:
+      - jelaskan dengan bahasa sederhana
+      - tanpa jargon
+      - bahasa awam
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/plain-language/SKILL.md
+        heading: Purpose
+        line_hint: 8
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.plain-language
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:recommend
+    kind: skill
+    name: recommend
+    category: behavior
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Compose debate, confidence (full-comparison E3 primary-evidence rubric), and brave to deliver one definitive best recommendation with upside, risk, and fit, banning unguided menus and interrogative closers.
+    triggers:
+      - pilihkan yang terbaik
+      - menurutmu yang mana?
+      - satu rekomendasi saja
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/recommend/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.recommend
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:reframe-problem
+    kind: skill
+    name: reframe-problem
+    category: knowledge-work
+    profiles:
+      - factory
+      - public
+    definition: Find a more precise way to describe a problem using concepts from related fields.
+    triggers:
+      - bingkai ulang masalah ini
+      - pakai istilah yang lebih tepat
+      - cari padanan konsep
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/reframe-problem/SKILL.md
+        heading: Purpose
+        line_hint: 8
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.reframe-problem
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:remember
+    kind: skill
+    name: remember
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Save one durable sourced fact to .agents/memory/{fact}.md and refresh .agents/Memory.md with native file edits (optional Python check), or look up saved facts honestly.
+    triggers:
+      - ingat ini
+      - tolong catat bahwa
+      - simpan sebagai fakta
+      - kamu ingat soal X?
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/remember/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.remember
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:restate-goal
+    kind: skill
+    name: restate-goal
+    category: knowledge-work
+    profiles:
+      - factory
+      - public
+    definition: "Check your understanding of the owner's intended result before taking action."
+    triggers:
+      - ulangi dengan bahasamu sendiri
+      - cek pemahamanmu
+      - apa yang kamu tangkap
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/restate-goal/SKILL.md
+        heading: Purpose
+        line_hint: 8
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.restate-goal
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:scratchpad
+    kind: skill
+    name: scratchpad
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Maintain a live discussion scratchpad triggered semantically or on owner request, without context-window scripts.
+    triggers:
+      - catat di scratchpad
+      - buat scratchpad
+      - simpan obrolan ini
+      - perbarui scratchpad
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/scratchpad/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.scratchpad
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:session-log
+    kind: skill
+    name: session-log
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Manage append-only .agents/Context.md (events and position) and .agents/Lessons.md (corrections and insights) via native Python-free READ, APPEND, INIT, and ARCHIVE to .agents/archive/.
+    triggers:
+      - tarik anchor
+      - refresh konteks
+      - catat ke log sesi
+      - arsipkan anchor
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/session-log/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.session-log
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:sharpen-brief
+    kind: skill
+    name: sharpen-brief
+    category: knowledge-work
+    profiles:
+      - factory
+      - public
+    definition: Tighten a request so its result can be judged without adding work.
+    triggers:
+      - pertajam permintaan ini
+      - perdalam tanpa melebar
+      - rapikan instruksi ini
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/sharpen-brief/SKILL.md
+        heading: Purpose
+        line_hint: 8
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.sharpen-brief
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:show-visual
+    kind: skill
+    name: show-visual
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Render any discussion result, analysis, search, or note into one offline browser-ready and A4-printable .html file with zero internet or Python dependency.
+    triggers:
+      - buat laporan visual
+      - jadikan halaman yang enak dibaca
+      - bikin ringkasan bergambar
+      - laporan untuk dicetak
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/show-visual/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.show-visual
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:simplify
+    kind: skill
+    name: simplify
+    category: behavior
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Choose the smallest complete change and prefer removing unnecessary abstractions, layers, or complexity without skipping scope or verification.
+    triggers:
+      - jangan bikin ribet
+      - yang simpel aja
+      - sederhanakan strukturnya
+      - buat lebih ringkas
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/simplify/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.simplify
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:skill-eval
+    kind: skill
+    name: skill-eval
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: Run baseline-first empirical evaluations for Carik factory and app-build skills using a Python-free manual baseline path plus an optional fail-open CLI/stdlib/agent-eval-loop track with SHA256SUMS, isolated omp runs, Track A/B grading, and Holm tiers.
+    triggers:
+      - evaluasi skill
+      - uji skill
+      - skill-eval
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/skill-eval/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.skill-eval
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:split-task
+    kind: skill
+    name: split-task
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Split a compound request into small ordered tasks the owner can check off, saving to work/TODO.txt only when asked.
+    triggers:
+      - pecah jadi langkah
+      - urai tugas ini
+      - apa saja yang harus dikerjakan
+      - bikin daftar tugas
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/split-task/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.split-task
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:subagents-management
+    kind: skill
+    name: subagents-management
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: Coordinate Tier 2 native desktop/IDE subagents (Antigravity, ChatGPT Work, Claude Code, Orca Desktop) through one owner-approved roster, Session Briefs, blind initial positions, and full diff audits with honest advisory bounds.
+    triggers:
+      - propose delegation outside Herdr
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/subagents-management/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.subagents-management
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:test-premise
+    kind: skill
+    name: test-premise
+    category: knowledge-work
+    profiles:
+      - factory
+      - public
+    definition: Check the assumption behind repeated failed attempts before proposing another.
+    triggers:
+      - uji premisnya
+      - cek asumsi dasarnya
+      - kenapa gagal berulang
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/test-premise/SKILL.md
+        heading: Purpose
+        line_hint: 8
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.test-premise
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:to-prd
+    kind: skill
+    name: to-prd
+    category: software-engineering
+    profiles:
+      - factory
+      - app-build
+    definition: Synthesize the current conversation context and codebase understanding into a durable Markdown PRD saved to work/research/ following File-Over-App.
+    triggers:
+      - buat PRD
+      - jadikan PRD
+      - susun PRD
+      - tulis dokumen PRD
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/to-prd/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.to-prd
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:update-carik
+    kind: skill
+    name: update-carik
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Inspect a Carik child vault release and safely update upstream-owned files with owner approval while preserving owner files.
+    triggers:
+      - Inspect
+      - update
+      - release
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/update-carik/SKILL.md
+        heading: Purpose
+        line_hint: 8
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.update-carik
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+metrics:
+  - id: sys:skills:metric:active-skills-by-category
+    name: Active factory skills grouped by category
+    unit: unique_skill_id
+    target_relation: categorizes
+    source_kind: skill
+    target_kind: category
+    required_review_status: "proposed"
+    dedupe_by: id
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:metric:binding-skill-prerequisites
+    name: Binding executable prerequisite links per skill
+    unit: unique_link_id
+    target_relation: requires
+    source_kind: skill
+    target_kind: capability_or_skill
+    required_review_status: "proposed"
+    dedupe_by: to
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null

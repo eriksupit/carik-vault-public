@@ -688,7 +688,7 @@ class TestSpawnVault(unittest.TestCase):
                 self.assertEqual([], [str(p) for p in child.rglob('private.py')])
                 meta = json.loads((child / '.agents/carik-release.json').read_bytes())
                 self.assertEqual({p.name for p in (child / 'scripts').iterdir()},
-                                 set(spawn_vault.runtime_scripts_for_version(meta['release_version'])))
+                                 set(spawn_vault.APP_BUILD_CHILD_RUNTIME_SCRIPTS))
                 self.assertEqual([], [str(p) for p in child.rglob('*') if p.is_symlink()])
                 self.assertEqual(107, len(canonical_skills(child)))
                 self.assertEqual(meta['release_digest'], prior['release_digest'],
@@ -1254,26 +1254,19 @@ class TestSpawnVault(unittest.TestCase):
         self.assertEqual(act.returncode, 0, act.stdout + act.stderr)
 
     def test_debt_0011_bootstrap_version_gate_and_projected_digest(self) -> None:
-        up_099, prot_099, scripts_099 = spawn_vault._app_build_policy_lists((0, 9, 9))
-        self.assertEqual(scripts_099, spawn_vault.APP_BUILD_CHILD_RUNTIME_SCRIPTS)
-        self.assertNotIn(".agents/ontology/system/", up_099)
-        self.assertNotIn(".agents/ontology/README.md", up_099)
-        self.assertNotIn(".agents/ontology/workspace/", prot_099)
-        self.assertNotIn(".agents/ontology/private/", prot_099)
-        self.assertNotIn(".agents/harness/", prot_099)
-
-        up_0910, prot_0910, scripts_0910 = spawn_vault._app_build_policy_lists((0, 9, 10))
-        self.assertIn("ontology_check.py", scripts_0910)
-        self.assertIn(".agents/ontology/README.md", up_0910)
-        self.assertIn(".agents/ontology/system/", up_0910)
-        self.assertIn(".agents/ontology/workspace/", prot_0910)
-        self.assertIn(".agents/ontology/private/", prot_0910)
-        self.assertIn(".agents/harness/", prot_0910)
+        up_post, prot_post, scripts_post = spawn_vault._app_build_policy_lists()
+        self.assertEqual(scripts_post, spawn_vault.APP_BUILD_CHILD_RUNTIME_SCRIPTS)
+        self.assertIn("ontology_check.py", scripts_post)
+        self.assertIn(".agents/ontology/README.md", up_post)
+        self.assertIn(".agents/ontology/system/", up_post)
+        self.assertIn(".agents/ontology/workspace/", prot_post)
+        self.assertIn(".agents/ontology/private/", prot_post)
+        self.assertIn(".agents/harness/", prot_post)
 
         src = self._source_with_cache_litter()
         mpath = src / "work/build/carik-manifest.json"
         mdata = json.loads(mpath.read_text(encoding="utf-8"))
-        mdata["release_version"] = "0.9.10"
+        mdata["release_version"] = "0.9.11"
         mpath.write_text(json.dumps(mdata, indent=2) + "\n", encoding="utf-8")
 
         design_doc = src / "docs/design/2026-12-27-synth.md"

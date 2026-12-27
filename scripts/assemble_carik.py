@@ -19,6 +19,12 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+if __package__:
+    from .spawn_vault import project_sys_ontology_tree
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from spawn_vault import project_sys_ontology_tree
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = ROOT / "work" / "build" / "carik-manifest.json"
 BUILD_ROOT = (ROOT / "work" / "build").resolve()
@@ -146,6 +152,10 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
                 raise ValueError(f'Claude projection in release ZIP: {name}')
             if "/.agents/harness/" in f"/{normalized}/":
                 raise ValueError(f"Private harness data in release ZIP: {name}")
+            if "/.agents/ontology/private/" in f"/{normalized}/":
+                raise ValueError(f"Ontology private data leaked into public release ZIP: {name}")
+            if "/.agents/ontology/workspace/" in f"/{normalized}/":
+                raise ValueError(f"Ontology workspace data leaked into public release ZIP: {name}")
         actual = {name for name in zf.namelist() if not name.endswith("/")}
         private = sorted(name for name in actual if _is_private_owner_file(name.rsplit("/", 1)[-1]))
         if private:
@@ -167,7 +177,17 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
             raise ValueError(f"Incident check scripts leaked into release ZIP: {leaked_checks[:5]}")
         ont_prefix = f"{zip_prefix}/.agents/ontology/"
         folded_ont = ont_prefix.casefold()
-        leaked_ont = sorted(name for name in actual if name.casefold().startswith(folded_ont))
+        allowed_readme = f"{zip_prefix}/.agents/ontology/README.md"
+        sys_prefix = f"{zip_prefix}/.agents/ontology/system/"
+        leaked_ont = sorted(
+            name
+            for name in actual
+            if name.casefold().startswith(folded_ont)
+            and not (
+                name == allowed_readme
+                or (name.startswith(sys_prefix) and name.endswith(".yaml") and len(name) > len(sys_prefix) + 5)
+            )
+        )
         if leaked_ont:
             raise ValueError(f"Ontology data leaked into public release ZIP: {leaked_ont[:5]}")
         if (package_dir / ".agents" / "hooks" / "checks").is_dir() and checks_prefix not in zf.namelist():
@@ -282,6 +302,36 @@ def _populate_staging(
         inc_index.write_bytes(STERILE_INCIDENTS_INDEX.encode("utf-8"))
         inc_index.chmod(0o644)
 
+    # 5b2. Profile-filtered system ontology projection (OQ2 public promotion)
+    ont_cfg = manifest.get("ontology_system")
+    if isinstance(ont_cfg, dict):
+        src_ont = ROOT / _assert_safe_rel(ont_cfg["src"])
+        dst_ont = staging_dir / _assert_safe_rel(ont_cfg["dst"])
+        shipped_rel_paths = {
+            p.relative_to(staging_dir).as_posix()
+            for p in staging_dir.rglob("*")
+            if p.is_file()
+        } | {".agents/carik-release.json"}
+        staged_manifest_path = staging_dir / ".agents/skills/manifest.json"
+        allowed_retired = (
+            set(json.loads(staged_manifest_path.read_bytes()).get("retired", []))
+            if staged_manifest_path.is_file()
+            else set()
+        )
+        projected_ont, _ = project_sys_ontology_tree(
+            ROOT,
+            src_ont,
+            target_profile="public",
+            shipped_rel_paths=shipped_rel_paths,
+            allowed_skill_slugs=set(manifest.get("skills", [])),
+            allowed_retired_slugs=allowed_retired,
+        )
+        for sub_rel, projected_text in sorted(projected_ont.items()):
+            dst_y = dst_ont / _assert_safe_rel(sub_rel)
+            dst_y.parent.mkdir(parents=True, exist_ok=True)
+            dst_y.write_bytes(projected_text.encode("utf-8"))
+            dst_y.chmod(0o644)
+
     # 5c. Deterministic release metadata for child vault updates (.agents/carik-release.json)
     built_date = f"{timestamp[0]:04d}-{timestamp[1]:02d}-{timestamp[2]:02d}"
     release_meta = {
@@ -307,6 +357,8 @@ def _populate_staging(
             ".agents/commands/",
             ".agents/hooks.json",
             ".agents/hooks/",
+            ".agents/ontology/README.md",
+            ".agents/ontology/system/",
             ".agents/skills/CARIK-SKILLS-FORMAT.md",
             ".agents/skills/README.md",
             ".agents/skills/manifest.json",

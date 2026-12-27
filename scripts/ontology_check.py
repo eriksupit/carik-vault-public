@@ -509,6 +509,32 @@ def check_ontology(
                         )
                     )
 
+    for dir_scope, rel, rec in all_records:
+        if dir_scope != "ws":
+            continue
+        rec_id = str(rec["id"])
+        for endpoint_key in ("from", "to"):
+            target = rec.get(endpoint_key)
+            if not isinstance(target, str) or not target.startswith("sys:"):
+                continue
+            target_entry = seen_ids.get(target)
+            if target_entry is None:
+                continue
+            target_rec = target_entry[1]
+            if target_rec.get("review_status") != "retired":
+                continue
+            replaced_by = target_rec.get("replaced_by")
+            repl_note = f" (replaced_by: {replaced_by})" if isinstance(replaced_by, str) and replaced_by else ""
+            findings.append(
+                Finding(
+                    severity="B",
+                    code="RETIRED_REFERENCE",
+                    file=rel,
+                    record_id=rec_id,
+                    message=f"workspace link references retired record '{target}'{repl_note}",
+                )
+            )
+
     return findings
 
 
@@ -1043,6 +1069,277 @@ def query_manifest_invocation_matrix(
         "sys_catalog_review_label": "proposed/unreviewed",
         "interfaces": matrix,
     }
+
+
+def evaluate_skill_prerequisites(
+    records: list[dict[str, object]],
+    skill_id: str,
+    *,
+    session_assessments: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    by_id: dict[str, dict[str, object]] = {
+        str(r["id"]): r for r in records if isinstance(r.get("id"), str)
+    }
+    requires_out: dict[str, list[dict[str, object]]] = {}
+    for rec in records:
+        if rec.get("relation") == "requires":
+            src = rec.get("from")
+            dst = rec.get("to")
+            if isinstance(src, str) and isinstance(dst, str):
+                requires_out.setdefault(src, []).append(rec)
+
+    skill_rec = by_id.get(skill_id, {})
+    raw_triggers = skill_rec.get("triggers")
+    triggers = [str(t) for t in raw_triggers if isinstance(t, str)] if isinstance(raw_triggers, list) else []
+
+    anchors: list[dict[str, object]] = []
+    if isinstance(skill_rec.get("anchors"), list):
+        anchors.extend(a for a in skill_rec["anchors"] if isinstance(a, dict))
+
+    visited: set[str] = {skill_id}
+    queue: list[str] = [skill_id]
+    required_skills: set[str] = set()
+    required_capabilities: set[str] = set()
+
+    while queue:
+        cur = queue.pop(0)
+        for link in requires_out.get(cur, []):
+            dst = str(link["to"])
+            if isinstance(link.get("evidence"), list):
+                anchors.extend(a for a in link["evidence"] if isinstance(a, dict))
+            dst_rec = by_id.get(dst, {})
+            if dst.startswith("sys:harness:capability:") or dst_rec.get("kind") == "capability":
+                required_capabilities.add(dst)
+            elif dst != skill_id:
+                required_skills.add(dst)
+            if dst not in visited:
+                visited.add(dst)
+                queue.append(dst)
+
+    cap_live: dict[str, dict[str, str]] = {}
+    for assess in session_assessments or []:
+        cap_id = assess.get("capability")
+        if not isinstance(cap_id, str):
+            continue
+        avail_val, _ = _extract_dim(assess, "available_now")
+        ver_val, _ = _extract_dim(assess, "verified")
+        slot = cap_live.setdefault(cap_id, {"available_now": "unknown", "verified": "unknown"})
+        if avail_val != "unknown":
+            slot["available_now"] = avail_val
+        if ver_val != "unknown":
+            slot["verified"] = ver_val
+
+    missing_capabilities: list[dict[str, object]] = []
+    for cap_id in sorted(required_capabilities):
+        live = cap_live.get(cap_id, {"available_now": "unknown", "verified": "unknown"})
+        cap_rec = by_id.get(cap_id, {})
+        cap_anchors = [a for a in cap_rec.get("anchors", []) if isinstance(a, dict)] if isinstance(cap_rec.get("anchors"), list) else []
+        if live["available_now"] != "yes":
+            missing_capabilities.append(
+                {
+                    "capability_id": cap_id,
+                    "available_now": live["available_now"],
+                    "verified": live["verified"],
+                    "anchors": cap_anchors,
+                }
+            )
+
+    sys_statuses = {
+        _review_label_for(r)
+        for r in records
+        if str(r.get("id", "")).startswith("sys:")
+    }
+    sys_label = "approved" if sys_statuses == {"approved"} else "proposed/unreviewed"
+
+    return {
+        "skill_id": skill_id,
+        "ready": len(missing_capabilities) == 0,
+        "blocked_reason": None if not missing_capabilities else "missing_executable_capability",
+        "triggers": triggers,
+        "required_skills": sorted(required_skills),
+        "required_capabilities": sorted(required_capabilities),
+        "missing_capabilities": missing_capabilities,
+        "silent_swap_allowed": False,
+        "sys_catalog_review_label": sys_label,
+        "anchors": anchors,
+    }
+
+
+def detect_skill_dependency_cycles(
+    records: list[dict[str, object]],
+    *,
+    start_skill_id: str | None = None,
+) -> dict[str, object]:
+    edges: dict[str, list[str]] = {}
+    edge_links: dict[tuple[str, str], list[dict[str, object]]] = {}
+    for rec in records:
+        if rec.get("relation") != "requires":
+            continue
+        src = rec.get("from")
+        dst = rec.get("to")
+        if isinstance(src, str) and isinstance(dst, str):
+            edges.setdefault(src, []).append(dst)
+            edge_links.setdefault((src, dst), []).append(rec)
+
+    visited: set[str] = set()
+    in_stack: set[str] = set()
+    stack: list[str] = []
+    seen_canonical: set[tuple[str, ...]] = set()
+    cycles: list[dict[str, object]] = []
+
+    def dfs(node: str) -> None:
+        visited.add(node)
+        in_stack.add(node)
+        stack.append(node)
+        for nxt in edges.get(node, []):
+            if nxt in in_stack:
+                start_idx = stack.index(nxt)
+                loop = stack[start_idx:]
+                min_pos = min(range(len(loop)), key=lambda i: loop[i])
+                canonical = tuple(loop[min_pos:] + loop[:min_pos])
+                if canonical not in seen_canonical:
+                    seen_canonical.add(canonical)
+                    nodes = loop + [nxt]
+                    link_ids: list[str] = []
+                    anchors: list[dict[str, object]] = []
+                    for a, b in zip(nodes, nodes[1:]):
+                        for lrec in edge_links.get((a, b), []):
+                            lid = lrec.get("id")
+                            if isinstance(lid, str) and lid not in link_ids:
+                                link_ids.append(lid)
+                            if isinstance(lrec.get("evidence"), list):
+                                anchors.extend(x for x in lrec["evidence"] if isinstance(x, dict))
+                    cycles.append({"nodes": nodes, "link_ids": link_ids, "anchors": anchors})
+            elif nxt not in visited:
+                dfs(nxt)
+        stack.pop()
+        in_stack.remove(node)
+
+    roots = [start_skill_id] if start_skill_id is not None else sorted(edges)
+    for root_node in roots:
+        if root_node not in visited:
+            dfs(root_node)
+
+    return {
+        "has_cycles": len(cycles) > 0,
+        "cycles": cycles,
+    }
+
+
+def find_skill_conflicts(
+    records: list[dict[str, object]],
+    active_skill_ids: list[str],
+) -> dict[str, object]:
+    active_set = set(active_skill_ids)
+    by_id: dict[str, dict[str, object]] = {
+        str(r["id"]): r for r in records if isinstance(r.get("id"), str)
+    }
+    conflicts: list[dict[str, object]] = []
+    for rec in records:
+        if rec.get("relation") != "conflicts_with":
+            continue
+        src = rec.get("from")
+        dst = rec.get("to")
+        if not isinstance(src, str) or not isinstance(dst, str):
+            continue
+        if src in active_set and dst in active_set:
+            precedence = rec.get("precedence_rule")
+            if not isinstance(precedence, str) or not precedence:
+                src_prec = by_id.get(src, {}).get("precedence_rule")
+                dst_prec = by_id.get(dst, {}).get("precedence_rule")
+                precedence = src_prec if isinstance(src_prec, str) else (dst_prec if isinstance(dst_prec, str) else None)
+            evidence = [a for a in rec.get("evidence", []) if isinstance(a, dict)] if isinstance(rec.get("evidence"), list) else []
+            conflicts.append(
+                {
+                    "link_id": rec.get("id"),
+                    "from": src,
+                    "to": dst,
+                    "review_label": _review_label_for(rec),
+                    "precedence_rule": precedence,
+                    "evidence": evidence,
+                }
+            )
+    return {
+        "active_skill_ids": list(active_skill_ids),
+        "conflicts": conflicts,
+    }
+
+
+def inspect_skill_replacements(
+    records: list[dict[str, object]],
+    skill_id: str,
+    *,
+    vault_root: Path | None = None,
+    mode: str = "factory",
+) -> dict[str, object]:
+    by_id: dict[str, dict[str, object]] = {
+        str(r["id"]): r for r in records if isinstance(r.get("id"), str)
+    }
+    target = by_id.get(skill_id, {})
+    target_anchors = [a for a in target.get("anchors", []) if isinstance(a, dict)] if isinstance(target.get("anchors"), list) else []
+    candidates: list[dict[str, object]] = []
+    auto_substitute = False
+
+    for rec in records:
+        if rec.get("relation") != "replaces" or rec.get("to") != skill_id:
+            continue
+        status = str(rec.get("review_status", "proposed"))
+        verified_approved = False
+        if status == "approved" and vault_root is not None:
+            ev_findings = check_approval_evidence(rec, vault_root, mode=mode)
+            verified_approved = not any(f.severity == "C" for f in ev_findings)
+        if verified_approved:
+            auto_substitute = True
+        candidates.append(
+            {
+                "link_id": rec.get("id"),
+                "replacement_skill_id": rec.get("from"),
+                "review_status": status,
+                "review_label": _review_label_for(rec),
+                "verified_approved": verified_approved,
+                "evidence": [a for a in rec.get("evidence", []) if isinstance(a, dict)] if isinstance(rec.get("evidence"), list) else [],
+                "approval_evidence": [a for a in rec.get("approval_evidence", []) if isinstance(a, dict)] if isinstance(rec.get("approval_evidence"), list) else [],
+            }
+        )
+
+    return {
+        "skill_id": skill_id,
+        "review_status": target.get("review_status", "unknown"),
+        "replaced_by": target.get("replaced_by"),
+        "candidates": candidates,
+        "auto_substitute": auto_substitute,
+        "anchors": target_anchors,
+    }
+
+
+def find_retired_workspace_references(
+    records: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    retired_sys: dict[str, dict[str, object]] = {
+        str(r["id"]): r
+        for r in records
+        if str(r.get("id", "")).startswith("sys:") and r.get("review_status") == "retired"
+    }
+    hits: list[dict[str, object]] = []
+    for rec in records:
+        rec_id = str(rec.get("id", ""))
+        if not rec_id.startswith("ws:"):
+            continue
+        for endpoint_key in ("from", "to"):
+            target = rec.get(endpoint_key)
+            if isinstance(target, str) and target in retired_sys:
+                hits.append(
+                    {
+                        "link_id": rec_id,
+                        "source_file": str(rec.get("_source_file", "")),
+                        "from": rec.get("from"),
+                        "to": rec.get("to"),
+                        "retired_target": target,
+                        "replaced_by": retired_sys[target].get("replaced_by"),
+                        "evidence": [a for a in rec.get("evidence", []) if isinstance(a, dict)] if isinstance(rec.get("evidence"), list) else [],
+                    }
+                )
+    return hits
 
 
 def main(argv: list[str] | None = None) -> int:

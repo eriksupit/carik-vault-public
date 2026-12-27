@@ -891,10 +891,45 @@ class TestAssembleCarik(unittest.TestCase):
                     '.agents/harness/',
                 )
             ]
+            meta['upstream_owned_paths'] = [
+                rule for rule in meta['upstream_owned_paths']
+                if rule not in (
+                    '.agents/ontology/README.md',
+                    '.agents/ontology/system/',
+                )
+            ]
             meta = {('release_zip_url' if key == 'releases_api_url' else key): value for key, value in meta.items()}
             meta['release_zip_url'] = 'https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip'
             meta['upstream_skills'] = sorted(set(meta['upstream_skills']) - new_skills)
             members[release] = hashlib.sha256((json.dumps(meta, indent=2) + '\n').encode()).hexdigest()
+            # Controlled OQ2 promotion (DEBT-0011 Stage 2, release 0.9.11) intentionally adds sterile
+            # .agents/ontology/README.md and profile-filtered .agents/ontology/system/{harness,skills}/*.yaml.
+            expected_ont_dirs = (
+                '.agents/ontology/',
+                '.agents/ontology/system/',
+                '.agents/ontology/system/harness/',
+                '.agents/ontology/system/skills/',
+            )
+            for d in expected_ont_dirs:
+                self.assertEqual(members.pop(d), hashlib.sha256(b'').hexdigest(), d)
+            ont_readme = '.agents/ontology/README.md'
+            self.assertEqual(
+                zf.read('carik-vault/' + ont_readme),
+                (ROOT / 'work/build/carik-source/.agents/ontology/README.md').read_bytes(),
+            )
+            members.pop(ont_readme)
+            expected_ont_yamls = (
+                '.agents/ontology/system/harness/assessments.yaml',
+                '.agents/ontology/system/harness/capabilities.yaml',
+                '.agents/ontology/system/harness/interfaces.yaml',
+                '.agents/ontology/system/harness/links.yaml',
+                '.agents/ontology/system/skills/catalog.yaml',
+                '.agents/ontology/system/skills/links.yaml',
+            )
+            for yrel in expected_ont_yamls:
+                self.assertIn(yrel, members, yrel)
+                members.pop(yrel)
+            self.assertEqual([], [n for n in members if n.startswith('.agents/ontology/')])
             # Incident self-healing (docs/design/2026-12-20-incident-self-healing-design.md) intentionally
             # changes these three shipped members. Each must equal its tracked source byte-for-byte; its
             # digest is then restored to the pre-change release digest so the pin below still proves
@@ -1102,7 +1137,8 @@ class TestAssembleCarik(unittest.TestCase):
         for seeded_rel in (
             ".agents/ontology/private/owner.yaml",
             ".agents/ontology/workspace/local.yaml",
-            ".agents/ontology/system/harness/capabilities.yaml",
+            ".agents/ontology/custom.yaml",
+            ".agents/ontology/system/harness/NOTES.md",
         ):
             with self.subTest(seeded=seeded_rel):
                 with tempfile.TemporaryDirectory() as tmp:
@@ -1116,6 +1152,21 @@ class TestAssembleCarik(unittest.TestCase):
                     ac._build_deterministic_zip(stage, zip_p, "carik-vault", (2026, 12, 2, 0, 0, 0))
                     with self.assertRaisesRegex(ValueError, "Ontology"):
                         ac._verify_zip(zip_p, stage, "carik-vault")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            stage = tmp_p / "stage-ok"
+            for ok_rel, content in (
+                (".agents/ontology/README.md", "# Ontology\n"),
+                (".agents/ontology/system/harness/capabilities.yaml", "schema_version: 1\n"),
+                (".agents/ontology/system/skills/catalog.yaml", "schema_version: 1\n"),
+            ):
+                p = stage / ok_rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(content, encoding="utf-8")
+            zip_p = tmp_p / "ok.zip"
+            ac._build_deterministic_zip(stage, zip_p, "carik-vault", (2026, 12, 2, 0, 0, 0))
+            ac._verify_zip(zip_p, stage, "carik-vault")
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1153,6 +1204,88 @@ class TestAssembleCarik(unittest.TestCase):
             f_rec.pop("approval_evidence")
             c_rec.pop("approval_evidence")
             self.assertEqual(f_rec, c_rec)
+
+    def test_stage2_oq2_public_zip_ontology_promotion_sterility_and_bidirectional_triggers(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            import ontology_check as oc
+        finally:
+            sys.path.pop(0)
+
+        self._run_assemble()
+        with zipfile.ZipFile(ZIP_OUT, "r") as zf:
+            names = set(zf.namelist())
+            expected_members = (
+                "carik-vault/.agents/ontology/README.md",
+                "carik-vault/.agents/ontology/system/harness/capabilities.yaml",
+                "carik-vault/.agents/ontology/system/harness/interfaces.yaml",
+                "carik-vault/.agents/ontology/system/harness/links.yaml",
+                "carik-vault/.agents/ontology/system/harness/assessments.yaml",
+                "carik-vault/.agents/ontology/system/skills/catalog.yaml",
+                "carik-vault/.agents/ontology/system/skills/links.yaml",
+            )
+            for member in expected_members:
+                self.assertIn(member, names, f"Missing promoted OQ2 ontology member: {member}")
+            self.assertEqual(
+                zf.read("carik-vault/.agents/ontology/README.md"),
+                (ROOT / "work/build/carik-source/.agents/ontology/README.md").read_bytes(),
+            )
+            self.assertNotIn("carik-vault/.agents/ontology/system/skills/retired.yaml", names)
+            for bad_prefix in ("carik-vault/.agents/ontology/private/", "carik-vault/.agents/ontology/workspace/"):
+                self.assertEqual([], [n for n in names if n.casefold().startswith(bad_prefix)])
+
+            meta = json.loads(zf.read("carik-vault/.agents/carik-release.json").decode("utf-8"))
+            self.assertIn(".agents/ontology/README.md", meta["upstream_owned_paths"])
+            self.assertIn(".agents/ontology/system/", meta["upstream_owned_paths"])
+            for prot in (".agents/ontology/workspace/", ".agents/ontology/private/", ".agents/harness/"):
+                self.assertIn(prot, meta["protected_user_paths"])
+
+            with tempfile.TemporaryDirectory() as tmp:
+                zf.extractall(tmp)
+                extracted = Path(tmp) / "carik-vault"
+                res = subprocess.run(
+                    [sys.executable, "-B", str(ROOT / "scripts/ontology_check.py"), "--vault", str(extracted), "--mode", "child", "--json"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                payload = json.loads(res.stdout)
+                self.assertEqual(payload["class_c_count"], 0, payload)
+                self.assertEqual(payload["class_b_count"], 0, payload)
+
+                recs = oc.load_ontology_records(extracted)
+                skill_recs = [r for r in recs if str(r.get("id", "")).startswith("sys:skills:skill:")]
+                self.assertEqual(len(skill_recs), 39)
+                self.assertFalse(any(r.get("review_status") == "approved" for r in recs))
+
+                def extract_desc(path: Path) -> str:
+                    text = path.read_text(encoding="utf-8")
+                    _, fm, _ = text.split("---", 2)
+                    lines = fm.splitlines()
+                    collecting = False
+                    parts: list[str] = []
+                    for line in lines:
+                        if line.startswith("description:"):
+                            val = line.split(":", 1)[1].strip()
+                            if val in (">-", ">", "|-", "|"):
+                                collecting = True
+                            else:
+                                return val.strip("'\"")
+                        elif collecting:
+                            if line.startswith("  ") or line.startswith("\t"):
+                                parts.append(line.strip())
+                            elif line.strip():
+                                break
+                    return " ".join(parts)
+
+                for rec in skill_recs:
+                    slug = str(rec["id"]).split(":")[-1]
+                    shipped_desc = extract_desc(extracted / ".agents/skills" / slug / "SKILL.md")
+                    factory_desc = extract_desc(ROOT / ".agents/skills" / slug / "SKILL.md")
+                    for trig in rec.get("triggers", []):
+                        self.assertIn(trig, shipped_desc, f"Shipped trigger mismatch for {slug}: {trig!r}")
+                        self.assertIn(trig, factory_desc, f"Factory trigger mismatch for {slug}: {trig!r}")
 
 
 class TestSpawnVaultPersonaProtection(unittest.TestCase):

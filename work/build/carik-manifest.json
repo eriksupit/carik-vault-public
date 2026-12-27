@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release_version": "0.9.10",
+  "release_version": "0.9.11",
   "target_dir": "work/build/carik",
   "zip_output": "work/build/carik-vault-release.zip",
   "zip_prefix": "carik-vault",
@@ -52,6 +52,7 @@
     {"src": ".agents/skills/CARIK-SKILLS-FORMAT.md", "dst": ".agents/skills/CARIK-SKILLS-FORMAT.md"},
     {"src": "work/build/carik-source/.agents/skills/README.md", "dst": ".agents/skills/README.md"},
     {"src": "work/build/carik-source/.agents/skills/manifest.json", "dst": ".agents/skills/manifest.json", "validate_json": true},
+    {"src": "work/build/carik-source/.agents/ontology/README.md", "dst": ".agents/ontology/README.md"},
     {"src": ".agents/commands/bootstrap.md", "dst": ".agents/commands/bootstrap.md"},
     {"src": ".agents/commands/incident.md", "dst": ".agents/commands/incident.md"},
     {"src": "work/build/carik-source/.agents/commands/orient.md", "dst": ".agents/commands/orient.md"},
@@ -72,6 +73,10 @@
   "dirs": [
     {"src": "writing-style", "dst": "writing-style"}
   ],
+  "ontology_system": {
+    "src": ".agents/ontology/system",
+    "dst": ".agents/ontology/system"
+  },
   "skills": [
     "anti-sycophancy",
     "backup-drive",

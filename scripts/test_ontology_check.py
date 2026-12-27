@@ -1149,5 +1149,634 @@ class TestStage1QueriesAndCli(unittest.TestCase):
                 )
 
 
+class TestStage2ProjectionAndQueries(unittest.TestCase):
+    def _seed_skills_vault(self, root: Path) -> None:
+        _minimal_vault(root)
+        _write(
+            root,
+            "docs/design/2026-12-27-demo.md",
+            "# Demo\n\n## Update History\n\n- Owner approved\n",
+        )
+        _write(
+            root,
+            ".agents/skills/manifest.json",
+            json.dumps(
+                {
+                    "harness_owned": {
+                        "confidence": {"category": "behavior"},
+                        "id-prose": {"category": "knowledge-work"},
+                        "restate-goal": {"category": "knowledge-work"},
+                        "pane-management": {"category": "software-engineering"},
+                    },
+                    "retired": ["anti-translationese"],
+                }
+            ),
+        )
+        for slug in ("confidence", "id-prose", "restate-goal", "pane-management"):
+            _write(
+                root,
+                f".agents/skills/{slug}/SKILL.md",
+                f"# {slug}\n\n## Purpose\n\nPurpose for {slug}.\n\n## Procedure\n\nRun {slug}.\n",
+            )
+        _write(
+            root,
+            ".agents/skills/factory-only-doc.md",
+            "# Factory Only\n\n## Details\n\nFactory only content.\n",
+        )
+
+    def test_profile_aware_projection_public_app_build_and_tree_pruning(self) -> None:
+        import spawn_vault
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_skills_vault(root)
+
+            multi_raw = (
+                "schema_version: 1\n"
+                "domain: skills\n"
+                "scope: sys\n"
+                "entities:\n"
+                "  - id: sys:skills:skill:confidence\n"
+                "    kind: skill\n"
+                "    name: confidence\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    anchors:\n"
+                '      - path: ".agents/skills/confidence/SKILL.md"\n'
+                '        heading: "Purpose"\n'
+                "    approval_evidence: []\n"
+                "  - id: sys:skills:skill:id-prose\n"
+                "    kind: skill\n"
+                "    name: id-prose\n"
+                "    provenance: owner_statement\n"
+                '    review_status: "approved"\n'
+                "    anchors:\n"
+                '      - path: ".agents/skills/id-prose/SKILL.md"\n'
+                '        heading: "Purpose"\n'
+                "    approval_evidence:\n"
+                '      - path: "docs/design/2026-12-27-demo.md"\n'
+                '        heading: "Update History"\n'
+                "  - id: sys:skills:skill:restate-goal\n"
+                "    kind: skill\n"
+                "    name: restate-goal\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    anchors:\n"
+                '      - path: ".agents/skills/restate-goal/SKILL.md"\n'
+                '        heading: "Purpose"\n'
+                "    approval_evidence: []\n"
+                "  - id: sys:skills:skill:pane-management\n"
+                "    kind: skill\n"
+                "    name: pane-management\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    anchors:\n"
+                '      - path: ".agents/skills/pane-management/SKILL.md"\n'
+                '        heading: "Purpose"\n'
+                "    approval_evidence: []\n"
+                "  - id: sys:skills:skill:anti-translationese\n"
+                "    kind: skill\n"
+                "    name: anti-translationese\n"
+                "    replaced_by: sys:skills:skill:id-prose\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "retired"\n'
+                "    anchors:\n"
+                '      - path: ".agents/skills/manifest.json"\n'
+                '        symbol: "retired"\n'
+                "    approval_evidence: []\n"
+                "  - id: sys:harness:capability:dropped-cap\n"
+                "    kind: capability\n"
+                "    name: Dropped Cap\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    anchors:\n"
+                '      - path: ".agents/skills/factory-only-doc.md"\n'
+                '        heading: "Details"\n'
+                "    approval_evidence: []\n"
+                "links:\n"
+                "  - id: sys:skills:link:conf-ok\n"
+                "    from: sys:skills:skill:confidence\n"
+                "    relation: requires\n"
+                "    to: sys:skills:skill:id-prose\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    evidence:\n"
+                '      - path: ".agents/skills/confidence/SKILL.md"\n'
+                '        heading: "Procedure"\n'
+                "    approval_evidence: []\n"
+                "  - id: sys:skills:link:restate-edge\n"
+                "    from: sys:skills:skill:restate-goal\n"
+                "    relation: requires\n"
+                "    to: sys:skills:skill:confidence\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    evidence:\n"
+                '      - path: ".agents/skills/restate-goal/SKILL.md"\n'
+                '        heading: "Procedure"\n'
+                "    approval_evidence: []\n"
+                "  - id: sys:skills:link:pane-edge\n"
+                "    from: sys:skills:skill:pane-management\n"
+                "    relation: requires\n"
+                "    to: sys:skills:skill:confidence\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    evidence:\n"
+                '      - path: ".agents/skills/pane-management/SKILL.md"\n'
+                '        heading: "Procedure"\n'
+                "    approval_evidence: []\n"
+                "  - id: sys:skills:link:dropped-cap-edge\n"
+                "    from: sys:skills:skill:confidence\n"
+                "    relation: requires\n"
+                "    to: sys:harness:capability:dropped-cap\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    evidence:\n"
+                '      - path: ".agents/skills/confidence/SKILL.md"\n'
+                '        heading: "Procedure"\n'
+                "    approval_evidence: []\n"
+                "  - id: sys:skills:link:id-prose-replaces-anti\n"
+                "    from: sys:skills:skill:id-prose\n"
+                "    relation: replaces\n"
+                "    to: sys:skills:skill:anti-translationese\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    evidence:\n"
+                '      - path: ".agents/skills/manifest.json"\n'
+                '        symbol: "retired"\n'
+                "    approval_evidence: []\n"
+            )
+
+            public_shipped = {
+                ".agents/skills/manifest.json",
+                ".agents/skills/confidence/SKILL.md",
+                ".agents/skills/id-prose/SKILL.md",
+                ".agents/skills/restate-goal/SKILL.md",
+                ".agents/carik-release.json",
+            }
+            pub_text, _ = spawn_vault.project_sys_ontology_yaml(
+                multi_raw,
+                root,
+                target_profile="public",
+                shipped_rel_paths=public_shipped,
+                allowed_skill_slugs={"confidence", "id-prose", "restate-goal"},
+                allowed_retired_slugs=set(),
+            )
+            self.assertIsNotNone(pub_text)
+            assert pub_text is not None
+            pub_doc = ontology_check.parse_ontology_yaml(pub_text)
+            pub_ent_ids = {e["id"] for e in pub_doc["entities"]}
+            self.assertEqual(
+                pub_ent_ids,
+                {
+                    "sys:skills:skill:confidence",
+                    "sys:skills:skill:id-prose",
+                    "sys:skills:skill:restate-goal",
+                },
+            )
+            pub_link_ids = {l["id"] for l in pub_doc["links"]}
+            self.assertEqual(pub_link_ids, {"sys:skills:link:conf-ok", "sys:skills:link:restate-edge"})
+            pub_by_id = {e["id"]: e for e in pub_doc["entities"]}
+            self.assertEqual(pub_by_id["sys:skills:skill:confidence"]["review_status"], "proposed")
+
+            factory_by_id = {e["id"]: e for e in ontology_check.parse_ontology_yaml(multi_raw)["entities"]}
+            f_appr = dict(factory_by_id["sys:skills:skill:id-prose"])
+            c_appr = dict(pub_by_id["sys:skills:skill:id-prose"])
+            self.assertEqual(
+                c_appr["approval_evidence"],
+                [{"path": ".agents/carik-release.json", "symbol": "release_digest"}],
+            )
+            f_appr.pop("approval_evidence")
+            c_appr.pop("approval_evidence")
+            self.assertEqual(f_appr, c_appr)
+
+            retired_only_raw = (
+                "schema_version: 1\n"
+                "domain: skills\n"
+                "scope: sys\n"
+                "entities:\n"
+                "  - id: sys:skills:skill:anti-translationese\n"
+                "    kind: skill\n"
+                "    name: anti-translationese\n"
+                "    replaced_by: sys:skills:skill:id-prose\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "retired"\n'
+                "    anchors:\n"
+                '      - path: ".agents/skills/manifest.json"\n'
+                '        symbol: "retired"\n'
+                "    approval_evidence: []\n"
+                "links:\n"
+                "  - id: sys:skills:link:id-prose-replaces-anti\n"
+                "    from: sys:skills:skill:id-prose\n"
+                "    relation: replaces\n"
+                "    to: sys:skills:skill:anti-translationese\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    evidence:\n"
+                '      - path: ".agents/skills/manifest.json"\n'
+                '        symbol: "retired"\n'
+                "    approval_evidence: []\n"
+            )
+            empty_ret, _ = spawn_vault.project_sys_ontology_yaml(
+                retired_only_raw,
+                root,
+                target_profile="public",
+                shipped_rel_paths=public_shipped,
+                allowed_skill_slugs={"confidence", "id-prose", "restate-goal"},
+                allowed_retired_slugs=set(),
+            )
+            self.assertIsNone(empty_ret)
+
+            pub_with_ret, _ = spawn_vault.project_sys_ontology_yaml(
+                retired_only_raw,
+                root,
+                target_profile="public",
+                shipped_rel_paths=public_shipped,
+                allowed_skill_slugs={"confidence", "id-prose", "restate-goal"},
+                allowed_retired_slugs={"anti-translationese"},
+            )
+            self.assertIsNotNone(pub_with_ret)
+            assert pub_with_ret is not None
+            pub_ret_doc = ontology_check.parse_ontology_yaml(pub_with_ret)
+            self.assertEqual([e["id"] for e in pub_ret_doc["entities"]], ["sys:skills:skill:anti-translationese"])
+            self.assertEqual(pub_ret_doc["entities"][0]["review_status"], "retired")
+            self.assertEqual([l["id"] for l in pub_ret_doc["links"]], ["sys:skills:link:id-prose-replaces-anti"])
+
+            ab_text, _ = spawn_vault.project_sys_ontology_yaml(
+                multi_raw,
+                root,
+                target_profile="app-build",
+                allowed_skill_slugs={"confidence", "pane-management", "id-prose"},
+                allowed_retired_slugs={"anti-translationese"},
+            )
+            self.assertIsNotNone(ab_text)
+            assert ab_text is not None
+            ab_doc = ontology_check.parse_ontology_yaml(ab_text)
+            ab_by_id = {e["id"]: e for e in ab_doc["entities"]}
+            self.assertNotIn("sys:skills:skill:restate-goal", ab_by_id)
+            self.assertIn("sys:skills:skill:pane-management", ab_by_id)
+            self.assertEqual(
+                ab_by_id["sys:skills:skill:anti-translationese"]["replaced_by"],
+                "sys:skills:skill:id-prose",
+            )
+            self.assertNotIn("sys:skills:link:restate-edge", {l["id"] for l in ab_doc["links"]})
+
+            ab_no_succ, _ = spawn_vault.project_sys_ontology_yaml(
+                retired_only_raw,
+                root,
+                target_profile="app-build",
+                allowed_skill_slugs={"confidence"},
+                allowed_retired_slugs={"anti-translationese"},
+            )
+            self.assertIsNotNone(ab_no_succ)
+            assert ab_no_succ is not None
+            self.assertIsNone(ontology_check.parse_ontology_yaml(ab_no_succ)["entities"][0]["replaced_by"])
+
+            sys_dir = root / ".agents" / "ontology" / "system"
+            _write(
+                root,
+                ".agents/ontology/system/harness/z_caps.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: harness\n"
+                    "scope: sys\n"
+                    "entities:\n"
+                    "  - id: sys:harness:capability:dropped-cap\n"
+                    "    kind: capability\n"
+                    "    name: Dropped Cap\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: ".agents/skills/factory-only-doc.md"\n'
+                    '        heading: "Details"\n'
+                    "    approval_evidence: []\n"
+                ),
+            )
+            _write(
+                root,
+                ".agents/ontology/system/skills/links.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: skills\n"
+                    "scope: sys\n"
+                    "links:\n"
+                    "  - id: sys:skills:link:needs-dropped\n"
+                    "    from: sys:skills:skill:confidence\n"
+                    "    relation: requires\n"
+                    "    to: sys:harness:capability:dropped-cap\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "proposed"\n'
+                    "    evidence:\n"
+                    '      - path: ".agents/skills/confidence/SKILL.md"\n'
+                    '        heading: "Procedure"\n'
+                    "    approval_evidence: []\n"
+                ),
+            )
+            _write(
+                root,
+                ".agents/ontology/system/skills/retired.yaml",
+                retired_only_raw,
+            )
+            projected_tree, _ = spawn_vault.project_sys_ontology_tree(
+                root,
+                sys_dir,
+                target_profile="public",
+                shipped_rel_paths=public_shipped,
+                allowed_skill_slugs={"confidence", "id-prose"},
+                allowed_retired_slugs=set(),
+            )
+            self.assertEqual(projected_tree, {})
+
+    def test_retired_reference_class_b_advisory_and_negative_control(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_skills_vault(root)
+            _write(
+                root,
+                ".agents/ontology/system/skills/catalog.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: skills\n"
+                    "scope: sys\n"
+                    "entities:\n"
+                    "  - id: sys:skills:skill:id-prose\n"
+                    "    kind: skill\n"
+                    "    name: id-prose\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: ".agents/skills/id-prose/SKILL.md"\n'
+                    '        heading: "Purpose"\n'
+                    "    approval_evidence: []\n"
+                ),
+            )
+            _write(
+                root,
+                ".agents/ontology/system/skills/retired.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: skills\n"
+                    "scope: sys\n"
+                    "entities:\n"
+                    "  - id: sys:skills:skill:anti-translationese\n"
+                    "    kind: skill\n"
+                    "    name: anti-translationese\n"
+                    "    replaced_by: sys:skills:skill:id-prose\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "retired"\n'
+                    "    anchors:\n"
+                    '      - path: ".agents/skills/manifest.json"\n'
+                    '        symbol: "retired"\n'
+                    "    approval_evidence: []\n"
+                ),
+            )
+            ws_active_raw = (
+                "schema_version: 1\n"
+                "domain: skills\n"
+                "scope: ws\n"
+                "links:\n"
+                "  - id: ws:skills:link:uses-active\n"
+                "    from: ws:skills:skill:local-editor\n"
+                "    relation: requires\n"
+                "    to: sys:skills:skill:id-prose\n"
+                "    provenance: observed_event\n"
+                '    review_status: "proposed"\n'
+                "    evidence:\n"
+                '      - path: ".agents/skills/id-prose/SKILL.md"\n'
+                '        heading: "Purpose"\n'
+                "    approval_evidence: []\n"
+            )
+            ws_file = _write(root, ".agents/ontology/workspace/skills/local.yaml", ws_active_raw)
+            self.assertEqual(ontology_check.check_ontology(root, mode="factory"), [])
+
+            ws_retired_raw = (
+                "schema_version: 1\n"
+                "domain: skills\n"
+                "scope: ws\n"
+                "links:\n"
+                "  - id: ws:skills:link:uses-retired\n"
+                "    from: ws:skills:skill:local-editor\n"
+                "    relation: requires\n"
+                "    to: sys:skills:skill:anti-translationese\n"
+                "    provenance: observed_event\n"
+                '    review_status: "proposed"\n'
+                "    evidence:\n"
+                '      - path: ".agents/skills/manifest.json"\n'
+                '        symbol: "retired"\n'
+                "    approval_evidence: []\n"
+            )
+            ws_file.write_text(ws_retired_raw, encoding="utf-8")
+            findings = ontology_check.check_ontology(root, mode="factory")
+            self.assertEqual([(f.severity, f.code) for f in findings], [("B", "RETIRED_REFERENCE")])
+            self.assertEqual(findings[0].record_id, "ws:skills:link:uses-retired")
+            self.assertIn("sys:skills:skill:anti-translationese", findings[0].message)
+            self.assertIn("sys:skills:skill:id-prose", findings[0].message)
+            self.assertEqual(ws_file.read_text(encoding="utf-8"), ws_retired_raw)
+
+    def test_stage2_query_functions_and_no_sqlite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._seed_skills_vault(root)
+            records = [
+                {
+                    "id": "sys:harness:capability:os-sandbox-exec",
+                    "kind": "capability",
+                    "name": "OS sandbox-exec",
+                    "review_status": "proposed",
+                    "anchors": [{"path": ".agents/skills/harness-aware/references/demo.md", "heading": "Official Capabilities & Carik Parity"}],
+                },
+                {
+                    "id": "sys:skills:skill:pane-management",
+                    "kind": "skill",
+                    "name": "pane-management",
+                    "triggers": ["siapkan pane", "atur pane"],
+                    "review_status": "proposed",
+                    "anchors": [{"path": ".agents/skills/pane-management/SKILL.md", "heading": "Purpose"}],
+                },
+                {
+                    "id": "sys:skills:skill:orca-bots",
+                    "kind": "skill",
+                    "name": "orca-bots",
+                    "triggers": ["audit bot"],
+                    "review_status": "proposed",
+                    "anchors": [{"path": ".agents/skills/confidence/SKILL.md", "heading": "Purpose"}],
+                },
+                {
+                    "id": "sys:skills:skill:anti-translationese",
+                    "kind": "skill",
+                    "name": "anti-translationese",
+                    "replaced_by": "sys:skills:skill:id-prose",
+                    "review_status": "retired",
+                    "anchors": [{"path": ".agents/skills/manifest.json", "symbol": "retired"}],
+                },
+                {
+                    "id": "sys:skills:skill:id-prose",
+                    "kind": "skill",
+                    "name": "id-prose",
+                    "triggers": ["rombak bahasa Indonesia"],
+                    "review_status": "proposed",
+                    "anchors": [{"path": ".agents/skills/id-prose/SKILL.md", "heading": "Purpose"}],
+                },
+                {
+                    "id": "sys:skills:link:pane-req-sbx",
+                    "from": "sys:skills:skill:pane-management",
+                    "relation": "requires",
+                    "to": "sys:harness:capability:os-sandbox-exec",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/skills/pane-management/SKILL.md", "heading": "Procedure"}],
+                },
+                {
+                    "id": "sys:skills:link:orca-conflicts-pane",
+                    "from": "sys:skills:skill:orca-bots",
+                    "relation": "conflicts_with",
+                    "to": "sys:skills:skill:pane-management",
+                    "precedence_rule": "AGENTS.md local Carik precedence",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/skills/confidence/SKILL.md", "heading": "Purpose"}],
+                },
+                {
+                    "id": "sys:skills:link:id-prose-replaces-anti",
+                    "from": "sys:skills:skill:id-prose",
+                    "relation": "replaces",
+                    "to": "sys:skills:skill:anti-translationese",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/skills/manifest.json", "symbol": "retired"}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:skills:link:legacy-ref",
+                    "from": "ws:skills:skill:custom",
+                    "relation": "requires",
+                    "to": "sys:skills:skill:anti-translationese",
+                    "review_status": "proposed",
+                    "_source_file": ".agents/ontology/workspace/skills/local.yaml",
+                    "evidence": [{"path": ".agents/skills/manifest.json", "symbol": "retired"}],
+                },
+            ]
+
+            blocked = ontology_check.evaluate_skill_prerequisites(
+                records, "sys:skills:skill:pane-management", session_assessments=[]
+            )
+            self.assertFalse(blocked["ready"])
+            self.assertFalse(blocked["silent_swap_allowed"])
+            self.assertEqual(blocked["triggers"], ["siapkan pane", "atur pane"])
+            self.assertEqual(
+                [m["capability_id"] for m in blocked["missing_capabilities"]],
+                ["sys:harness:capability:os-sandbox-exec"],
+            )
+            self.assertEqual(blocked["missing_capabilities"][0]["available_now"], "unknown")
+
+            ready_res = ontology_check.evaluate_skill_prerequisites(
+                records,
+                "sys:skills:skill:pane-management",
+                session_assessments=[
+                    {
+                        "id": "ws:harness:assessment:sbx-ok",
+                        "capability": "sys:harness:capability:os-sandbox-exec",
+                        "assessments": {
+                            "available_now": {"value": "yes", "evidence": []},
+                            "verified": {"value": "yes", "evidence": []},
+                        },
+                        "review_status": "proposed",
+                    }
+                ],
+            )
+            self.assertTrue(ready_res["ready"])
+            self.assertEqual(ready_res["missing_capabilities"], [])
+
+            self.assertEqual(ontology_check.detect_skill_dependency_cycles(records)["cycles"], [])
+            cyclic_records = records + [
+                {
+                    "id": "ws:skills:link:c1",
+                    "from": "ws:skills:skill:a",
+                    "relation": "requires",
+                    "to": "ws:skills:skill:b",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/skills/confidence/SKILL.md", "heading": "Purpose"}],
+                },
+                {
+                    "id": "ws:skills:link:c2",
+                    "from": "ws:skills:skill:b",
+                    "relation": "requires",
+                    "to": "ws:skills:skill:a",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/skills/confidence/SKILL.md", "heading": "Procedure"}],
+                },
+                {
+                    "id": "ws:skills:link:t1",
+                    "from": "ws:skills:skill:x",
+                    "relation": "requires",
+                    "to": "ws:skills:skill:y",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/skills/confidence/SKILL.md", "heading": "Purpose"}],
+                },
+                {
+                    "id": "ws:skills:link:t2",
+                    "from": "ws:skills:skill:y",
+                    "relation": "requires",
+                    "to": "ws:skills:skill:z",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/skills/confidence/SKILL.md", "heading": "Purpose"}],
+                },
+                {
+                    "id": "ws:skills:link:t3",
+                    "from": "ws:skills:skill:z",
+                    "relation": "requires",
+                    "to": "ws:skills:skill:x",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/skills/confidence/SKILL.md", "heading": "Purpose"}],
+                },
+            ]
+            cyc_res = ontology_check.detect_skill_dependency_cycles(cyclic_records)
+            self.assertEqual(len(cyc_res["cycles"]), 2)
+            self.assertTrue(all(c["link_ids"] and c["anchors"] for c in cyc_res["cycles"]))
+
+            conflicts = ontology_check.find_skill_conflicts(
+                records, ["sys:skills:skill:orca-bots", "sys:skills:skill:pane-management"]
+            )
+            self.assertEqual(len(conflicts["conflicts"]), 1)
+            self.assertEqual(conflicts["conflicts"][0]["link_id"], "sys:skills:link:orca-conflicts-pane")
+            self.assertEqual(conflicts["conflicts"][0]["precedence_rule"], "AGENTS.md local Carik precedence")
+            self.assertEqual(
+                ontology_check.find_skill_conflicts(records, ["sys:skills:skill:id-prose"])["conflicts"],
+                [],
+            )
+
+            rep_prop = ontology_check.inspect_skill_replacements(
+                records, "sys:skills:skill:anti-translationese", vault_root=root, mode="factory"
+            )
+            self.assertEqual(rep_prop["review_status"], "retired")
+            self.assertFalse(rep_prop["auto_substitute"])
+            self.assertEqual(len(rep_prop["candidates"]), 1)
+
+            approved_records = [dict(r) for r in records]
+            approved_records[7] = dict(
+                approved_records[7],
+                review_status="approved",
+                approval_evidence=[{"path": "docs/design/2026-12-27-demo.md", "heading": "Update History"}],
+            )
+            rep_appr = ontology_check.inspect_skill_replacements(
+                approved_records, "sys:skills:skill:anti-translationese", vault_root=root, mode="factory"
+            )
+            self.assertTrue(rep_appr["auto_substitute"])
+
+            bad_appr_records = [dict(r) for r in records]
+            bad_appr_records[7] = dict(bad_appr_records[7], review_status="approved", approval_evidence=[])
+            rep_bad = ontology_check.inspect_skill_replacements(
+                bad_appr_records, "sys:skills:skill:anti-translationese", vault_root=root, mode="factory"
+            )
+            self.assertFalse(rep_bad["auto_substitute"])
+
+            retired_refs = ontology_check.find_retired_workspace_references(records)
+            self.assertEqual(len(retired_refs), 1)
+            self.assertEqual(retired_refs[0]["link_id"], "ws:skills:link:legacy-ref")
+            self.assertEqual(retired_refs[0]["retired_target"], "sys:skills:skill:anti-translationese")
+            self.assertEqual(retired_refs[0]["replaced_by"], "sys:skills:skill:id-prose")
+            self.assertEqual(
+                ontology_check.find_retired_workspace_references([r for r in records if r["id"] != "ws:skills:link:legacy-ref"]),
+                [],
+            )
+            self.assertNotIn("sqlite3", sys.modules)
+
+
 if __name__ == "__main__":
     unittest.main()
