@@ -1,0 +1,1086 @@
+from __future__ import annotations
+
+import argparse
+import copy
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+import re
+
+if __package__:
+    from .spawn_vault import (
+        Anchor,
+        OntologyYamlError,
+        anchor_from_dict as _anchor_from_dict,
+        check_anchor_containment,
+        dump_ontology_yaml,
+        is_eligible_approval_anchor as _is_eligible_approval_anchor,
+        parse_ontology_yaml,
+        project_sys_ontology_yaml as rewrite_sys_yaml_for_child_profile,
+        resolve_anchor,
+    )
+else:
+    from spawn_vault import (
+        Anchor,
+        OntologyYamlError,
+        anchor_from_dict as _anchor_from_dict,
+        check_anchor_containment,
+        dump_ontology_yaml,
+        is_eligible_approval_anchor as _is_eligible_approval_anchor,
+        parse_ontology_yaml,
+        project_sys_ontology_yaml as rewrite_sys_yaml_for_child_profile,
+        resolve_anchor,
+    )
+
+SCOPED_ID_RE = re.compile(
+    r"^(sys|ws|owner):(harness|skills|governance|memory|project|research|owner|domain):[a-z0-9_]+:[a-z0-9-]{1,64}$"
+)
+DIR_TO_SCOPE = {
+    "system": "sys",
+    "workspace": "ws",
+    "private": "owner",
+}
+VALID_REVIEW_STATUSES = frozenset({"proposed", "approved", "disputed", "superseded", "retired"})
+VALID_PROVENANCES = frozenset({"owner_statement", "external_source", "observed_event", "agent_inference"})
+RECORD_LIST_KEYS = ("entities", "links", "assessments", "metrics")
+
+REQUIRED_TIER2_OPS = (
+    "sys:harness:capability:native-subagent-define",
+    "sys:harness:capability:native-subagent-invoke",
+    "sys:harness:capability:native-subagent-send-message",
+    "sys:harness:capability:native-subagent-wait-notify",
+    "sys:harness:capability:native-subagent-inspect",
+    "sys:harness:capability:native-subagent-stop-cancel",
+)
+
+
+@dataclass(frozen=True)
+class Finding:
+    severity: str
+    code: str
+    file: str
+    record_id: str | None
+    message: str
+    anchor_path: str | None = None
+
+
+def check_approval_evidence(
+    record: dict[str, object],
+    vault_root: Path,
+    *,
+    mode: str,
+    file_rel: str = "",
+) -> list[Finding]:
+    rec_id = str(record.get("id", "")) or None
+    if record.get("review_status") != "approved":
+        return []
+    ev_list = record.get("approval_evidence")
+    if not isinstance(ev_list, list) or not ev_list:
+        return [
+            Finding(
+                severity="C",
+                code="INELIGIBLE_APPROVAL_EVIDENCE",
+                file=file_rel,
+                record_id=rec_id,
+                message="approved record requires non-empty eligible approval_evidence (derived status: unverified)",
+            )
+        ]
+
+    findings: list[Finding] = []
+    valid_count = 0
+    for item in ev_list:
+        anchor = _anchor_from_dict(item)
+        if anchor is None:
+            findings.append(
+                Finding(
+                    severity="C",
+                    code="INELIGIBLE_APPROVAL_EVIDENCE",
+                    file=file_rel,
+                    record_id=rec_id,
+                    message="malformed approval_evidence anchor entry",
+                )
+            )
+            continue
+        status, actual_line = resolve_anchor(vault_root, anchor)
+        if status != "resolved":
+            findings.append(
+                Finding(
+                    severity="C",
+                    code="INELIGIBLE_APPROVAL_EVIDENCE",
+                    file=file_rel,
+                    record_id=rec_id,
+                    message=f"approval_evidence anchor '{anchor.path}' failed resolution ({status})",
+                    anchor_path=anchor.path,
+                )
+            )
+            continue
+        if not _is_eligible_approval_anchor(record, anchor, vault_root, mode=mode):
+            findings.append(
+                Finding(
+                    severity="C",
+                    code="INELIGIBLE_APPROVAL_EVIDENCE",
+                    file=file_rel,
+                    record_id=rec_id,
+                    message=f"approval_evidence anchor '{anchor.path}' is not an eligible D5 approval class in mode '{mode}'",
+                    anchor_path=anchor.path,
+                )
+            )
+            continue
+        valid_count += 1
+        if anchor.line_hint is not None and actual_line is not None and anchor.line_hint != actual_line:
+            findings.append(
+                Finding(
+                    severity="B",
+                    code="STALE_LINE_HINT",
+                    file=file_rel,
+                    record_id=rec_id,
+                    message=f"approval_evidence line_hint {anchor.line_hint} differs from actual line {actual_line}",
+                    anchor_path=anchor.path,
+                )
+            )
+    if valid_count == 0 and not any(f.severity == "C" for f in findings):
+        findings.append(
+            Finding(
+                severity="C",
+                code="INELIGIBLE_APPROVAL_EVIDENCE",
+                file=file_rel,
+                record_id=rec_id,
+                message="no eligible resolved approval_evidence anchor found",
+            )
+        )
+    return findings
+
+
+def _iter_record_primary_anchors(record: dict[str, object]) -> list[object]:
+    anchors: list[object] = []
+    if isinstance(record.get("anchors"), list):
+        anchors.extend(record["anchors"])
+    if isinstance(record.get("evidence"), list):
+        anchors.extend(record["evidence"])
+    assessments = record.get("assessments")
+    if isinstance(assessments, dict):
+        for dim_val in assessments.values():
+            if isinstance(dim_val, dict) and isinstance(dim_val.get("evidence"), list):
+                anchors.extend(dim_val["evidence"])
+    return anchors
+
+
+def _resolve_mode(vault_root: Path, mode: str) -> str:
+    if mode != "auto":
+        return mode
+    return "child" if (vault_root / ".agents" / "carik-release.json").is_file() else "factory"
+
+
+def _iter_ontology_files(ontology_dir: Path) -> list[tuple[str, Path]]:
+    found: list[tuple[str, Path]] = []
+    for sub, scope in DIR_TO_SCOPE.items():
+        base = ontology_dir / sub
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.yaml")):
+            if path.is_file():
+                found.append((scope, path))
+    return found
+
+
+def _find_cycles(edges: dict[str, list[str]]) -> list[list[str]]:
+    visited: set[str] = set()
+    in_stack: set[str] = set()
+    stack: list[str] = []
+    cycles: list[list[str]] = []
+
+    def dfs(node: str) -> None:
+        visited.add(node)
+        in_stack.add(node)
+        stack.append(node)
+        for nxt in edges.get(node, []):
+            if nxt in in_stack:
+                start = stack.index(nxt)
+                cycles.append(stack[start:] + [nxt])
+            elif nxt not in visited:
+                dfs(nxt)
+        stack.pop()
+        in_stack.remove(node)
+
+    for start_node in sorted(edges):
+        if start_node not in visited:
+            dfs(start_node)
+    return cycles
+
+
+def check_ontology(
+    vault_root: Path,
+    *,
+    ontology_dir: Path | None = None,
+    mode: str = "auto",
+) -> list[Finding]:
+    resolved_mode = _resolve_mode(vault_root, mode)
+    base_dir = ontology_dir if ontology_dir is not None else vault_root / ".agents" / "ontology"
+    findings: list[Finding] = []
+    if not base_dir.is_dir():
+        return findings
+
+    seen_ids: dict[str, tuple[str, dict[str, object]]] = {}
+    all_records: list[tuple[str, str, dict[str, object]]] = []
+    requires_edges: dict[str, list[str]] = {}
+    supersedes_edges: dict[str, list[str]] = {}
+
+    for dir_scope, yaml_path in _iter_ontology_files(base_dir):
+        try:
+            rel = yaml_path.relative_to(vault_root).as_posix()
+        except ValueError:
+            rel = yaml_path.as_posix()
+        try:
+            doc = parse_ontology_yaml(yaml_path.read_text(encoding="utf-8"))
+        except (OSError, OntologyYamlError) as exc:
+            findings.append(
+                Finding(
+                    severity="C",
+                    code="MALFORMED_YAML",
+                    file=rel,
+                    record_id=None,
+                    message=str(exc),
+                )
+            )
+            continue
+
+        if doc.get("schema_version") != 1:
+            findings.append(
+                Finding(
+                    severity="C",
+                    code="MALFORMED_YAML",
+                    file=rel,
+                    record_id=None,
+                    message="schema_version must equal 1",
+                )
+            )
+        if doc.get("scope") != dir_scope:
+            findings.append(
+                Finding(
+                    severity="C",
+                    code="SCOPE_MISMATCH",
+                    file=rel,
+                    record_id=None,
+                    message=f"file scope '{doc.get('scope')}' does not match directory scope '{dir_scope}'",
+                )
+            )
+
+        for list_key in RECORD_LIST_KEYS:
+            items = doc.get(list_key)
+            if items is None:
+                continue
+            if not isinstance(items, list):
+                findings.append(
+                    Finding(
+                        severity="C",
+                        code="MALFORMED_YAML",
+                        file=rel,
+                        record_id=None,
+                        message=f"'{list_key}' must be a sequence",
+                    )
+                )
+                continue
+            for rec in items:
+                if not isinstance(rec, dict):
+                    findings.append(
+                        Finding(
+                            severity="C",
+                            code="MALFORMED_YAML",
+                            file=rel,
+                            record_id=None,
+                            message=f"record in '{list_key}' must be a mapping",
+                        )
+                    )
+                    continue
+                rec_id = rec.get("id")
+                if not isinstance(rec_id, str) or not SCOPED_ID_RE.match(rec_id):
+                    findings.append(
+                        Finding(
+                            severity="C",
+                            code="SCOPE_MISMATCH",
+                            file=rel,
+                            record_id=str(rec_id) if rec_id is not None else None,
+                            message=f"invalid scoped ID '{rec_id}'",
+                        )
+                    )
+                    continue
+                id_scope = rec_id.split(":", 1)[0]
+                if id_scope != dir_scope:
+                    findings.append(
+                        Finding(
+                            severity="C",
+                            code="SCOPE_MISMATCH",
+                            file=rel,
+                            record_id=rec_id,
+                            message=f"record ID scope '{id_scope}' mismatches directory scope '{dir_scope}'",
+                        )
+                    )
+                if rec_id in seen_ids:
+                    prev_file = seen_ids[rec_id][0]
+                    findings.append(
+                        Finding(
+                            severity="C",
+                            code="DUPLICATE_ID",
+                            file=rel,
+                            record_id=rec_id,
+                            message=f"duplicate ID '{rec_id}' declared in '{prev_file}' and '{rel}'",
+                        )
+                    )
+                else:
+                    seen_ids[rec_id] = (rel, rec)
+                all_records.append((dir_scope, rel, rec))
+
+                status_val = rec.get("review_status")
+                if status_val not in VALID_REVIEW_STATUSES:
+                    findings.append(
+                        Finding(
+                            severity="C",
+                            code="MALFORMED_YAML",
+                            file=rel,
+                            record_id=rec_id,
+                            message=f"invalid review_status '{status_val}'",
+                        )
+                    )
+                prov_val = rec.get("provenance")
+                if prov_val is not None and prov_val not in VALID_PROVENANCES:
+                    findings.append(
+                        Finding(
+                            severity="C",
+                            code="MALFORMED_YAML",
+                            file=rel,
+                            record_id=rec_id,
+                            message=f"invalid provenance '{prov_val}'",
+                        )
+                    )
+
+                for raw_anchor in _iter_record_primary_anchors(rec):
+                    anchor = _anchor_from_dict(raw_anchor)
+                    if anchor is None:
+                        findings.append(
+                            Finding(
+                                severity="C",
+                                code="MALFORMED_YAML",
+                                file=rel,
+                                record_id=rec_id,
+                                message="malformed anchor mapping",
+                            )
+                        )
+                        continue
+                    containment_err = check_anchor_containment(id_scope, anchor.path, mode=resolved_mode)
+                    if containment_err is not None:
+                        findings.append(
+                            Finding(
+                                severity="C",
+                                code="SCOPE_MISMATCH",
+                                file=rel,
+                                record_id=rec_id,
+                                message=containment_err,
+                                anchor_path=anchor.path,
+                            )
+                        )
+                        continue
+                    res_status, actual_line = resolve_anchor(vault_root, anchor)
+                    if res_status == "missing_locator":
+                        findings.append(
+                            Finding(
+                                severity="C",
+                                code="MISSING_STRUCTURAL_LOCATOR",
+                                file=rel,
+                                record_id=rec_id,
+                                message=f"anchor '{anchor.path}' lacks a structural locator",
+                                anchor_path=anchor.path,
+                            )
+                        )
+                    elif res_status in ("missing", "invalid_path"):
+                        findings.append(
+                            Finding(
+                                severity="C",
+                                code="ANCHOR_MISSING",
+                                file=rel,
+                                record_id=rec_id,
+                                message=f"anchor '{anchor.path}' could not be resolved ({res_status})",
+                                anchor_path=anchor.path,
+                            )
+                        )
+                    elif res_status == "ambiguous":
+                        findings.append(
+                            Finding(
+                                severity="C",
+                                code="ANCHOR_AMBIGUOUS",
+                                file=rel,
+                                record_id=rec_id,
+                                message=f"anchor '{anchor.path}' matched multiple structural targets",
+                                anchor_path=anchor.path,
+                            )
+                        )
+                    elif anchor.line_hint is not None and actual_line is not None and anchor.line_hint != actual_line:
+                        findings.append(
+                            Finding(
+                                severity="B",
+                                code="STALE_LINE_HINT",
+                                file=rel,
+                                record_id=rec_id,
+                                message=f"line_hint {anchor.line_hint} differs from actual line {actual_line}",
+                                anchor_path=anchor.path,
+                            )
+                        )
+
+                findings.extend(
+                    check_approval_evidence(rec, vault_root, mode=resolved_mode, file_rel=rel)
+                )
+
+                if rec.get("relation") == "requires":
+                    src = rec.get("from")
+                    dst = rec.get("to")
+                    if isinstance(src, str) and isinstance(dst, str):
+                        requires_edges.setdefault(src, []).append(dst)
+
+                sup_list = rec.get("supersedes")
+                if isinstance(sup_list, list):
+                    for old_id in sup_list:
+                        if isinstance(old_id, str):
+                            supersedes_edges.setdefault(rec_id, []).append(old_id)
+
+    for cycle in _find_cycles(requires_edges):
+        findings.append(
+            Finding(
+                severity="C",
+                code="DEPENDENCY_CYCLE",
+                file="",
+                record_id=cycle[0],
+                message=f"requires cycle detected: {' -> '.join(cycle)}",
+            )
+        )
+    for cycle in _find_cycles(supersedes_edges):
+        findings.append(
+            Finding(
+                severity="C",
+                code="DEPENDENCY_CYCLE",
+                file="",
+                record_id=cycle[0],
+                message=f"supersedes cycle detected: {' -> '.join(cycle)}",
+            )
+        )
+
+    for dir_scope, rel, rec in all_records:
+        rec_id = str(rec["id"])
+        sup_list = rec.get("supersedes")
+        if not isinstance(sup_list, list):
+            continue
+        for old_id in sup_list:
+            if not isinstance(old_id, str):
+                continue
+            if old_id in seen_ids:
+                old_rec = seen_ids[old_id][1]
+                if old_rec.get("review_status") != "superseded" or old_rec.get("superseded_by") != rec_id:
+                    findings.append(
+                        Finding(
+                            severity="C",
+                            code="BROKEN_SUPERSESSION",
+                            file=rel,
+                            record_id=rec_id,
+                            message=f"predecessor '{old_id}' lacks reciprocal review_status='superseded' and superseded_by='{rec_id}'",
+                        )
+                    )
+            else:
+                if (
+                    resolved_mode == "child"
+                    and dir_scope == "sys"
+                    and rec.get("review_status") == "approved"
+                    and old_id.startswith("sys:")
+                ):
+                    findings.append(
+                        Finding(
+                            severity="B",
+                            code="PREDECESSOR_NOT_DISTRIBUTED",
+                            file=rel,
+                            record_id=rec_id,
+                            message=f"superseded predecessor '{old_id}' is not distributed in this child profile",
+                        )
+                    )
+                else:
+                    findings.append(
+                        Finding(
+                            severity="C",
+                            code="MISSING_SUPERSESSION_PREDECESSOR",
+                            file=rel,
+                            record_id=rec_id,
+                            message=f"supersedes predecessor '{old_id}' does not exist",
+                        )
+                    )
+
+    return findings
+
+
+def _review_label_for(record: dict[str, object]) -> str:
+    status = str(record.get("review_status", "proposed"))
+    if status == "approved":
+        return "approved"
+    return "proposed/unreviewed"
+
+
+def load_ontology_records(
+    vault_root: Path,
+    *,
+    ontology_dir: Path | None = None,
+) -> list[dict[str, object]]:
+    base_dir = ontology_dir if ontology_dir is not None else vault_root / ".agents" / "ontology"
+    if not base_dir.is_dir():
+        return []
+    records: list[dict[str, object]] = []
+    for _, yaml_path in _iter_ontology_files(base_dir):
+        doc = parse_ontology_yaml(yaml_path.read_text(encoding="utf-8"))
+        try:
+            rel = yaml_path.relative_to(vault_root).as_posix()
+        except ValueError:
+            rel = yaml_path.as_posix()
+        for list_key in RECORD_LIST_KEYS:
+            items = doc.get(list_key)
+            if not isinstance(items, list):
+                continue
+            for rec in items:
+                if isinstance(rec, dict):
+                    copied = copy.deepcopy(rec)
+                    copied["_source_file"] = rel
+                    copied["_record_group"] = list_key
+                    records.append(copied)
+    return records
+
+
+def _extract_dim(assessment: dict[str, object], dim: str) -> tuple[str, list[dict[str, object]]]:
+    dims = assessment.get("assessments")
+    if not isinstance(dims, dict):
+        return ("unknown", [])
+    entry = dims.get(dim)
+    if not isinstance(entry, dict):
+        return ("unknown", [])
+    val = str(entry.get("value", "unknown"))
+    ev = entry.get("evidence")
+    anchors = [a for a in ev if isinstance(a, dict)] if isinstance(ev, list) else []
+    return (val, anchors)
+
+
+def _merge_interface_assessments(
+    records: list[dict[str, object]],
+    interface_id: str,
+) -> tuple[dict[str, dict[str, object]], list[str], list[dict[str, object]]]:
+    by_cap: dict[str, dict[str, object]] = {}
+    versions: set[str] = set()
+    all_anchors: list[dict[str, object]] = []
+
+    for rec in records:
+        if rec.get("id") == interface_id and isinstance(rec.get("anchors"), list):
+            all_anchors.extend(a for a in rec["anchors"] if isinstance(a, dict))
+        subject = rec.get("subject")
+        if not isinstance(subject, dict) or subject.get("interface") != interface_id:
+            continue
+        cap_id = rec.get("capability")
+        if not isinstance(cap_id, str):
+            continue
+        ver = str(subject.get("version", "unknown"))
+        versions.add(ver)
+        slot = by_cap.setdefault(
+            cap_id,
+            {
+                "documented": "unknown",
+                "documented_review_label": "unknown",
+                "observed": "unknown",
+                "verified": "unknown",
+                "available_now": "unknown",
+                "authorized": "unknown",
+                "versions": [],
+                "anchors": [],
+            },
+        )
+        if ver not in slot["versions"]:
+            slot["versions"].append(ver)
+        rec_id = str(rec.get("id", ""))
+        rec_label = _review_label_for(rec)
+        for dim in ("documented", "observed", "verified", "authorized"):
+            val, ev = _extract_dim(rec, dim)
+            if val != "unknown":
+                if dim == "documented":
+                    if slot["documented"] == "unknown" or rec_id.startswith("ws:"):
+                        slot["documented"] = val
+                        slot["documented_review_label"] = rec_label
+                else:
+                    slot[dim] = val
+                slot["anchors"].extend(ev)
+                all_anchors.extend(ev)
+    return by_cap, sorted(versions), all_anchors
+
+
+def compare_interfaces(
+    records: list[dict[str, object]],
+    from_interface: str,
+    to_interface: str,
+) -> dict[str, object]:
+    from_caps, from_vers, from_anchors = _merge_interface_assessments(records, from_interface)
+    to_caps, to_vers, to_anchors = _merge_interface_assessments(records, to_interface)
+
+    all_caps = sorted(set(from_caps) | set(to_caps))
+    empty_slot = {
+        "documented": "unknown",
+        "documented_review_label": "unknown",
+        "observed": "unknown",
+        "verified": "unknown",
+        "available_now": "unknown",
+        "authorized": "unknown",
+        "versions": [],
+        "anchors": [],
+    }
+    capabilities: dict[str, dict[str, object]] = {}
+    for cap_id in all_caps:
+        f_entry = copy.deepcopy(from_caps.get(cap_id, empty_slot))
+        t_entry = copy.deepcopy(to_caps.get(cap_id, empty_slot))
+        f_entry["available_now"] = "unknown"
+        t_entry["available_now"] = "unknown"
+        capabilities[cap_id] = {"from": f_entry, "to": t_entry}
+
+    sys_statuses = {
+        _review_label_for(r)
+        for r in records
+        if str(r.get("id", "")).startswith("sys:")
+    }
+    if not sys_statuses:
+        sys_label = "unknown"
+    elif sys_statuses == {"approved"}:
+        sys_label = "approved"
+    elif sys_statuses == {"proposed/unreviewed"}:
+        sys_label = "proposed/unreviewed"
+    else:
+        sys_label = "mixed"
+
+    return {
+        "from_interface": from_interface,
+        "to_interface": to_interface,
+        "interfaces_distinct": from_interface != to_interface,
+        "available_now_reset": "unknown",
+        "sys_catalog_review_label": sys_label,
+        "versions": {from_interface: from_vers, to_interface: to_vers},
+        "capabilities": capabilities,
+        "anchors": from_anchors + to_anchors,
+    }
+
+
+def trace_capability_impact(
+    records: list[dict[str, object]],
+    capability_id: str,
+) -> dict[str, object]:
+    relevant_links: list[dict[str, object]] = []
+    reverse_graph: dict[str, list[dict[str, object]]] = {}
+    forward_graph: dict[str, list[dict[str, object]]] = {}
+
+    for rec in records:
+        rel = rec.get("relation")
+        if rel not in ("requires", "constrains"):
+            continue
+        src = rec.get("from")
+        dst = rec.get("to")
+        if isinstance(src, str) and isinstance(dst, str):
+            reverse_graph.setdefault(dst, []).append(rec)
+            forward_graph.setdefault(src, []).append(rec)
+
+    visited: set[str] = {capability_id}
+    queue: list[str] = [capability_id]
+    impacted_ids: list[str] = []
+    cycles_detected: list[tuple[str, str]] = []
+    anchors: list[dict[str, object]] = []
+
+    while queue:
+        current = queue.pop(0)
+        for link in reverse_graph.get(current, []):
+            src = str(link["from"])
+            relevant_links.append(
+                {
+                    "id": link.get("id"),
+                    "from": src,
+                    "relation": link.get("relation"),
+                    "to": current,
+                    "review_label": _review_label_for(link),
+                    "evidence": link.get("evidence", []),
+                }
+            )
+            if isinstance(link.get("evidence"), list):
+                anchors.extend(a for a in link["evidence"] if isinstance(a, dict))
+            if src in visited:
+                cycles_detected.append((src, current))
+            else:
+                visited.add(src)
+                impacted_ids.append(src)
+                queue.append(src)
+        for link in forward_graph.get(current, []):
+            dst = str(link["to"])
+            relevant_links.append(
+                {
+                    "id": link.get("id"),
+                    "from": current,
+                    "relation": link.get("relation"),
+                    "to": dst,
+                    "review_label": _review_label_for(link),
+                    "evidence": link.get("evidence", []),
+                }
+            )
+            if isinstance(link.get("evidence"), list):
+                anchors.extend(a for a in link["evidence"] if isinstance(a, dict))
+            if dst in visited:
+                cycles_detected.append((current, dst))
+            else:
+                visited.add(dst)
+                impacted_ids.append(dst)
+                queue.append(dst)
+
+    version_assessments: list[dict[str, object]] = []
+    preserved_verified: list[dict[str, object]] = []
+    for rec in records:
+        if rec.get("capability") != capability_id:
+            continue
+        subject = rec.get("subject") if isinstance(rec.get("subject"), dict) else {}
+        doc_val, doc_ev = _extract_dim(rec, "documented")
+        ver_val, ver_ev = _extract_dim(rec, "verified")
+        avail_val, _ = _extract_dim(rec, "available_now")
+        entry = {
+            "id": rec.get("id"),
+            "interface": subject.get("interface", "unknown"),
+            "version": subject.get("version", "unknown"),
+            "platform": subject.get("platform", "unknown"),
+            "documented": doc_val,
+            "documented_review_label": _review_label_for(rec),
+            "verified": ver_val,
+            "available_now": avail_val,
+            "anchors": doc_ev + ver_ev,
+        }
+        version_assessments.append(entry)
+        anchors.extend(doc_ev + ver_ev)
+        if ver_val != "unknown":
+            preserved_verified.append(entry)
+
+    sys_statuses = {
+        _review_label_for(r)
+        for r in records
+        if str(r.get("id", "")).startswith("sys:")
+    }
+    sys_label = "approved" if sys_statuses == {"approved"} else "proposed/unreviewed"
+
+    return {
+        "capability_id": capability_id,
+        "impacted_ids": sorted(set(impacted_ids)),
+        "impacted_links": relevant_links,
+        "version_assessments": version_assessments,
+        "preserved_verified_records": preserved_verified,
+        "cycles_detected": cycles_detected,
+        "sys_catalog_review_label": sys_label,
+        "anchors": anchors,
+    }
+
+
+def evaluate_tier_readiness(
+    records: list[dict[str, object]],
+    interface_id: str,
+    *,
+    required_tier: str | None = None,
+    session_assessments: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    combined = list(records) + list(session_assessments or [])
+    op_state: dict[str, dict[str, str]] = {}
+    toolsets: dict[str, dict[str, dict[str, str]]] = {"subagent": {}, "swarm": {}, "tier1": {}}
+
+    for rec in combined:
+        subject = rec.get("subject")
+        if not isinstance(subject, dict) or subject.get("interface") != interface_id:
+            continue
+        cap_id = rec.get("capability")
+        if not isinstance(cap_id, str):
+            continue
+        slot = op_state.setdefault(
+            cap_id,
+            {
+                "documented": "unknown",
+                "documented_review_label": "unknown",
+                "observed": "unknown",
+                "verified": "unknown",
+                "available_now": "unknown",
+                "authorized": "unknown",
+            },
+        )
+        is_session = rec in (session_assessments or []) or str(rec.get("id", "")).startswith("ws:")
+        for dim in ("documented", "observed", "verified", "available_now", "authorized"):
+            val, _ = _extract_dim(rec, dim)
+            if val != "unknown":
+                if dim == "documented":
+                    if slot["documented"] == "unknown" or is_session:
+                        slot["documented"] = val
+                        slot["documented_review_label"] = _review_label_for(rec)
+                elif is_session or slot[dim] == "unknown":
+                    slot[dim] = val
+
+    for cap_id, slot in op_state.items():
+        if "swarm" in cap_id:
+            toolsets["swarm"][cap_id] = slot
+        elif cap_id in REQUIRED_TIER2_OPS or "subagent" in cap_id:
+            toolsets["subagent"][cap_id] = slot
+        elif "sandbox" in cap_id or "herdr" in cap_id or "pane" in cap_id:
+            toolsets["tier1"][cap_id] = slot
+
+    def _op_ready(cap_id: str) -> bool:
+        st = op_state.get(cap_id, {})
+        return st.get("verified") == "yes" and st.get("available_now") == "yes"
+
+    missing_tier1: list[str] = []
+    for cap in (
+        "sys:harness:capability:os-sandbox-exec",
+        "ws:harness:capability:herdr-env",
+        "ws:harness:capability:local-pane-management",
+    ):
+        if not _op_ready(cap):
+            missing_tier1.append(cap)
+    tier1_ready = len(missing_tier1) == 0
+
+    missing_tier2: list[str] = []
+    for cap in REQUIRED_TIER2_OPS:
+        if not _op_ready(cap):
+            missing_tier2.append(cap)
+    for swarm_cap in sorted(toolsets["swarm"]):
+        if not _op_ready(swarm_cap):
+            missing_tier2.append(swarm_cap)
+    if not any(
+        op_state.get(cap, {}).get("authorized") == "yes"
+        for cap in (list(REQUIRED_TIER2_OPS) + list(toolsets["swarm"]))
+    ):
+        missing_tier2.append("owner_consent")
+
+    tier2_ready = len(missing_tier2) == 0
+
+    if required_tier in ("tier-1", "tier-1-herdr") and not tier1_ready:
+        verdict = "BLOCKED"
+        recommended_tier = "BLOCKED"
+        enforcement_achieved = "blocked"
+    elif required_tier in ("tier-2", "tier-2-native-subagent") and not tier2_ready:
+        verdict = "BLOCKED"
+        recommended_tier = "BLOCKED"
+        enforcement_achieved = "blocked"
+    elif tier1_ready:
+        verdict = "READY"
+        recommended_tier = "tier-1-herdr"
+        enforcement_achieved = "os-sandbox"
+    elif tier2_ready:
+        verdict = "READY"
+        recommended_tier = "tier-2-native-subagent"
+        enforcement_achieved = "advisory"
+    else:
+        verdict = "FALLBACK_TIER_3"
+        recommended_tier = "tier-3-sequential-honor"
+        enforcement_achieved = "honor"
+
+    return {
+        "interface_id": interface_id,
+        "required_tier": required_tier,
+        "tier1_ready": tier1_ready,
+        "tier2_ready": tier2_ready,
+        "missing_tier1": missing_tier1,
+        "missing_tier2": missing_tier2,
+        "verdict": verdict,
+        "recommended_tier": recommended_tier,
+        "enforcement_achieved": enforcement_achieved,
+        "toolsets": toolsets,
+        "operations": op_state,
+        "sys_catalog_review_label": "proposed/unreviewed",
+    }
+
+
+def evaluate_action_gate(
+    assessment: dict[str, object],
+    *,
+    live_session: dict[str, object] | None = None,
+) -> dict[str, object]:
+    doc_val, doc_ev = _extract_dim(assessment, "documented")
+    ver_val, ver_ev = _extract_dim(assessment, "verified")
+    avail_val, _ = _extract_dim(assessment, "available_now")
+    auth_val, _ = _extract_dim(assessment, "authorized")
+
+    eff_avail = avail_val
+    eff_auth = auth_val
+    hook_observed = "unknown"
+    if live_session is not None:
+        if "available_now" in live_session:
+            eff_avail = str(live_session["available_now"])
+        if "authorized" in live_session:
+            eff_auth = str(live_session["authorized"])
+        if "hook_observed" in live_session:
+            hook_observed = str(live_session["hook_observed"])
+
+    drift_details: list[str] = []
+    if live_session is not None and eff_avail in ("yes", "no"):
+        if doc_val in ("yes", "no") and eff_avail != doc_val:
+            drift_details.append(
+                f"live available_now='{eff_avail}' disagrees with documented='{doc_val}'"
+            )
+        if ver_val in ("yes", "no") and eff_avail != ver_val:
+            drift_details.append(
+                f"live available_now='{eff_avail}' disagrees with historical verified='{ver_val}'"
+            )
+
+    if eff_avail != "yes":
+        allowed = False
+        reason = "unavailable_in_session"
+    elif eff_auth != "yes":
+        allowed = False
+        reason = "missing_authorization"
+    else:
+        allowed = True
+        reason = "permitted"
+
+    safety_parity = "hook-enforced" if hook_observed == "yes" else "text-enforced"
+
+    return {
+        "allowed": allowed,
+        "reason": reason,
+        "effective_available_now": eff_avail,
+        "effective_authorized": eff_auth,
+        "safety_parity": safety_parity,
+        "drift_detected": len(drift_details) > 0,
+        "drift_details": drift_details,
+        "documented_review_label": _review_label_for(assessment),
+        "historical_record": copy.deepcopy(assessment),
+        "anchors": doc_ev + ver_ev,
+    }
+
+
+def query_manifest_invocation_matrix(
+    vault_root: Path,
+    records: list[dict[str, object]],
+    *,
+    skill_name: str,
+) -> dict[str, object]:
+    skills_manifest_rel = ".agents/skills/manifest.json"
+    carik_manifest_rel = "work/build/carik-manifest.json"
+
+    sm_status, _ = resolve_anchor(
+        vault_root, Anchor(path=skills_manifest_rel, symbol=f"harness_owned.{skill_name}")
+    )
+    cm_status, _ = resolve_anchor(
+        vault_root, Anchor(path=carik_manifest_rel, symbol="skills")
+    )
+
+    skills_manifest = json.loads((vault_root / skills_manifest_rel).read_text(encoding="utf-8"))
+    carik_manifest = json.loads((vault_root / carik_manifest_rel).read_text(encoding="utf-8"))
+
+    owned_entry = skills_manifest.get("harness_owned", {}).get(skill_name)
+    in_public = skill_name in set(carik_manifest.get("skills", []))
+    in_app_build = False
+    if isinstance(owned_entry, dict):
+        if owned_entry.get("generated") == "universal":
+            in_app_build = True
+        elif "app-build" in (owned_entry.get("profiles") or []):
+            in_app_build = True
+    in_factory = owned_entry is not None
+
+    interfaces = sorted(
+        {
+            str(r["id"])
+            for r in records
+            if isinstance(r.get("id"), str) and r.get("kind") == "interface"
+        }
+    )
+
+    matrix: dict[str, dict[str, object]] = {}
+    for iface_id in interfaces:
+        caps, _, anchors = _merge_interface_assessments(records, iface_id)
+        slash_doc = caps.get("sys:harness:capability:slash-command-invocation", {}).get("documented", "unknown")
+        dollar_doc = caps.get("sys:harness:capability:dollar-skill-picker", {}).get("documented", "unknown")
+        disc_doc = caps.get("sys:harness:capability:project-skill-discovery", {}).get("documented", "unknown")
+
+        paths: list[str] = []
+        if slash_doc == "yes":
+            paths.append(f"/{skill_name}")
+        if dollar_doc == "yes":
+            paths.append(f"${skill_name}")
+        if disc_doc == "yes" and not paths:
+            paths.append("project-skill-discovery")
+        paths.append(f"manual-read:.agents/skills/{skill_name}/SKILL.md")
+
+        discovery_verified = caps.get("sys:harness:capability:project-skill-discovery", {}).get("verified", "unknown")
+
+        matrix[iface_id] = {
+            "profiles": {
+                "public": {
+                    "shipped": in_public,
+                    "on_request_paths": paths if in_public else [],
+                    "always_on": False,
+                    "invocation_mode": "on-request",
+                },
+                "app-build": {
+                    "shipped": in_app_build,
+                    "on_request_paths": paths if in_app_build else [],
+                    "always_on": False,
+                    "invocation_mode": "on-request",
+                },
+                "factory": {
+                    "shipped": in_factory,
+                    "on_request_paths": paths if in_factory else [],
+                    "always_on": False,
+                    "invocation_mode": "on-request",
+                },
+            },
+            "discovery_verified": discovery_verified,
+            "documented_review_label": "proposed/unreviewed",
+            "anchors": anchors,
+        }
+
+    return {
+        "skill_name": skill_name,
+        "manifest_anchors": {
+            "skills_manifest": {"path": skills_manifest_rel, "symbol": f"harness_owned.{skill_name}", "status": sm_status},
+            "carik_manifest": {"path": carik_manifest_rel, "symbol": "skills", "status": cm_status},
+        },
+        "profile_membership": {
+            "public": in_public,
+            "app-build": in_app_build,
+            "factory": in_factory,
+        },
+        "always_on_activation": False,
+        "invocation_mode": "on-request",
+        "sys_catalog_review_label": "proposed/unreviewed",
+        "interfaces": matrix,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Optional fail-open Carik ontology structural checker.")
+    parser.add_argument("--vault", default=".", help="Vault root directory (default: current directory)")
+    parser.add_argument("--ontology-dir", default=None, help="Override ontology directory path")
+    parser.add_argument("--mode", choices=("auto", "factory", "child"), default="auto")
+    parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON summary")
+    args = parser.parse_args(argv)
+
+    vault_root = Path(args.vault).resolve()
+    ontology_dir = Path(args.ontology_dir).resolve() if args.ontology_dir else None
+    resolved_mode = _resolve_mode(vault_root, args.mode)
+    base_dir = ontology_dir if ontology_dir is not None else vault_root / ".agents" / "ontology"
+    files_checked = len(_iter_ontology_files(base_dir)) if base_dir.is_dir() else 0
+    findings = check_ontology(vault_root, ontology_dir=ontology_dir, mode=resolved_mode)
+    class_c = [f for f in findings if f.severity == "C"]
+    class_b = [f for f in findings if f.severity == "B"]
+
+    if args.as_json:
+        payload = {
+            "mode": resolved_mode,
+            "files_checked": files_checked,
+            "class_c_count": len(class_c),
+            "class_b_count": len(class_b),
+            "findings": [asdict(f) for f in findings],
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        for f in findings:
+            rec = f" [{f.record_id}]" if f.record_id else ""
+            loc = f" {f.file}" if f.file else ""
+            print(f"{f.severity} {f.code}{loc}{rec}: {f.message}")
+        print(
+            f"ontology_check ({resolved_mode}): files={files_checked} class_c={len(class_c)} class_b={len(class_b)}"
+        )
+    return 1 if class_c else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

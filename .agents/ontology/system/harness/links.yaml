@@ -1,0 +1,667 @@
+schema_version: 1
+domain: harness
+scope: sys
+links:
+  - id: sys:harness:link:google-develops-antigravity
+    from: sys:harness:vendor:google
+    relation: develops
+    to: sys:harness:app:antigravity
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+        heading: "Harness Card — Google Antigravity Desktop App & IDE"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:anthropic-develops-claude
+    from: sys:harness:vendor:anthropic
+    relation: develops
+    to: sys:harness:app:claude
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Harness Card — Claude Code (CLI & Desktop Code Tab)"
+        line_hint: 12
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:openai-develops-codex
+    from: sys:harness:vendor:openai
+    relation: develops
+    to: sys:harness:app:codex
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Harness Card — OpenAI Codex CLI"
+        line_hint: 12
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:openai-develops-chatgpt
+    from: sys:harness:vendor:openai
+    relation: develops
+    to: sys:harness:app:chatgpt
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/chatgpt-desktop.md"
+        heading: "Harness Card — ChatGPT Desktop App & ChatGPT Work (macOS & Windows)"
+        line_hint: 10
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:stablyai-develops-orca
+    from: sys:harness:vendor:stablyai
+    relation: develops
+    to: sys:harness:app:orca
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/orca-desktop.md"
+        heading: "Harness Card — Orca Desktop App (`stablyai/orca`)"
+        line_hint: 10
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:antigravity-exposes-app
+    from: sys:harness:app:antigravity
+    relation: exposes_interface
+    to: sys:harness:interface:antigravity-app
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+        heading: "Detection Signals"
+        line_hint: 15
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:antigravity-exposes-cli
+    from: sys:harness:app:antigravity
+    relation: exposes_interface
+    to: sys:harness:interface:antigravity-cli
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/antigravity-cli.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:claude-exposes-code-cli
+    from: sys:harness:app:claude
+    relation: exposes_interface
+    to: sys:harness:interface:claude-code-cli
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:claude-exposes-code-tab
+    from: sys:harness:app:claude
+    relation: exposes_interface
+    to: sys:harness:interface:claude-desktop-code-tab
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:claude-exposes-cowork
+    from: sys:harness:app:claude
+    relation: exposes_interface
+    to: sys:harness:interface:claude-desktop-cowork
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-desktop-cowork.md"
+        heading: "Detection Signals"
+        line_hint: 15
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-exposes-cli
+    from: sys:harness:app:codex
+    relation: exposes_interface
+    to: sys:harness:interface:codex-cli
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-exposes-desktop
+    from: sys:harness:app:codex
+    relation: exposes_interface
+    to: sys:harness:interface:codex-desktop
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-desktop.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:chatgpt-exposes-standard
+    from: sys:harness:app:chatgpt
+    relation: exposes_interface
+    to: sys:harness:interface:chatgpt-desktop-standard
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/chatgpt-desktop.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:chatgpt-exposes-work
+    from: sys:harness:app:chatgpt
+    relation: exposes_interface
+    to: sys:harness:interface:chatgpt-work
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/chatgpt-desktop.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:orca-exposes-desktop
+    from: sys:harness:app:orca
+    relation: exposes_interface
+    to: sys:harness:interface:orca-desktop
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/orca-desktop.md"
+        heading: "Detection Signals"
+        line_hint: 12
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:cursor-exposes-ide
+    from: sys:harness:app:cursor
+    relation: exposes_interface
+    to: sys:harness:interface:cursor
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:windsurf-exposes-ide
+    from: sys:harness:app:windsurf
+    relation: exposes_interface
+    to: sys:harness:interface:windsurf
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:kiro-exposes-ide
+    from: sys:harness:app:kiro
+    relation: exposes_interface
+    to: sys:harness:interface:kiro
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:zed-exposes-ide
+    from: sys:harness:app:zed
+    relation: exposes_interface
+    to: sys:harness:interface:zed
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:claude-code-cli-runs-card-2026-12-17
+    from: sys:harness:interface:claude-code-cli
+    relation: runs_version
+    to: sys:harness:version:card-2026-12-17
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:claude-desktop-code-tab-runs-card-2026-12-17
+    from: sys:harness:interface:claude-desktop-code-tab
+    relation: runs_version
+    to: sys:harness:version:card-2026-12-17
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:claude-desktop-cowork-runs-card-2026-12-17
+    from: sys:harness:interface:claude-desktop-cowork
+    relation: runs_version
+    to: sys:harness:version:card-2026-12-17
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-desktop-cowork.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-cli-runs-card-2026-12-17
+    from: sys:harness:interface:codex-cli
+    relation: runs_version
+    to: sys:harness:version:card-2026-12-17
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-desktop-runs-card-2026-12-17
+    from: sys:harness:interface:codex-desktop
+    relation: runs_version
+    to: sys:harness:version:card-2026-12-17
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-desktop.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:antigravity-app-runs-card-2026-12-14
+    from: sys:harness:interface:antigravity-app
+    relation: runs_version
+    to: sys:harness:version:card-2026-12-14
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:antigravity-cli-runs-card-2026-12-05
+    from: sys:harness:interface:antigravity-cli
+    relation: runs_version
+    to: sys:harness:version:card-2026-12-05
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/antigravity-cli.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:orca-desktop-runs-card-2026-12-14
+    from: sys:harness:interface:orca-desktop
+    relation: runs_version
+    to: sys:harness:version:card-2026-12-14
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/orca-desktop.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:claude-docs-documents-pretooluse
+    from: sys:harness:doc_source:claude-code-docs
+    relation: documents
+    to: sys:harness:capability:hook-pretooluse-blocking
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-docs-documents-dollar-picker
+    from: sys:harness:doc_source:codex-docs
+    relation: documents
+    to: sys:harness:capability:dollar-skill-picker
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:antigravity-docs-documents-subagent-define
+    from: sys:harness:doc_source:antigravity-docs
+    relation: documents
+    to: sys:harness:capability:native-subagent-define
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 20
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:orca-docs-documents-subagent-invoke
+    from: sys:harness:doc_source:orca-docs
+    relation: documents
+    to: sys:harness:capability:native-subagent-invoke
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/orca-desktop.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 17
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:claude-code-supports-pretooluse
+    from: sys:harness:interface:claude-code-cli
+    relation: supports
+    to: sys:harness:capability:hook-pretooluse-blocking
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-cli-supports-dollar-picker
+    from: sys:harness:interface:codex-cli
+    relation: supports
+    to: sys:harness:capability:dollar-skill-picker
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:cowork-has-limitation-no-hooks
+    from: sys:harness:interface:claude-desktop-cowork
+    relation: has_limitation
+    to: sys:harness:limitation:cowork-no-cli-hooks
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-desktop-cowork.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 20
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-cli-has-limitation-sessionstart
+    from: sys:harness:interface:codex-cli
+    relation: has_limitation
+    to: sys:harness:limitation:codex-no-sessionstart-wired
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-desktop-has-limitation-sessionstart
+    from: sys:harness:interface:codex-desktop
+    relation: has_limitation
+    to: sys:harness:limitation:codex-no-sessionstart-wired
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-desktop.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 18
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:sandbox-enables-tier1
+    from: sys:harness:capability:os-sandbox-exec
+    relation: enables
+    to: sys:harness:execution_mode:tier-1-herdr
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:tier1-requires-sandbox
+    from: sys:harness:execution_mode:tier-1-herdr
+    relation: requires
+    to: sys:harness:capability:os-sandbox-exec
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:tier2-requires-define
+    from: sys:harness:execution_mode:tier-2-native-subagent
+    relation: requires
+    to: sys:harness:capability:native-subagent-define
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:tier2-requires-invoke
+    from: sys:harness:execution_mode:tier-2-native-subagent
+    relation: requires
+    to: sys:harness:capability:native-subagent-invoke
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:tier2-requires-send-message
+    from: sys:harness:execution_mode:tier-2-native-subagent
+    relation: requires
+    to: sys:harness:capability:native-subagent-send-message
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:tier2-requires-wait-notify
+    from: sys:harness:execution_mode:tier-2-native-subagent
+    relation: requires
+    to: sys:harness:capability:native-subagent-wait-notify
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:tier2-requires-inspect
+    from: sys:harness:execution_mode:tier-2-native-subagent
+    relation: requires
+    to: sys:harness:capability:native-subagent-inspect
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:tier2-requires-stop-cancel
+    from: sys:harness:execution_mode:tier-2-native-subagent
+    relation: requires
+    to: sys:harness:capability:native-subagent-stop-cancel
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-sessionstart-constrains-cli
+    from: sys:harness:limitation:codex-no-sessionstart-wired
+    relation: constrains
+    to: sys:harness:capability:hook-sessionstart-firing
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-cli-requires-sessionstart-marker
+    from: sys:harness:interface:codex-cli
+    relation: constrains
+    to: sys:harness:capability:hook-sessionstart-firing
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Preview and apply only approved changes"
+        line_hint: 63
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:codex-desktop-requires-sessionstart-marker
+    from: sys:harness:interface:codex-desktop
+    relation: constrains
+    to: sys:harness:capability:hook-sessionstart-firing
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/codex-desktop.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 18
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:link:pretooluse-requires-python3
+    from: sys:harness:capability:hook-pretooluse-blocking
+    relation: requires
+    to: sys:harness:capability:python3-runtime
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null

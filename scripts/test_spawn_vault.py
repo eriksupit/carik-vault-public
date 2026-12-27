@@ -39,8 +39,16 @@ def setUpModule():
     clean_export(VAULT_ROOT, source)
     for rel in ('work/build/carik-manifest.json', 'scripts/spawn_vault.py', 'scripts/sync-skills.py',
                 'scripts/release_preflight.py', 'scripts/run_lane_a.py', 'scripts/test_spawn_vault.py',
+                'scripts/ontology_check.py', 'profiles/app-build/templates/.gitignore',
                 '.agents/skills/update-carik/scripts/update_carik.py', '.agents/skills/update-carik/SKILL.md'):
-        shutil.copyfile(VAULT_ROOT / rel, source / rel)
+        if (VAULT_ROOT / rel).is_file():
+            (source / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(VAULT_ROOT / rel, source / rel)
+    if (VAULT_ROOT / '.agents/ontology/README.md').is_file():
+        (source / '.agents/ontology').mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(VAULT_ROOT / '.agents/ontology/README.md', source / '.agents/ontology/README.md')
+    if (VAULT_ROOT / '.agents/ontology/system').is_dir():
+        shutil.copytree(VAULT_ROOT / '.agents/ontology/system', source / '.agents/ontology/system', dirs_exist_ok=True)
     VAULT_ROOT = source
     SCRIPTS_DIR = source / 'scripts'
 
@@ -678,11 +686,11 @@ class TestSpawnVault(unittest.TestCase):
                 self.assertEqual([p.name for p in checks[0].iterdir()], ['.gitkeep'])
                 self.assertEqual((checks[0] / '.gitkeep').read_bytes(), b'')
                 self.assertEqual([], [str(p) for p in child.rglob('private.py')])
+                meta = json.loads((child / '.agents/carik-release.json').read_bytes())
                 self.assertEqual({p.name for p in (child / 'scripts').iterdir()},
-                                 set(spawn_vault.APP_BUILD_CHILD_RUNTIME_SCRIPTS))
+                                 set(spawn_vault.runtime_scripts_for_version(meta['release_version'])))
                 self.assertEqual([], [str(p) for p in child.rglob('*') if p.is_symlink()])
                 self.assertEqual(107, len(canonical_skills(child)))
-                meta = json.loads((child / '.agents/carik-release.json').read_bytes())
                 self.assertEqual(meta['release_digest'], prior['release_digest'],
                                  'factory-only checks and scripts must not change the child release identity')
         for rule in ('.agents/hooks/checks/', '.agents/approvals/', 'writing-style/'):
@@ -1244,6 +1252,121 @@ class TestSpawnVault(unittest.TestCase):
             check=False,
         )
         self.assertEqual(act.returncode, 0, act.stdout + act.stderr)
+
+    def test_debt_0011_bootstrap_version_gate_and_projected_digest(self) -> None:
+        up_099, prot_099, scripts_099 = spawn_vault._app_build_policy_lists((0, 9, 9))
+        self.assertEqual(scripts_099, spawn_vault.APP_BUILD_CHILD_RUNTIME_SCRIPTS)
+        self.assertNotIn(".agents/ontology/system/", up_099)
+        self.assertNotIn(".agents/ontology/README.md", up_099)
+        self.assertNotIn(".agents/ontology/workspace/", prot_099)
+        self.assertNotIn(".agents/ontology/private/", prot_099)
+        self.assertNotIn(".agents/harness/", prot_099)
+
+        up_0910, prot_0910, scripts_0910 = spawn_vault._app_build_policy_lists((0, 9, 10))
+        self.assertIn("ontology_check.py", scripts_0910)
+        self.assertIn(".agents/ontology/README.md", up_0910)
+        self.assertIn(".agents/ontology/system/", up_0910)
+        self.assertIn(".agents/ontology/workspace/", prot_0910)
+        self.assertIn(".agents/ontology/private/", prot_0910)
+        self.assertIn(".agents/harness/", prot_0910)
+
+        src = self._source_with_cache_litter()
+        mpath = src / "work/build/carik-manifest.json"
+        mdata = json.loads(mpath.read_text(encoding="utf-8"))
+        mdata["release_version"] = "0.9.10"
+        mpath.write_text(json.dumps(mdata, indent=2) + "\n", encoding="utf-8")
+
+        design_doc = src / "docs/design/2026-12-27-synth.md"
+        design_doc.parent.mkdir(parents=True, exist_ok=True)
+        design_doc.write_text("# Synth\n\n## Update History\n\n- Approved\n", encoding="utf-8")
+
+        synth_yaml = (
+            "schema_version: 1\n"
+            "domain: harness\n"
+            "scope: sys\n"
+            "entities:\n"
+            "  - id: sys:harness:capability:synth-approved\n"
+            "    kind: capability\n"
+            "    name: Synth Approved\n"
+            "    provenance: owner_statement\n"
+            '    review_status: "approved"\n'
+            "    anchors:\n"
+            '      - path: ".agents/skills/harness-aware/SKILL.md"\n'
+            '        heading: "Procedure"\n'
+            "    approval_evidence:\n"
+            '      - path: "docs/design/2026-12-27-synth.md"\n'
+            '        heading: "Update History"\n'
+            "  - id: sys:harness:capability:synth-proposed\n"
+            "    kind: capability\n"
+            "    name: Synth Proposed\n"
+            "    provenance: agent_inference\n"
+            '    review_status: "proposed"\n'
+            "    anchors:\n"
+            '      - path: ".agents/skills/harness-aware/SKILL.md"\n'
+            '        heading: "Procedure"\n'
+            "    approval_evidence: []\n"
+        )
+        synth_path = src / ".agents/ontology/system/harness/synth.yaml"
+        synth_path.parent.mkdir(parents=True, exist_ok=True)
+        synth_path.write_text(synth_yaml, encoding="utf-8")
+
+        projected_text, _ = spawn_vault.project_sys_ontology_yaml(
+            synth_yaml, src, target_profile="app-build"
+        )
+        self.assertIsNotNone(projected_text)
+        assert projected_text is not None
+        self.assertIn(".agents/carik-release.json", projected_text)
+        self.assertNotIn("docs/design/2026-12-27-synth.md", projected_text)
+        self.assertIn('review_status: "proposed"', projected_text)
+
+        child = self.temp_dir / "child-0910-proj"
+        ok, msg = spawn_vault.spawn_vault(child, "child-0910", src, today="2026-12-27")
+        self.assertTrue(ok, msg)
+        installed_bytes = (child / ".agents/ontology/system/harness/synth.yaml").read_bytes()
+        self.assertEqual(installed_bytes, projected_text.encode("utf-8"))
+        self.assertNotEqual(installed_bytes, synth_yaml.encode("utf-8"))
+
+        meta = json.loads((child / ".agents/carik-release.json").read_text(encoding="utf-8"))
+        manifest, digests = spawn_vault.profile_skills(src, "app-build")
+        recomputed = spawn_vault.profile_release_metadata(src, "app-build", manifest, digests, "2026-12-27")
+        self.assertEqual(meta["release_digest"], recomputed["release_digest"])
+
+    def test_debt_0011_gitignore_covers_ontology_private_and_workspace(self) -> None:
+        root_gi = (VAULT_ROOT / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(".agents/ontology/private/", root_gi)
+        self.assertIn(".agents/ontology/workspace/", root_gi)
+
+        app_tpl_gi = (VAULT_ROOT / "profiles/app-build/templates/.gitignore").read_text(encoding="utf-8")
+        self.assertIn(".agents/ontology/private/", app_tpl_gi)
+
+        pub_gi = (VAULT_ROOT / "work/build/carik-source/.gitignore").read_text(encoding="utf-8")
+        self.assertIn(".agents/ontology/private/", pub_gi)
+
+    def test_debt_0011_0910_spawned_child_ships_stage1_ontology(self) -> None:
+        child = self.temp_dir / "child-default-0910"
+        ok, msg = spawn_vault.spawn_vault(child, "child-default-0910", vault_source=VAULT_ROOT, today="2026-12-27")
+        self.assertTrue(ok, msg)
+        expected_files = (
+            ".agents/ontology/README.md",
+            ".agents/ontology/system/harness/capabilities.yaml",
+            ".agents/ontology/system/harness/interfaces.yaml",
+            ".agents/ontology/system/harness/links.yaml",
+            ".agents/ontology/system/harness/assessments.yaml",
+            "scripts/ontology_check.py",
+        )
+        for rel in expected_files:
+            self.assertTrue((child / rel).is_file(), f"Missing Stage 1 ontology file in spawned child: {rel}")
+        res = subprocess.run(
+            [sys.executable, "-B", "scripts/ontology_check.py", "--mode", "child", "--json"],
+            cwd=child,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        payload = json.loads(res.stdout)
+        self.assertEqual(payload["class_c_count"], 0, payload)
+        self.assertEqual(payload["class_b_count"], 0, payload)
 
 
 if __name__ == "__main__":

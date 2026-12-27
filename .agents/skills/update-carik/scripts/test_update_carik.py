@@ -153,6 +153,14 @@ class UpdateCarikTest(unittest.TestCase):
             return [n for n in names if n == '__pycache__' or (Path(folder) / n).is_symlink()]
         for rel in ('profiles', 'scripts', '.agents/skills', '.agents/hooks', '.claude/agents', '.codex'):
             shutil.copytree(root / rel, source / rel, ignore=ignore)
+        ont_src = root / '.agents/ontology'
+        if ont_src.is_dir():
+            def ignore_ont(folder, names):
+                return [
+                    n for n in names
+                    if n in ('workspace', 'private', '__pycache__') or (Path(folder) / n).is_symlink()
+                ]
+            shutil.copytree(ont_src, source / '.agents/ontology', ignore=ignore_ont)
         for rel in ('.agents/hooks.json', '.claude/settings.json', 'CARIK-CHARTER.md'):
             shutil.copy2(root / rel, source / rel)
         write(source/'work/build/carik-manifest.json',(root/'work/build/carik-manifest.json').read_text())
@@ -2486,6 +2494,285 @@ class UpdateCarikTest(unittest.TestCase):
             res_rb = self.checked_update(up_tgt, src_v3, False, None, True)
         self.assertEqual(res_rb["status"], "rolled_back", res_rb)
         self.verify_rollback(up_tgt,before_rb,res_rb)
+
+    def test_debt_0011_hostile_release_denies_ontology_and_harness_claims(self) -> None:
+        import importlib.util
+
+        repo_root = Path(__file__).resolve().parents[4]
+        pub_path = repo_root / "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py"
+        spec = importlib.util.spec_from_file_location("public_update_carik_hostile", pub_path)
+        assert spec and spec.loader
+        pub_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pub_mod)
+
+        hostile_upstream = [
+            ".agents/ontology/",
+            ".agents/ontology/workspace/",
+            ".agents/ontology/private/",
+            ".agents/harness/",
+        ]
+        hostile_targets = [
+            ".agents/ontology/workspace/custom.yaml",
+            ".agents/ontology/private/owner.yaml",
+            ".agents/ontology/custom.yaml",
+            ".agents/harness/local.md",
+        ]
+        for label, mod in (("factory", update_carik), ("public", pub_mod)):
+            for rel in hostile_targets:
+                with self.subTest(updater=label, rel=rel):
+                    self.assertFalse(
+                        mod._is_upstream_allowed(rel, hostile_upstream, set(), []),
+                        f"{label} updater permitted hostile upstream claim on {rel}",
+                    )
+
+            tgt = self.root / f"hostile-tgt-{label}"
+            src = self.root / f"hostile-src-{label}"
+            write(tgt / "CARIK-CHARTER.md", "CHARTER v1\n")
+            write(tgt / ".agents/ontology/workspace/custom.yaml", "OWNER_WS_BYTES\n")
+            write(tgt / ".agents/ontology/private/owner.yaml", "OWNER_PRIVATE_BYTES\n")
+            write(tgt / ".agents/harness/local.md", "OWNER_HARNESS_BYTES\n")
+            meta_tgt = {
+                "schema_version": 1,
+                "profile": "public",
+                "upstream_skills": [],
+                "upstream_owned_paths": ["CARIK-CHARTER.md", ".agents/carik-release.json"],
+                "protected_user_paths": list(mod.DEFAULT_PROTECTED_USER_PATHS),
+            }
+            write(tgt / ".agents/carik-release.json", json.dumps(meta_tgt, indent=2) + "\n")
+
+            write(src / "CARIK-CHARTER.md", "CHARTER v2\n")
+            write(src / ".agents/ontology/workspace/custom.yaml", "POISONED_WS\n")
+            write(src / ".agents/ontology/private/owner.yaml", "POISONED_PRIVATE\n")
+            write(src / ".agents/harness/local.md", "POISONED_HARNESS\n")
+            meta_src = {
+                "schema_version": 1,
+                "profile": "public",
+                "release_version": "0.9.9",
+                "seed_files": [],
+                "retired_skills": [],
+                "upstream_skills": [],
+                "upstream_owned_paths": [
+                    "CARIK-CHARTER.md",
+                    ".agents/carik-release.json",
+                    *hostile_upstream,
+                ],
+                "protected_user_paths": [],
+            }
+            meta_src["release_digest"] = mod.public_release_digest(src, meta_src)
+            write(src / ".agents/carik-release.json", json.dumps(meta_src, indent=2) + "\n")
+            preview_blanket = mod.run_update(tgt, src, False, None, False, None, None, False)
+            self.assertEqual(preview_blanket["status"], "rejected", preview_blanket)
+
+            meta_src_sub = dict(meta_src)
+            meta_src_sub["upstream_owned_paths"] = [
+                "CARIK-CHARTER.md",
+                ".agents/carik-release.json",
+                ".agents/ontology/workspace/",
+                ".agents/ontology/private/",
+                ".agents/harness/",
+            ]
+            meta_src_sub["release_digest"] = mod.public_release_digest(src, meta_src_sub)
+            write(src / ".agents/carik-release.json", json.dumps(meta_src_sub, indent=2) + "\n")
+            preview = mod.run_update(tgt, src, False, None, False, None, None, False)
+            self.assertEqual(preview["status"], "dry-run", preview)
+            applied = mod.run_update(tgt, src, False, None, True, None, preview["plan_digest"], False)
+            self.assertEqual(applied["status"], "applied", applied)
+            self.assertEqual((tgt / ".agents/ontology/workspace/custom.yaml").read_text(), "OWNER_WS_BYTES\n")
+            self.assertEqual((tgt / ".agents/ontology/private/owner.yaml").read_text(), "OWNER_PRIVATE_BYTES\n")
+            self.assertEqual((tgt / ".agents/harness/local.md").read_text(), "OWNER_HARNESS_BYTES\n")
+
+    def test_debt_0011_unowned_ontology_system_collision_rejected_including_profile_correction(self) -> None:
+        src = self.vendor_source()
+        manifest_path = src / "work/build/carik-manifest.json"
+        mdata = json.loads(manifest_path.read_text(encoding="utf-8"))
+        mdata["release_version"] = "0.9.10"
+        manifest_path.write_text(json.dumps(mdata, indent=2) + "\n", encoding="utf-8")
+
+        for mode_label, profile_correction in (("normal", False), ("profile-correction", True)):
+            with self.subTest(mode=mode_label):
+                tgt = self.root / f"ont-collision-{mode_label}"
+                src_099 = self.root / f"src-099-{mode_label}"
+                shutil.copytree(src, src_099)
+                m99 = json.loads((src_099 / "work/build/carik-manifest.json").read_text(encoding="utf-8"))
+                m99["release_version"] = "0.9.9"
+                (src_099 / "work/build/carik-manifest.json").write_text(
+                    json.dumps(m99, indent=2) + "\n", encoding="utf-8"
+                )
+                subprocess.run(
+                    [sys.executable, "-B", str(src_099 / "scripts/spawn_vault.py"), "--target", str(tgt), "--allow-external"],
+                    cwd=src_099,
+                    check=True,
+                    capture_output=True,
+                )
+                if profile_correction:
+                    meta_p = tgt / ".agents/carik-release.json"
+                    meta_d = json.loads(meta_p.read_text(encoding="utf-8"))
+                    meta_d["profile"] = "public"
+                    meta_p.write_text(json.dumps(meta_d, indent=2) + "\n", encoding="utf-8")
+                unowned = tgt / ".agents/ontology/system/harness/capabilities.yaml"
+                write(unowned, "OWNER_UNOWNED_ONTOLOGY\n")
+                res = update_carik.run_update(tgt, src, False, None, False, None, None, False)
+                self.assertEqual(res["status"], "rejected", res)
+                self.assertEqual(unowned.read_text(encoding="utf-8"), "OWNER_UNOWNED_ONTOLOGY\n")
+
+    def test_r2_med2_direct_098_to_0910_upgrade_recovers_without_same_version_conflict(self) -> None:
+        repo_root = Path(__file__).resolve().parents[4]
+        if not shutil.which("git") or subprocess.run(
+            ["git", "cat-file", "-e", "62d5f19^{commit}"], cwd=repo_root, capture_output=True
+        ).returncode:
+            self.skipTest("Direct 0.9.8 -> 0.9.10 recovery test requires commit 62d5f19")
+
+        src_098 = self.root / "factory-098-direct"
+        archive = subprocess.check_output(["git", "archive", "--format=zip", "62d5f19"], cwd=repo_root)
+        with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+            zf.extractall(src_098)
+
+        src_0910 = self.vendor_source()
+        mpath = src_0910 / "work/build/carik-manifest.json"
+        mdata = json.loads(mpath.read_text(encoding="utf-8"))
+        mdata["release_version"] = "0.9.10"
+        mpath.write_text(json.dumps(mdata, indent=2) + "\n", encoding="utf-8")
+
+        child = self.root / "child-098-direct"
+        subprocess.run(
+            [sys.executable, "-B", str(src_098 / "scripts/spawn_vault.py"), "--target", str(child), "--allow-external"],
+            cwd=src_098,
+            check=True,
+            capture_output=True,
+        )
+        fresh_0910 = self.root / "fresh-0910-direct"
+        subprocess.run(
+            [sys.executable, "-B", str(src_0910 / "scripts/spawn_vault.py"), "--target", str(fresh_0910), "--allow-external"],
+            cwd=src_0910,
+            check=True,
+            capture_output=True,
+        )
+        fresh_digest = json.loads((fresh_0910 / ".agents/carik-release.json").read_text())["release_digest"]
+
+        child_upd = child / ".agents/skills/update-carik/scripts/update_carik.py"
+        h1_prev = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0910)],
+                cwd=child,
+                text=True,
+            )
+        )
+        self.assertEqual(h1_prev["status"], "dry-run", h1_prev)
+        h1_app = json.loads(
+            subprocess.check_output(
+                [
+                    sys.executable,
+                    "-B",
+                    str(child_upd),
+                    "--target",
+                    str(child),
+                    "--source",
+                    str(src_0910),
+                    "--apply",
+                    "--plan-digest",
+                    h1_prev["plan_digest"],
+                ],
+                cwd=child,
+                text=True,
+            )
+        )
+        self.assertEqual(h1_app["status"], "applied", h1_app)
+
+        h2_prev = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0910)],
+                cwd=child,
+                text=True,
+            )
+        )
+        self.assertEqual(h2_prev["status"], "dry-run", h2_prev)
+        self.assertEqual(h2_prev["compatibility_status"], "idempotent-repair", h2_prev)
+        h2_app = json.loads(
+            subprocess.check_output(
+                [
+                    sys.executable,
+                    "-B",
+                    str(child_upd),
+                    "--target",
+                    str(child),
+                    "--source",
+                    str(src_0910),
+                    "--apply",
+                    "--plan-digest",
+                    h2_prev["plan_digest"],
+                ],
+                cwd=child,
+                text=True,
+            )
+        )
+        self.assertEqual(h2_app["status"], "applied", h2_app)
+        self.assertEqual(
+            json.loads((child / ".agents/carik-release.json").read_text())["release_digest"],
+            fresh_digest,
+        )
+        self.assertTrue((child / ".agents/ontology/README.md").is_file())
+        self.assertTrue((child / ".agents/ontology/system/harness/capabilities.yaml").is_file())
+        self.assertTrue((child / "scripts/ontology_check.py").is_file())
+
+        h3_prev = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0910)],
+                cwd=child,
+                text=True,
+            )
+        )
+        self.assertEqual(h3_prev["compatibility_status"], "idempotent-repair", h3_prev)
+        self.assertEqual(h3_prev["added"], [], h3_prev)
+        self.assertEqual(h3_prev["updated"], [], h3_prev)
+
+        # Negative control: genuinely tampered same-version digest must still reject.
+        meta_path = child / ".agents/carik-release.json"
+        tampered = json.loads(meta_path.read_text(encoding="utf-8"))
+        tampered["release_digest"] = "0" * 64
+        meta_path.write_text(json.dumps(tampered, indent=2) + "\n", encoding="utf-8")
+        tampered_run = subprocess.run(
+            [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0910)],
+            cwd=child,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(tampered_run.returncode, 0, tampered_run.stdout)
+        tampered_out = json.loads(tampered_run.stdout)
+        self.assertEqual(tampered_out["compatibility_reason"], "same-version-conflict", tampered_out)
+
+    def test_r2_l2_non_yaml_under_ontology_system_excluded_consistently(self) -> None:
+        src = self.vendor_source()
+        mpath = src / "work/build/carik-manifest.json"
+        mdata = json.loads(mpath.read_text(encoding="utf-8"))
+        mdata["release_version"] = "0.9.10"
+        mpath.write_text(json.dumps(mdata, indent=2) + "\n", encoding="utf-8")
+
+        clean_manifest, clean_digests = update_carik.profile_skills(src, "app-build")
+        clean_meta = update_carik.profile_release_metadata(src, "app-build", clean_manifest, clean_digests, "2026-12-27")
+
+        write(src / ".agents/ontology/system/harness/NOTES.md", "# stray note\n")
+        write(src / ".agents/ontology/system/harness/extra.yml", "schema_version: 1\n")
+
+        dirty_manifest, dirty_digests = update_carik.profile_skills(src, "app-build")
+        dirty_meta = update_carik.profile_release_metadata(src, "app-build", dirty_manifest, dirty_digests, "2026-12-27")
+        self.assertEqual(dirty_meta["release_digest"], clean_meta["release_digest"])
+
+        child = self.root / "child-l2-non-yaml"
+        subprocess.run(
+            [sys.executable, "-B", str(src / "scripts/spawn_vault.py"), "--target", str(child), "--allow-external"],
+            cwd=src,
+            check=True,
+            capture_output=True,
+        )
+        self.assertFalse((child / ".agents/ontology/system/harness/NOTES.md").exists())
+        self.assertFalse((child / ".agents/ontology/system/harness/extra.yml").exists())
+        preview = update_carik.run_update(child, src, False, None, False, None, None, False)
+        self.assertEqual(preview["status"], "dry-run", preview)
+        self.assertEqual(preview["added"], [], preview)
+        self.assertFalse(
+            any(p.startswith(".agents/ontology/system/") and not p.endswith(".yaml") for p in preview["updated"]),
+            preview["updated"],
+        )
 
 
 if __name__ == "__main__":

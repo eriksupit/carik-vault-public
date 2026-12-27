@@ -18,6 +18,32 @@ This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored 
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-12-27
+
+- **Baseline:** `0.9.9` (`DEBT-0011` Stage 1 bootstrap and ownership guards).
+- **Affected profiles:** `app-build`, `public`.
+- **Changes:**
+  - Activated `DEBT-0011` Stage 1 Harness Ontology distribution for `app-build` child vaults (`>= 0.9.10`): spawns and upgrades now ship `.agents/ontology/README.md`, projected `.agents/ontology/system/harness/{capabilities,interfaces,links,assessments}.yaml` (covering all 9 harness cards, 17 distinct interfaces including separate `cursor`, `windsurf`, `kiro`, and `zed`, all `review_status: "proposed"`, `approval_evidence: []`, `provenance: "agent_inference"`), and the optional fail-open Python 3.9+ stdlib checker `scripts/ontology_check.py` (zero `PyYAML` or `sqlite3` imports), while protecting `.agents/ontology/workspace/`, `.agents/ontology/private/`, and `.agents/harness/`.
+  - Added automated `TC-H1` through `TC-H7` acceptance coverage (`scripts/test_stage1_harness_acceptance.py`, including `DEBT-0015`, `DEBT-0022`, and `DEBT-0023` read-only consumer cases) and unit coverage (`scripts/test_ontology_check.py`) verified across both Python 3.14.4 and `/usr/bin/python3` 3.9.6.
+  - Rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `0.9.10` (only `.agents/carik-release.json` changed vs. `0.9.9`; zero `.agents/ontology/` files in the participant `public` ZIP per owner-approved OQ2).
+- **Compatibility / Migration:**
+  - **Existing `0.9.8` `app-build` child vaults:** Prefer the two-step path (`0.9.8` -> `0.9.9` -> `0.9.10`) so `0.9.9` installs the updated local `update_carik.py` and `spawn_vault.py` before activating Stage 1 ontology distribution at `0.9.10`. If a `0.9.8` child upgrades directly to `0.9.10` in one hop, run `update_carik.py --apply` a second time against the `0.9.10` source: the newly installed `0.9.10` updater recognizes the legacy-computed digest as `idempotent-repair` (instead of `same-version-conflict`), installs `.agents/ontology/README.md`, `.agents/ontology/system/`, and `scripts/ontology_check.py`, and aligns `release_digest` with a fresh `0.9.10` spawn.
+  - **Existing `0.9.8` or `0.9.9` `public` child vaults:** Upgrade directly to `0.9.10` via `update_carik.py`; owner files under `.agents/ontology/workspace/`, `.agents/ontology/private/`, and `.agents/harness/` are preserved byte-for-byte. Because `.gitignore` is owner-protected (`protected_skips`) during `public` upgrades, existing `0.9.8` `public` vault owners who opt into private ontology files should manually add `/.agents/ontology/private/` to `.gitignore`.
+
+## [0.9.9] - 2026-12-27
+
+- **Baseline:** `main` @ `62d5f19` (`0.9.8`).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Prepared the `DEBT-0011` Stage 1 Harness Ontology ownership guards and `app-build` upgrade bootstrap across both profiles while keeping the participant `public` ZIP sterile (zero `.agents/ontology/` files per OQ2).
+  - Protected `.agents/ontology/workspace/`, `.agents/ontology/private/`, and `.agents/harness/` (and stripped exact `.agents/ontology/` upstream claims alongside `DEFAULT_PROTECTED_USER_PATHS` enforcement on those owner-private subtrees) in `DEFAULT_PROTECTED_USER_PATHS` across both factory and public standalone `update_carik.py`, in `APP_BUILD_PROTECTED_USER_PATHS`, and in `scripts/assemble_carik.py` (`protected_user_paths` and `_verify_zip` ontology leak guard).
+  - Added `/.agents/ontology/private/` to all three `.gitignore` files (root, `work/build/carik-source/`, and `profiles/app-build/templates/`) and `/.agents/ontology/workspace/` to root `.gitignore`.
+  - Added version-gated `_app_build_policy_lists()`, `runtime_scripts_for_version()`, and self-contained `project_sys_ontology_yaml()` (`R3-L1` deterministic child-profile projection and projected-byte `profile_release_digest()`) to `scripts/spawn_vault.py`, wired into `scripts/ontology_check.py` and factory `update_carik.py`, and added `.agents/ontology/README.md` and `.agents/ontology/system` to `scripts/release_preflight.py` `check_inputs()`.
+  - Rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `0.9.9` (only `.gitignore`, `.agents/skills/update-carik/scripts/update_carik.py`, and `.agents/carik-release.json` changed vs. `0.9.8`).
+- **Compatibility / Migration:**
+  - Existing `0.9.8` `public` and `app-build` child vaults upgrade cleanly to `0.9.9` via `update_carik.py` with matching `release_digest` and zero `same-version-conflict`. Because `.gitignore` is owner-protected (`protected_skips`) on `public` upgrades, existing `0.9.8` `public` vault owners who opt into private ontology files should manually add `/.agents/ontology/private/` to `.gitignore`.
+  - Upgrading existing `0.9.8` `app-build` child vaults to `0.9.9` installs the local bootstrap updater and `project_sys_ontology_yaml()` helper cleanly before `0.9.10` (`DEBT-0011` Stage 1 activation); if `0.9.9` is skipped in favor of a direct `0.9.8 -> 0.9.10` jump, running `0.9.10`'s `update_carik.py --apply` a second time completes the Stage 1 bootstrap via `idempotent-repair`.
+
 ## [0.9.8] - 2026-12-27
 
 - **Baseline:** `main` @ `c13f569` (`0.9.7`).

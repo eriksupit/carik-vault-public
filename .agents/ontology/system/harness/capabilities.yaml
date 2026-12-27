@@ -1,0 +1,320 @@
+schema_version: 1
+domain: harness
+scope: sys
+entities:
+  - id: sys:harness:capability:local-shell-exec
+    kind: capability
+    name: Local shell execution
+    definition: Execute local terminal commands inside the active workspace.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:python3-runtime
+    kind: capability
+    name: Python 3 runtime
+    definition: Run local Python 3 scripts for optional hooks and checkers.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Inspect all nine aspects in order"
+        line_hint: 47
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:hook-pretooluse-blocking
+    kind: capability
+    name: PreToolUse hook blocking
+    definition: Intercept and block tool invocations before execution via host hook configuration.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:hook-sessionstart-firing
+    kind: capability
+    name: SessionStart hook firing
+    definition: Execute a host hook at session startup with verifiable live output.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Preview and apply only approved changes"
+        line_hint: 63
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:project-skill-discovery
+    kind: capability
+    name: Project skill discovery
+    definition: Discover vault-local skills automatically from .agents/skills/ or projected .claude/skills/.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Inspect all nine aspects in order"
+        line_hint: 47
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:slash-command-invocation
+    kind: capability
+    name: Slash command invocation
+    definition: Invoke project commands or projected skills via /<name> slash syntax.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:dollar-skill-picker
+    kind: capability
+    name: Dollar skill picker
+    definition: Invoke project skills on demand via $<skill-name> picker syntax.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:native-subagent-define
+    kind: capability
+    name: Native subagent define
+    definition: Define or register a scoped subagent brief or worker configuration.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:native-subagent-invoke
+    kind: capability
+    name: Native subagent invoke
+    definition: Spawn a native subagent worker session.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:native-subagent-send-message
+    kind: capability
+    name: Native subagent send message
+    definition: Address an existing subagent session with follow-up messages or rebuttals.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:native-subagent-wait-notify
+    kind: capability
+    name: Native subagent wait and notify
+    definition: Receive completion or blocker notifications without busy-wait polling.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:native-subagent-inspect
+    kind: capability
+    name: Native subagent inspect
+    definition: List and inspect active subagent states and identifiers.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:native-subagent-stop-cancel
+    kind: capability
+    name: Native subagent stop and cancel
+    definition: Terminate a run-owned subagent cleanly during teardown.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:capability:os-sandbox-exec
+    kind: capability
+    name: OS sandbox-exec isolation
+    definition: Enforce disjoint write boundaries at the operating-system level via macOS sandbox-exec.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:execution_mode:tier-1-herdr
+    kind: execution_mode
+    name: Tier 1 Herdr Peer-Brains
+    definition: Multi-pane peer-brain orchestration with verified HERDR_ENV=1, sandbox-exec, and local pane-management.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:execution_mode:tier-2-native-subagent
+    kind: execution_mode
+    name: Tier 2 Native Subagent
+    definition: Capability-gated native host subagent orchestration requiring full verified lifecycle, matching adapter, installed Tier 2 workflow, and explicit owner consent.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:execution_mode:tier-3-sequential-honor
+    kind: execution_mode
+    name: Tier 3 Sequential Role-Switching
+    definition: Python-free single-thread sequential role-switching with enforcement_achieved=honor and new chat boundaries.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:platform:macos
+    kind: platform
+    name: macOS
+    definition: Apple macOS desktop and CLI environment supporting optional sandbox-exec and Python 3.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:platform:linux-wsl
+    kind: platform
+    name: Linux and WSL
+    definition: Linux or Windows Subsystem for Linux environment with partial Carik CLI verification.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:platform:windows
+    kind: platform
+    name: Windows
+    definition: Native Windows desktop or CLI environment falling back to Python-free text rules when python3 is absent.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+metrics:
+  - id: sys:harness:metric:tier2-required-capabilities
+    name: Required native subagent lifecycle capabilities for Tier 2
+    unit: unique_capability_id
+    target_relation: requires
+    source_kind: execution_mode
+    target_kind: capability
+    required_review_status: "proposed"
+    dedupe_by: to
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:metric:documented-capabilities-per-interface
+    name: Documented capability links per harness interface
+    unit: unique_capability_id
+    target_relation: supports
+    source_kind: interface
+    target_kind: capability
+    required_review_status: "proposed"
+    dedupe_by: to
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Procedure"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null

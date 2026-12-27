@@ -50,9 +50,18 @@ class Contract(unittest.TestCase):
         cls.repo = Path(os.environ['EXPORTS'])/'candidate'
         release.clean_export(ROOT,cls.repo)
         for rel in (SPEC,'scripts/spawn_vault.py','scripts/assemble_carik.py','scripts/sync-skills.py',
-                    'scripts/release_preflight.py','scripts/run_lane_a.py',UPDATER,BUILD+'carik-source/'+UPDATER,
+                    'scripts/ontology_check.py','scripts/release_preflight.py','scripts/run_lane_a.py',
+                    'work/build/carik-source/.gitignore','profiles/app-build/templates/.gitignore',
+                    UPDATER,BUILD+'carik-source/'+UPDATER,
                     '.agents/skills/update-carik/SKILL.md',BUILD+'carik-source/.agents/skills/update-carik/SKILL.md'):
-            shutil.copyfile(ROOT/rel,cls.repo/rel)
+            if (ROOT/rel).is_file():
+                (cls.repo/rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT/rel,cls.repo/rel)
+        if (ROOT/'.agents/ontology/README.md').is_file():
+            (cls.repo/'.agents/ontology').mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT/'.agents/ontology/README.md',cls.repo/'.agents/ontology/README.md')
+        if (ROOT/'.agents/ontology/system').is_dir():
+            shutil.copytree(ROOT/'.agents/ontology/system',cls.repo/'.agents/ontology/system',dirs_exist_ok=True)
         run(cls.repo,sys.executable,'-B','scripts/assemble_carik.py')
         run(cls.repo,sys.executable,'-B','scripts/sync-skills.py','--build-claude-plugin',BUILD+release.PLUGIN,'--skill-set','public')
         cls.mods = [load(ROOT/UPDATER)]

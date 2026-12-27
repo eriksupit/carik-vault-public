@@ -49,6 +49,8 @@ work/build/carik-claude-plugin.zip
 .agents/sessions/workers/
 .agents/sessions/runs/
 /.agents/harness/
+/.agents/ontology/private/
+/.agents/ontology/workspace/
 /.claude/skills/
 .pi/
 

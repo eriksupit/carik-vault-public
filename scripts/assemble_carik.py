@@ -165,6 +165,11 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
         leaked_checks = sorted(name for name in actual if name.casefold().startswith(folded_checks))
         if leaked_checks:
             raise ValueError(f"Incident check scripts leaked into release ZIP: {leaked_checks[:5]}")
+        ont_prefix = f"{zip_prefix}/.agents/ontology/"
+        folded_ont = ont_prefix.casefold()
+        leaked_ont = sorted(name for name in actual if name.casefold().startswith(folded_ont))
+        if leaked_ont:
+            raise ValueError(f"Ontology data leaked into public release ZIP: {leaked_ont[:5]}")
         if (package_dir / ".agents" / "hooks" / "checks").is_dir() and checks_prefix not in zf.namelist():
             raise ValueError(f"Missing empty incident check directory entry in ZIP: {checks_prefix}")
         if (package_dir / ".agents" / "incidents").is_dir():
@@ -330,6 +335,9 @@ def _populate_staging(
             ".agents/approvals/",
             ".agents/sessions/",
             ".agents/archive/",
+            ".agents/ontology/workspace/",
+            ".agents/ontology/private/",
+            ".agents/harness/",
             ".obsidian/",
         ],
     }

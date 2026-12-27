@@ -420,7 +420,7 @@ class TestAssembleCarik(unittest.TestCase):
         ignored = (TARGET / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn(".agents/sessions/workers/", ignored)
         self.assertIn(".DS_Store", ignored)
-        for rule in (".agents/approvals/", ".agents/.update.lock", ".agents/.update-in-progress.json"):
+        for rule in (".agents/approvals/", ".agents/.update.lock", ".agents/.update-in-progress.json", "/.agents/ontology/private/"):
             self.assertIn(rule, ignored)
 
         law = (TARGET / "CREATIVE-LAW.md").read_text(encoding="utf-8")
@@ -442,7 +442,14 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertIn(".agents/SOUL.md", meta["protected_user_paths"])
         self.assertIn(".agents/Incidents.md", meta["protected_user_paths"])
         self.assertIn(".agents/incidents/", meta["protected_user_paths"])
-        for rule in ("writing-style/", ".agents/hooks/checks/", ".agents/approvals/"):
+        for rule in (
+            "writing-style/",
+            ".agents/hooks/checks/",
+            ".agents/approvals/",
+            ".agents/ontology/workspace/",
+            ".agents/ontology/private/",
+            ".agents/harness/",
+        ):
             self.assertIn(rule, meta["protected_user_paths"])
         self.assertTrue((TARGET / ".agents" / "SOUL.md").is_file(), "Missing assembled .agents/SOUL.md")
         self.assertEqual([], [p for p in meta["upstream_owned_paths"] if p.casefold().startswith("persona-pemilik")])
@@ -874,8 +881,16 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertRegex(meta['release_digest'], r'^[0-9a-f]{64}$')
             for key in ('release_version', 'release_digest', 'seed_files', 'retired_skills'):
                 del meta[key]
-            meta['protected_user_paths'] = [rule for rule in meta['protected_user_paths']
-                                            if rule not in ('.agents/hooks/checks/', '.agents/approvals/')]
+            meta['protected_user_paths'] = [
+                rule for rule in meta['protected_user_paths']
+                if rule not in (
+                    '.agents/hooks/checks/',
+                    '.agents/approvals/',
+                    '.agents/ontology/workspace/',
+                    '.agents/ontology/private/',
+                    '.agents/harness/',
+                )
+            ]
             meta = {('release_zip_url' if key == 'releases_api_url' else key): value for key, value in meta.items()}
             meta['release_zip_url'] = 'https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip'
             meta['upstream_skills'] = sorted(set(meta['upstream_skills']) - new_skills)
@@ -1074,6 +1089,70 @@ class TestAssembleCarik(unittest.TestCase):
                 text = zf.read(name).decode("utf-8", errors="replace")
                 self.assertIsNone(thresh_pat.search(text), f"Uncalibrated confidence gate leaked into {name}")
                 self.assertNotIn("INC-0027", text, f"Dangling factory incident INC-0027 leaked into {name}")
+
+    def test_debt_0011_public_ontology_guards_and_r3_l1_pin(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            import assemble_carik as ac
+            import spawn_vault as sv
+            import ontology_check as oc
+        finally:
+            sys.path.pop(0)
+
+        for seeded_rel in (
+            ".agents/ontology/private/owner.yaml",
+            ".agents/ontology/workspace/local.yaml",
+            ".agents/ontology/system/harness/capabilities.yaml",
+        ):
+            with self.subTest(seeded=seeded_rel):
+                with tempfile.TemporaryDirectory() as tmp:
+                    tmp_p = Path(tmp)
+                    stage = tmp_p / "stage"
+                    stage.mkdir()
+                    seeded = stage / seeded_rel
+                    seeded.parent.mkdir(parents=True, exist_ok=True)
+                    seeded.write_text("schema_version: 1\n", encoding="utf-8")
+                    zip_p = tmp_p / "leak.zip"
+                    ac._build_deterministic_zip(stage, zip_p, "carik-vault", (2026, 12, 2, 0, 0, 0))
+                    with self.assertRaisesRegex(ValueError, "Ontology"):
+                        ac._verify_zip(zip_p, stage, "carik-vault")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".agents/skills/harness-aware").mkdir(parents=True)
+            (root / ".agents/skills/harness-aware/SKILL.md").write_text("# H\n\n## Procedure\n\nOk.\n", encoding="utf-8")
+            (root / "docs/design").mkdir(parents=True)
+            (root / "docs/design/2026-12-27-demo.md").write_text("# D\n\n## Update History\n\n- Approved\n", encoding="utf-8")
+            raw = (
+                "schema_version: 1\n"
+                "domain: harness\n"
+                "scope: sys\n"
+                "entities:\n"
+                "  - id: sys:harness:capability:pin\n"
+                "    kind: capability\n"
+                "    name: Pin\n"
+                "    provenance: owner_statement\n"
+                '    review_status: "approved"\n'
+                "    anchors:\n"
+                '      - path: ".agents/skills/harness-aware/SKILL.md"\n'
+                '        heading: "Procedure"\n'
+                "    approval_evidence:\n"
+                '      - path: "docs/design/2026-12-27-demo.md"\n'
+                '        heading: "Update History"\n'
+            )
+            proj_text, omitted = sv.project_sys_ontology_yaml(raw, root, target_profile="public")
+            self.assertIsNotNone(proj_text)
+            self.assertEqual(omitted, [])
+            assert proj_text is not None
+            f_rec = oc.parse_ontology_yaml(raw)["entities"][0]
+            c_rec = oc.parse_ontology_yaml(proj_text)["entities"][0]
+            self.assertEqual(
+                c_rec["approval_evidence"],
+                [{"path": ".agents/carik-release.json", "symbol": "release_digest"}],
+            )
+            f_rec.pop("approval_evidence")
+            c_rec.pop("approval_evidence")
+            self.assertEqual(f_rec, c_rec)
 
 
 class TestSpawnVaultPersonaProtection(unittest.TestCase):

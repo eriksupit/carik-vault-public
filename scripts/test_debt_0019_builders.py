@@ -30,8 +30,16 @@ class Builders(unittest.TestCase):
             release_preflight.clean_export(ROOT, root)
             # Until integration, overlay only the candidate source inputs onto archived HEAD.
             for rel in (SPEC, 'scripts/assemble_carik.py', 'scripts/sync-skills.py', 'scripts/spawn_vault.py',
-                        'scripts/release_preflight.py', 'scripts/run_lane_a.py'):
-                shutil.copyfile(ROOT / rel, root / rel)
+                        'scripts/ontology_check.py', 'scripts/release_preflight.py', 'scripts/run_lane_a.py',
+                        'work/build/carik-source/.gitignore', 'profiles/app-build/templates/.gitignore'):
+                if (ROOT / rel).is_file():
+                    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(ROOT / rel, root / rel)
+            if (ROOT / '.agents/ontology/README.md').is_file():
+                (root / '.agents/ontology').mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / '.agents/ontology/README.md', root / '.agents/ontology/README.md')
+            if (ROOT / '.agents/ontology/system').is_dir():
+                shutil.copytree(ROOT / '.agents/ontology/system', root / '.agents/ontology/system', dirs_exist_ok=True)
             for rel in ('work/build/carik-source/.agents/skills/update-carik', '.agents/skills/update-carik'):
                 shutil.copytree(ROOT / rel, root / rel, dirs_exist_ok=True,
                                 ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))

@@ -95,6 +95,7 @@ def check_inputs(root):
               'scripts', 'profiles', 'templates/clean', 'work/build/carik-source', 'writing-style',
               'raw-kb/SOURCES-TEMPLATE.md', 'handoff/README.md', 'docs/design/README.md',
               '.agents/Indonesian-Logic-Language.md', '.agents/SOUL.md',
+              '.agents/ontology/README.md', '.agents/ontology/system',
               '.agents/skills', '.agents/commands', '.agents/hooks', '.agents/skills.json',
               '.agents/hooks.json', '.codex/hooks.json', '.claude/settings.json',
               '.claude/agents/carik-brain-read.md', '.claude/agents/carik-brain-write.md'}

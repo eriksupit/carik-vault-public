@@ -1,0 +1,897 @@
+schema_version: 1
+domain: harness
+scope: sys
+assessments:
+  - id: sys:harness:assessment:claude-code-cli-shell
+    kind: assessment
+    subject:
+      app: sys:harness:app:claude
+      interface: sys:harness:interface:claude-code-cli
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:local-shell-exec
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/claude-code.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 19
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:claude-code-cli-pretooluse
+    kind: assessment
+    subject:
+      app: sys:harness:app:claude
+      interface: sys:harness:interface:claude-code-cli
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/claude-code.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 19
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:claude-code-cli-slash
+    kind: assessment
+    subject:
+      app: sys:harness:app:claude
+      interface: sys:harness:interface:claude-code-cli
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:slash-command-invocation
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/claude-code.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 19
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:claude-code-cli-subagent-invoke
+    kind: assessment
+    subject:
+      app: sys:harness:app:claude
+      interface: sys:harness:interface:claude-code-cli
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:native-subagent-invoke
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/claude-code.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 19
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:claude-desktop-code-tab-shell
+    kind: assessment
+    subject:
+      app: sys:harness:app:claude
+      interface: sys:harness:interface:claude-desktop-code-tab
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:local-shell-exec
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/claude-code.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 19
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:claude-desktop-code-tab-pretooluse
+    kind: assessment
+    subject:
+      app: sys:harness:app:claude
+      interface: sys:harness:interface:claude-desktop-code-tab
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/claude-code.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 19
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:claude-desktop-code-tab-slash
+    kind: assessment
+    subject:
+      app: sys:harness:app:claude
+      interface: sys:harness:interface:claude-desktop-code-tab
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:slash-command-invocation
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/claude-code.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 19
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:claude-desktop-cowork-shell
+    kind: assessment
+    subject:
+      app: sys:harness:app:claude
+      interface: sys:harness:interface:claude-desktop-cowork
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:local-shell-exec
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:claude-desktop-cowork-pretooluse
+    kind: assessment
+    subject:
+      app: sys:harness:app:claude
+      interface: sys:harness:interface:claude-desktop-cowork
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:claude-desktop-cowork-skill-discovery
+    kind: assessment
+    subject:
+      app: sys:harness:app:claude
+      interface: sys:harness:interface:claude-desktop-cowork
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:project-skill-discovery
+    assessments:
+      documented:
+        value: "no"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/claude-desktop-cowork.md"
+            heading: "Harness Card — Claude Desktop & Claude Cowork (Desktop App)"
+            line_hint: 11
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:codex-cli-shell
+    kind: assessment
+    subject:
+      app: sys:harness:app:codex
+      interface: sys:harness:interface:codex-cli
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:local-shell-exec
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/codex-cli.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 19
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:codex-cli-sessionstart
+    kind: assessment
+    subject:
+      app: sys:harness:app:codex
+      interface: sys:harness:interface:codex-cli
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-sessionstart-firing
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:codex-cli-dollar-picker
+    kind: assessment
+    subject:
+      app: sys:harness:app:codex
+      interface: sys:harness:interface:codex-cli
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:dollar-skill-picker
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/codex-cli.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 19
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:codex-desktop-sessionstart
+    kind: assessment
+    subject:
+      app: sys:harness:app:codex
+      interface: sys:harness:interface:codex-desktop
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-sessionstart-firing
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:codex-desktop-dollar-picker
+    kind: assessment
+    subject:
+      app: sys:harness:app:codex
+      interface: sys:harness:interface:codex-desktop
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:dollar-skill-picker
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/codex-desktop.md"
+            heading: "Harness Card — OpenAI Codex Desktop App"
+            line_hint: 10
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:antigravity-app-shell
+    kind: assessment
+    subject:
+      app: sys:harness:app:antigravity
+      interface: sys:harness:interface:antigravity-app
+      version: "card-2026-12-14"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:local-shell-exec
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 20
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:antigravity-app-subagent-define
+    kind: assessment
+    subject:
+      app: sys:harness:app:antigravity
+      interface: sys:harness:interface:antigravity-app
+      version: "card-2026-12-14"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:native-subagent-define
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 20
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:antigravity-app-subagent-stop
+    kind: assessment
+    subject:
+      app: sys:harness:app:antigravity
+      interface: sys:harness:interface:antigravity-app
+      version: "card-2026-12-14"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:native-subagent-stop-cancel
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 20
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:antigravity-cli-shell
+    kind: assessment
+    subject:
+      app: sys:harness:app:antigravity
+      interface: sys:harness:interface:antigravity-cli
+      version: "card-2026-12-05"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:local-shell-exec
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/antigravity-cli.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 19
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:chatgpt-standard-hooks
+    kind: assessment
+    subject:
+      app: sys:harness:app:chatgpt
+      interface: sys:harness:interface:chatgpt-desktop-standard
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "no"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/chatgpt-desktop.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 20
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:chatgpt-work-subagent-invoke
+    kind: assessment
+    subject:
+      app: sys:harness:app:chatgpt
+      interface: sys:harness:interface:chatgpt-work
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:native-subagent-invoke
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/chatgpt-desktop.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 20
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:chatgpt-work-dollar-picker
+    kind: assessment
+    subject:
+      app: sys:harness:app:chatgpt
+      interface: sys:harness:interface:chatgpt-work
+      version: "card-2026-12-17"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:dollar-skill-picker
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:orca-desktop-subagent-invoke
+    kind: assessment
+    subject:
+      app: sys:harness:app:orca
+      interface: sys:harness:interface:orca-desktop
+      version: "card-2026-12-14"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:native-subagent-invoke
+    assessments:
+      documented:
+        value: "yes"
+        evidence:
+          - path: ".agents/skills/harness-aware/references/orca-desktop.md"
+            heading: "Official Capabilities & Carik Parity"
+            line_hint: 17
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:omp-cli-hooks
+    kind: assessment
+    subject:
+      app: sys:harness:app:omp
+      interface: sys:harness:interface:omp-cli
+      version: "card-2026-12-05"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:pi-cli-hooks
+    kind: assessment
+    subject:
+      app: sys:harness:app:pi
+      interface: sys:harness:interface:pi-cli
+      version: "card-2026-12-05"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:deepseek-harness-hooks
+    kind: assessment
+    subject:
+      app: sys:harness:app:deepseek-harness
+      interface: sys:harness:interface:deepseek-harness
+      version: "card-2026-12-05"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:cursor-hooks
+    kind: assessment
+    subject:
+      app: sys:harness:app:cursor
+      interface: sys:harness:interface:cursor
+      version: "card-2026-12-05"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:windsurf-hooks
+    kind: assessment
+    subject:
+      app: sys:harness:app:windsurf
+      interface: sys:harness:interface:windsurf
+      version: "card-2026-12-05"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:kiro-hooks
+    kind: assessment
+    subject:
+      app: sys:harness:app:kiro
+      interface: sys:harness:interface:kiro
+      version: "card-2026-12-05"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
+
+  - id: sys:harness:assessment:zed-hooks
+    kind: assessment
+    subject:
+      app: sys:harness:app:zed
+      interface: sys:harness:interface:zed
+      version: "card-2026-12-05"
+      platform: sys:harness:platform:macos
+    capability: sys:harness:capability:hook-pretooluse-blocking
+    assessments:
+      documented:
+        value: "unknown"
+        evidence: []
+      observed:
+        value: "unknown"
+        evidence: []
+      verified:
+        value: "unknown"
+        evidence: []
+      available_now:
+        value: "unknown"
+        evidence: []
+      authorized:
+        value: "unknown"
+        evidence: []
+    provenance: agent_inference
+    review_status: "proposed"
+    approval_evidence: []
