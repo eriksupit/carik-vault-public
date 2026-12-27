@@ -18,6 +18,7 @@ if __package__:
         parse_ontology_yaml,
         project_sys_ontology_yaml as rewrite_sys_yaml_for_child_profile,
         resolve_anchor,
+        resolve_anchor_span,
     )
 else:
     from spawn_vault import (
@@ -30,6 +31,7 @@ else:
         parse_ontology_yaml,
         project_sys_ontology_yaml as rewrite_sys_yaml_for_child_profile,
         resolve_anchor,
+        resolve_anchor_span,
     )
 
 SCOPED_ID_RE = re.compile(
@@ -52,6 +54,42 @@ REQUIRED_TIER2_OPS = (
     "sys:harness:capability:native-subagent-inspect",
     "sys:harness:capability:native-subagent-stop-cancel",
 )
+
+
+OWNER_PROTECTED_GOVERNANCE_ROOT_FILES = frozenset({"AGENTS.md", "WORKFLOW.md", "CREATIVE-LAW.md"})
+
+
+def _line_hint_is_stale(line_hint: int | None, start_line: int | None, end_line: int | None) -> bool:
+    if line_hint is None or start_line is None:
+        return False
+    upper = end_line if end_line is not None else start_line
+    return line_hint < start_line or line_hint > upper
+
+
+def _child_protected_root_files(vault_root: Path) -> set[str]:
+    protected: set[str] = set()
+    rel_meta = vault_root / ".agents" / "carik-release.json"
+    if rel_meta.is_file() and not rel_meta.is_symlink():
+        try:
+            raw = json.loads(rel_meta.read_text(encoding="utf-8"))
+            items = raw.get("protected_user_paths")
+            if isinstance(items, list):
+                for entry in items:
+                    if isinstance(entry, str):
+                        protected.add(entry.strip().replace("\\", "/").rstrip("/"))
+        except (OSError, ValueError):
+            pass
+    protect_txt = vault_root / ".agents" / "update-protect.txt"
+    if protect_txt.is_file() and not protect_txt.is_symlink():
+        try:
+            for line in protect_txt.read_text(encoding="utf-8").splitlines():
+                cleaned = line.strip()
+                if cleaned and not cleaned.startswith("#"):
+                    protected.add(cleaned.replace("\\", "/").rstrip("/"))
+        except OSError:
+            pass
+    folded = {p.casefold() for p in protected}
+    return {name for name in OWNER_PROTECTED_GOVERNANCE_ROOT_FILES if name.casefold() in folded}
 
 
 @dataclass(frozen=True)
@@ -101,7 +139,7 @@ def check_approval_evidence(
                 )
             )
             continue
-        status, actual_line = resolve_anchor(vault_root, anchor)
+        status, start_line, end_line = resolve_anchor_span(vault_root, anchor)
         if status != "resolved":
             findings.append(
                 Finding(
@@ -127,14 +165,14 @@ def check_approval_evidence(
             )
             continue
         valid_count += 1
-        if anchor.line_hint is not None and actual_line is not None and anchor.line_hint != actual_line:
+        if _line_hint_is_stale(anchor.line_hint, start_line, end_line):
             findings.append(
                 Finding(
                     severity="B",
                     code="STALE_LINE_HINT",
                     file=file_rel,
                     record_id=rec_id,
-                    message=f"approval_evidence line_hint {anchor.line_hint} differs from actual line {actual_line}",
+                    message=f"approval_evidence line_hint {anchor.line_hint} falls outside resolved span {start_line}-{end_line}",
                     anchor_path=anchor.path,
                 )
             )
@@ -215,6 +253,7 @@ def check_ontology(
     mode: str = "auto",
 ) -> list[Finding]:
     resolved_mode = _resolve_mode(vault_root, mode)
+    child_protected_root_files = _child_protected_root_files(vault_root) if resolved_mode == "child" else set()
     base_dir = ontology_dir if ontology_dir is not None else vault_root / ".agents" / "ontology"
     findings: list[Finding] = []
     if not base_dir.is_dir():
@@ -379,7 +418,7 @@ def check_ontology(
                             )
                         )
                         continue
-                    res_status, actual_line = resolve_anchor(vault_root, anchor)
+                    res_status, start_line, end_line = resolve_anchor_span(vault_root, anchor)
                     if res_status == "missing_locator":
                         findings.append(
                             Finding(
@@ -388,6 +427,27 @@ def check_ontology(
                                 file=rel,
                                 record_id=rec_id,
                                 message=f"anchor '{anchor.path}' lacks a structural locator",
+                                anchor_path=anchor.path,
+                            )
+                        )
+                    elif (
+                        resolved_mode == "child"
+                        and id_scope == "sys"
+                        and status_val != "approved"
+                        and anchor.path in child_protected_root_files
+                        and res_status in ("missing", "ambiguous")
+                    ):
+                        locator_desc = anchor.heading or anchor.block_id or anchor.symbol or ""
+                        findings.append(
+                            Finding(
+                                severity="B",
+                                code="OWNER_FILE_DIVERGED",
+                                file=rel,
+                                record_id=rec_id,
+                                message=(
+                                    f"owner-protected file '{anchor.path}' diverged for locator "
+                                    f"'{locator_desc}' ({res_status}; derived status: unverified)"
+                                ),
                                 anchor_path=anchor.path,
                             )
                         )
@@ -413,14 +473,14 @@ def check_ontology(
                                 anchor_path=anchor.path,
                             )
                         )
-                    elif anchor.line_hint is not None and actual_line is not None and anchor.line_hint != actual_line:
+                    elif _line_hint_is_stale(anchor.line_hint, start_line, end_line):
                         findings.append(
                             Finding(
                                 severity="B",
                                 code="STALE_LINE_HINT",
                                 file=rel,
                                 record_id=rec_id,
-                                message=f"line_hint {anchor.line_hint} differs from actual line {actual_line}",
+                                message=f"line_hint {anchor.line_hint} falls outside resolved span {start_line}-{end_line}",
                                 anchor_path=anchor.path,
                             )
                         )
@@ -519,6 +579,15 @@ def check_ontology(
                 continue
             target_entry = seen_ids.get(target)
             if target_entry is None:
+                findings.append(
+                    Finding(
+                        severity="B",
+                        code="UNRESOLVED_REFERENCE",
+                        file=rel,
+                        record_id=rec_id,
+                        message=f"workspace link references unresolved system record '{target}'",
+                    )
+                )
                 continue
             target_rec = target_entry[1]
             if target_rec.get("review_status") != "retired":
@@ -663,11 +732,9 @@ def compare_interfaces(
         t_entry["available_now"] = "unknown"
         capabilities[cap_id] = {"from": f_entry, "to": t_entry}
 
-    sys_statuses = {
-        _review_label_for(r)
-        for r in records
-        if str(r.get("id", "")).startswith("sys:")
-    }
+    harness_sys = [r for r in records if str(r.get("id", "")).startswith("sys:harness:")]
+    target_sys = harness_sys if harness_sys else [r for r in records if str(r.get("id", "")).startswith("sys:")]
+    sys_statuses = {_review_label_for(r) for r in target_sys}
     if not sys_statuses:
         sys_label = "unknown"
     elif sys_statuses == {"approved"}:
@@ -781,11 +848,9 @@ def trace_capability_impact(
         if ver_val != "unknown":
             preserved_verified.append(entry)
 
-    sys_statuses = {
-        _review_label_for(r)
-        for r in records
-        if str(r.get("id", "")).startswith("sys:")
-    }
+    harness_sys = [r for r in records if str(r.get("id", "")).startswith("sys:harness:")]
+    target_sys = harness_sys if harness_sys else [r for r in records if str(r.get("id", "")).startswith("sys:")]
+    sys_statuses = {_review_label_for(r) for r in target_sys}
     sys_label = "approved" if sys_statuses == {"approved"} else "proposed/unreviewed"
 
     return {
@@ -1088,7 +1153,29 @@ def evaluate_skill_prerequisites(
             if isinstance(src, str) and isinstance(dst, str):
                 requires_out.setdefault(src, []).append(rec)
 
-    skill_rec = by_id.get(skill_id, {})
+    skills_sys = [r for r in records if str(r.get("id", "")).startswith("sys:skills:")]
+    target_sys = skills_sys if skills_sys else [r for r in records if str(r.get("id", "")).startswith("sys:")]
+    sys_statuses = {_review_label_for(r) for r in target_sys}
+    sys_label = "approved" if sys_statuses == {"approved"} else "proposed/unreviewed"
+
+    if skill_id not in by_id:
+        return {
+            "skill_id": skill_id,
+            "ready": False,
+            "blocked_reason": "unknown_skill",
+            "replaced_by": None,
+            "triggers": [],
+            "required_skills": [],
+            "required_capabilities": [],
+            "missing_capabilities": [],
+            "missing_required_skills": [],
+            "retired_required_skills": [],
+            "silent_swap_allowed": False,
+            "sys_catalog_review_label": sys_label,
+            "anchors": [],
+        }
+
+    skill_rec = by_id[skill_id]
     raw_triggers = skill_rec.get("triggers")
     triggers = [str(t) for t in raw_triggers if isinstance(t, str)] if isinstance(raw_triggers, list) else []
 
@@ -1096,10 +1183,49 @@ def evaluate_skill_prerequisites(
     if isinstance(skill_rec.get("anchors"), list):
         anchors.extend(a for a in skill_rec["anchors"] if isinstance(a, dict))
 
+    is_skill = (skill_rec.get("kind") == "skill") or (
+        skill_rec.get("kind") is None and skill_id.startswith("sys:skills:skill:")
+    )
+    if not is_skill:
+        return {
+            "skill_id": skill_id,
+            "ready": False,
+            "blocked_reason": "not_a_skill",
+            "replaced_by": None,
+            "triggers": triggers,
+            "required_skills": [],
+            "required_capabilities": [],
+            "missing_capabilities": [],
+            "missing_required_skills": [],
+            "retired_required_skills": [],
+            "silent_swap_allowed": False,
+            "sys_catalog_review_label": sys_label,
+            "anchors": anchors,
+        }
+
+    if skill_rec.get("review_status") == "retired":
+        return {
+            "skill_id": skill_id,
+            "ready": False,
+            "blocked_reason": "retired_skill",
+            "replaced_by": skill_rec.get("replaced_by"),
+            "triggers": triggers,
+            "required_skills": [],
+            "required_capabilities": [],
+            "missing_capabilities": [],
+            "missing_required_skills": [],
+            "retired_required_skills": [],
+            "silent_swap_allowed": False,
+            "sys_catalog_review_label": sys_label,
+            "anchors": anchors,
+        }
+
     visited: set[str] = {skill_id}
     queue: list[str] = [skill_id]
     required_skills: set[str] = set()
     required_capabilities: set[str] = set()
+    missing_required_skills: set[str] = set()
+    retired_required_skills: set[str] = set()
 
     while queue:
         cur = queue.pop(0)
@@ -1107,11 +1233,15 @@ def evaluate_skill_prerequisites(
             dst = str(link["to"])
             if isinstance(link.get("evidence"), list):
                 anchors.extend(a for a in link["evidence"] if isinstance(a, dict))
-            dst_rec = by_id.get(dst, {})
-            if dst.startswith("sys:harness:capability:") or dst_rec.get("kind") == "capability":
+            dst_rec = by_id.get(dst)
+            if dst.startswith("sys:harness:capability:") or (dst_rec is not None and dst_rec.get("kind") == "capability"):
                 required_capabilities.add(dst)
             elif dst != skill_id:
                 required_skills.add(dst)
+                if dst_rec is None:
+                    missing_required_skills.add(dst)
+                elif dst_rec.get("review_status") == "retired":
+                    retired_required_skills.add(dst)
             if dst not in visited:
                 visited.add(dst)
                 queue.append(dst)
@@ -1144,21 +1274,30 @@ def evaluate_skill_prerequisites(
                 }
             )
 
-    sys_statuses = {
-        _review_label_for(r)
-        for r in records
-        if str(r.get("id", "")).startswith("sys:")
-    }
-    sys_label = "approved" if sys_statuses == {"approved"} else "proposed/unreviewed"
+    if missing_required_skills:
+        ready = False
+        blocked_reason: str | None = "missing_required_skill"
+    elif retired_required_skills:
+        ready = False
+        blocked_reason = "retired_required_skill"
+    elif missing_capabilities:
+        ready = False
+        blocked_reason = "missing_executable_capability"
+    else:
+        ready = True
+        blocked_reason = None
 
     return {
         "skill_id": skill_id,
-        "ready": len(missing_capabilities) == 0,
-        "blocked_reason": None if not missing_capabilities else "missing_executable_capability",
+        "ready": ready,
+        "blocked_reason": blocked_reason,
+        "replaced_by": skill_rec.get("replaced_by"),
         "triggers": triggers,
         "required_skills": sorted(required_skills),
         "required_capabilities": sorted(required_capabilities),
         "missing_capabilities": missing_capabilities,
+        "missing_required_skills": sorted(missing_required_skills),
+        "retired_required_skills": sorted(retired_required_skills),
         "silent_swap_allowed": False,
         "sys_catalog_review_label": sys_label,
         "anchors": anchors,
@@ -1340,6 +1479,472 @@ def find_retired_workspace_references(
                     }
                 )
     return hits
+
+
+def _anchor_detail(
+    raw_anchor: object,
+    status: str,
+    source_file: str,
+    *,
+    role: str = "primary",
+) -> dict[str, object]:
+    entry: dict[str, object] = {"role": role, "status": status, "source_file": source_file}
+    if isinstance(raw_anchor, dict):
+        for key in ("path", "heading", "heading_path", "block_id", "symbol", "symbol_path", "doc_root", "line_hint"):
+            if key in raw_anchor:
+                entry[key] = copy.deepcopy(raw_anchor[key])
+    return entry
+
+
+def _evaluate_record_evidence_entry(
+    rec: dict[str, object],
+    vault_root: Path,
+    *,
+    resolved_mode: str,
+    child_protected_root_files: set[str],
+) -> dict[str, object]:
+    rec_id = str(rec.get("id", ""))
+    id_scope = rec_id.split(":", 1)[0] if ":" in rec_id else ""
+    source_file = str(rec.get("_source_file", ""))
+    review_status = str(rec.get("review_status", "proposed"))
+
+    primary_anchors = _iter_record_primary_anchors(rec)
+    broken_anchors: list[dict[str, object]] = []
+    verified_anchors: list[dict[str, object]] = []
+
+    if not primary_anchors:
+        broken_anchors.append(
+            {
+                "role": "primary",
+                "path": None,
+                "status": "missing_anchor",
+                "source_file": source_file,
+            }
+        )
+
+    for raw_anchor in primary_anchors:
+        anchor = _anchor_from_dict(raw_anchor)
+        if anchor is None:
+            broken_anchors.append(_anchor_detail(raw_anchor, "malformed", source_file))
+            continue
+        containment_err = check_anchor_containment(id_scope, anchor.path, mode=resolved_mode)
+        if containment_err is not None:
+            broken_anchors.append(_anchor_detail(raw_anchor, "out_of_scope", source_file))
+            continue
+        res_status, start_line, end_line = resolve_anchor_span(vault_root, anchor)
+        if res_status == "resolved":
+            detail = _anchor_detail(raw_anchor, "resolved", source_file)
+            detail["section_start"] = start_line
+            detail["section_end"] = end_line
+            verified_anchors.append(detail)
+        elif (
+            resolved_mode == "child"
+            and id_scope == "sys"
+            and review_status != "approved"
+            and anchor.path in child_protected_root_files
+            and res_status in ("missing", "ambiguous")
+        ):
+            broken_anchors.append(_anchor_detail(raw_anchor, "owner_file_diverged", source_file))
+        else:
+            broken_anchors.append(_anchor_detail(raw_anchor, res_status, source_file))
+
+    if review_status == "approved":
+        ev_findings = check_approval_evidence(rec, vault_root, mode=resolved_mode, file_rel=source_file)
+        class_c_ev = [f for f in ev_findings if f.severity == "C"]
+        if class_c_ev:
+            raw_ev_list = rec.get("approval_evidence")
+            if isinstance(raw_ev_list, list) and raw_ev_list:
+                for raw_ev in raw_ev_list:
+                    ev_anchor = _anchor_from_dict(raw_ev)
+                    if ev_anchor is None:
+                        broken_anchors.append(_anchor_detail(raw_ev, "ineligible_approval", source_file, role="approval_evidence"))
+                        continue
+                    ev_status, _, _ = resolve_anchor_span(vault_root, ev_anchor)
+                    if ev_status != "resolved":
+                        broken_anchors.append(_anchor_detail(raw_ev, f"approval_{ev_status}", source_file, role="approval_evidence"))
+                    elif not _is_eligible_approval_anchor(rec, ev_anchor, vault_root, mode=resolved_mode):
+                        broken_anchors.append(_anchor_detail(raw_ev, "ineligible_approval", source_file, role="approval_evidence"))
+            else:
+                broken_anchors.append(
+                    {
+                        "role": "approval_evidence",
+                        "path": None,
+                        "status": "missing_approval_evidence",
+                        "source_file": source_file,
+                    }
+                )
+
+    is_verified = len(broken_anchors) == 0
+    return {
+        "id": rec_id,
+        "source_file": source_file,
+        "review_status": review_status,
+        "review_label": _review_label_for(rec),
+        "derived_status": "verified" if is_verified else "unverified",
+        "e3_eligible": is_verified,
+        "approved_effective": is_verified and review_status == "approved",
+        "verified_anchors": verified_anchors,
+        "broken_anchors": broken_anchors,
+    }
+
+
+def inspect_record_evidence(
+    records: list[dict[str, object]],
+    vault_root: Path,
+    *,
+    mode: str = "auto",
+    record_ids: list[str] | None = None,
+) -> dict[str, object]:
+    resolved_mode = _resolve_mode(vault_root, mode)
+    child_protected_root_files = _child_protected_root_files(vault_root) if resolved_mode == "child" else set()
+    id_filter = set(record_ids) if record_ids is not None else None
+
+    evaluated: list[dict[str, object]] = []
+    verified_ids: list[str] = []
+    unverified_ids: list[str] = []
+
+    for rec in records:
+        rec_id = str(rec.get("id", ""))
+        if id_filter is not None and rec_id not in id_filter:
+            continue
+        entry = _evaluate_record_evidence_entry(
+            rec,
+            vault_root,
+            resolved_mode=resolved_mode,
+            child_protected_root_files=child_protected_root_files,
+        )
+        evaluated.append(entry)
+        if entry["derived_status"] == "verified":
+            verified_ids.append(rec_id)
+        else:
+            unverified_ids.append(rec_id)
+
+    return {
+        "mode": resolved_mode,
+        "records_deleted": 0,
+        "records": evaluated,
+        "verified_ids": verified_ids,
+        "unverified_ids": unverified_ids,
+    }
+
+
+def analyze_impact(
+    records: list[dict[str, object]],
+    target_id: str,
+    *,
+    vault_root: Path | None = None,
+    mode: str = "auto",
+    relations: tuple[str, ...] = ("requires", "constrains"),
+    include_proposed: bool = True,
+) -> dict[str, object]:
+    resolved_mode = _resolve_mode(vault_root, mode) if vault_root is not None else (mode if mode != "auto" else "factory")
+    child_protected_root_files = (
+        _child_protected_root_files(vault_root)
+        if (vault_root is not None and resolved_mode == "child")
+        else set()
+    )
+    by_id: dict[str, dict[str, object]] = {
+        str(r["id"]): r for r in records if isinstance(r.get("id"), str)
+    }
+    eval_cache: dict[str, dict[str, object]] = {}
+
+    def _eval_cached(rec: dict[str, object]) -> dict[str, object] | None:
+        if vault_root is None:
+            return None
+        rid = str(rec.get("id", ""))
+        if rid not in eval_cache:
+            eval_cache[rid] = _evaluate_record_evidence_entry(
+                rec,
+                vault_root,
+                resolved_mode=resolved_mode,
+                child_protected_root_files=child_protected_root_files,
+            )
+        return eval_cache[rid]
+
+    approved_from_set: set[str] = set()
+    metric_rule_from_set: set[str] = set()
+    approved_links: list[dict[str, object]] = []
+    proposed_links: list[dict[str, object]] = []
+    unverified_links: list[dict[str, object]] = []
+    excluded_non_dependency_links: list[dict[str, object]] = []
+
+    for rec in records:
+        if rec.get("to") != target_id:
+            continue
+        rel = rec.get("relation")
+        src = rec.get("from")
+        if not isinstance(rel, str) or not isinstance(src, str):
+            continue
+        evidence = [a for a in rec.get("evidence", []) if isinstance(a, dict)] if isinstance(rec.get("evidence"), list) else []
+        link_summary: dict[str, object] = {
+            "id": rec.get("id"),
+            "from": src,
+            "relation": rel,
+            "to": target_id,
+            "review_status": rec.get("review_status", "proposed"),
+            "review_label": _review_label_for(rec),
+            "source_file": str(rec.get("_source_file", "")),
+            "evidence": evidence,
+        }
+        if rel not in relations:
+            excluded_non_dependency_links.append(link_summary)
+            continue
+
+        status = str(rec.get("review_status", "proposed"))
+        link_eval = _eval_cached(rec)
+        src_rec = by_id.get(src)
+        src_eval = _eval_cached(src_rec) if src_rec is not None else None
+
+        if status == "approved":
+            if vault_root is None:
+                link_summary["derived_status"] = "unchecked"
+                link_summary["e3_eligible"] = False
+                unverified_links.append(link_summary)
+            else:
+                link_ok = bool(link_eval is not None and link_eval["approved_effective"])
+                src_ok = True if src_eval is None else (src_eval["derived_status"] == "verified")
+                if link_ok and src_ok:
+                    link_summary["derived_status"] = "verified"
+                    link_summary["e3_eligible"] = True
+                    approved_links.append(link_summary)
+                    approved_from_set.add(src)
+                    if rel == "requires" and (
+                        src_rec is not None
+                        and src_rec.get("kind") == "rule"
+                        and src_rec.get("review_status") == "approved"
+                        and (src_eval is None or bool(src_eval["approved_effective"]))
+                    ):
+                        metric_rule_from_set.add(src)
+                else:
+                    link_summary["derived_status"] = "unverified"
+                    link_summary["e3_eligible"] = False
+                    broken: list[dict[str, object]] = []
+                    if link_eval is not None:
+                        broken.extend(link_eval["broken_anchors"])  # type: ignore[arg-type]
+                    if src_eval is not None:
+                        broken.extend(src_eval["broken_anchors"])  # type: ignore[arg-type]
+                    link_summary["broken_anchors"] = broken
+                    unverified_links.append(link_summary)
+        elif status == "proposed":
+            if include_proposed:
+                if link_eval is not None and link_eval["derived_status"] != "verified":
+                    link_summary["derived_status"] = "unverified"
+                    link_summary["e3_eligible"] = False
+                    link_summary["broken_anchors"] = link_eval["broken_anchors"]
+                elif src_eval is not None and src_eval["derived_status"] != "verified":
+                    link_summary["derived_status"] = "unverified"
+                    link_summary["e3_eligible"] = False
+                    link_summary["broken_anchors"] = src_eval["broken_anchors"]
+                else:
+                    link_summary["derived_status"] = "verified" if vault_root is not None else "proposed"
+                    link_summary["e3_eligible"] = vault_root is not None
+                proposed_links.append(link_summary)
+        else:
+            link_summary["derived_status"] = "unverified"
+            link_summary["e3_eligible"] = False
+            unverified_links.append(link_summary)
+
+    approved_from_ids = sorted(approved_from_set)
+    return {
+        "target_id": target_id,
+        "relations": list(relations),
+        "approved_from_ids": approved_from_ids,
+        "approved_unique_from_count": len(approved_from_ids),
+        "approved_links": approved_links,
+        "proposed_links": proposed_links,
+        "unverified_links": unverified_links,
+        "excluded_non_dependency_links": excluded_non_dependency_links,
+        "metric_active_rules_requiring_skill": len(metric_rule_from_set),
+    }
+
+
+def evaluate_decision_status(
+    records: list[dict[str, object]],
+    decision_ids: list[str] | None = None,
+    *,
+    vault_root: Path | None = None,
+    mode: str = "auto",
+) -> dict[str, object]:
+    resolved_mode = _resolve_mode(vault_root, mode) if vault_root is not None else (mode if mode != "auto" else "factory")
+    child_protected_root_files = (
+        _child_protected_root_files(vault_root)
+        if (vault_root is not None and resolved_mode == "child")
+        else set()
+    )
+    by_id: dict[str, dict[str, object]] = {
+        str(r["id"]): r for r in records if isinstance(r.get("id"), str)
+    }
+
+    verified_approved_ids: set[str] = set()
+    unverified_approved_ids: set[str] = set()
+    unchecked_approved_ids: set[str] = set()
+    for rid, rec in by_id.items():
+        if rec.get("review_status") != "approved":
+            continue
+        if vault_root is not None:
+            ev = _evaluate_record_evidence_entry(
+                rec,
+                vault_root,
+                resolved_mode=resolved_mode,
+                child_protected_root_files=child_protected_root_files,
+            )
+            if ev["approved_effective"]:
+                verified_approved_ids.add(rid)
+            else:
+                unverified_approved_ids.add(rid)
+        else:
+            unchecked_approved_ids.add(rid)
+
+    raw_sup_graph: dict[str, list[str]] = {}
+    for rid, rec in by_id.items():
+        sup_list = rec.get("supersedes")
+        if isinstance(sup_list, list):
+            for old_id in sup_list:
+                if isinstance(old_id, str):
+                    raw_sup_graph.setdefault(rid, []).append(old_id)
+    cyclic_nodes: set[str] = set()
+    for cyc in _find_cycles(raw_sup_graph):
+        cyclic_nodes.update(cyc)
+
+    verified_supersessions: list[dict[str, object]] = []
+    invalid_supersessions: list[dict[str, object]] = []
+    superseded_by_map: dict[str, str] = {}
+    verified_sup_edges: dict[str, set[str]] = {}
+
+    for rid, rec in sorted(by_id.items()):
+        sup_list = rec.get("supersedes")
+        if not isinstance(sup_list, list):
+            continue
+        for old_id in sup_list:
+            if not isinstance(old_id, str):
+                continue
+            old_rec = by_id.get(old_id)
+            if rid in cyclic_nodes or old_id in cyclic_nodes:
+                invalid_supersessions.append(
+                    {"successor": rid, "predecessor": old_id, "reason": "supersession_cycle"}
+                )
+                continue
+            if rid not in verified_approved_ids:
+                invalid_supersessions.append(
+                    {"successor": rid, "predecessor": old_id, "reason": "successor_not_verified_approved"}
+                )
+                continue
+            if (
+                old_rec is None
+                or old_rec.get("review_status") != "superseded"
+                or old_rec.get("superseded_by") != rid
+            ):
+                invalid_supersessions.append(
+                    {"successor": rid, "predecessor": old_id, "reason": "non_reciprocal_supersession"}
+                )
+                continue
+            superseded_by_map[old_id] = rid
+            verified_sup_edges.setdefault(rid, set()).add(old_id)
+            verified_supersessions.append(
+                {
+                    "successor": rid,
+                    "predecessor": old_id,
+                    "successor_anchors": [a for a in rec.get("anchors", []) if isinstance(a, dict)] if isinstance(rec.get("anchors"), list) else [],
+                    "approval_evidence": [a for a in rec.get("approval_evidence", []) if isinstance(a, dict)] if isinstance(rec.get("approval_evidence"), list) else [],
+                }
+            )
+
+    def _supersedes_transitively(newer: str, older: str) -> bool:
+        visited: set[str] = {newer}
+        queue: list[str] = [newer]
+        while queue:
+            cur = queue.pop(0)
+            for prev in verified_sup_edges.get(cur, ()):
+                if prev == older:
+                    return True
+                if prev not in visited:
+                    visited.add(prev)
+                    queue.append(prev)
+        return False
+
+    id_filter = set(decision_ids) if decision_ids is not None else None
+    decisions: dict[str, dict[str, object]] = {}
+    for rid, rec in sorted(by_id.items()):
+        if rec.get("relation") is not None:
+            continue
+        if id_filter is not None and rid not in id_filter:
+            continue
+        if rid in superseded_by_map:
+            eff_status = "superseded"
+        elif rid in verified_approved_ids:
+            eff_status = "active"
+        elif rid in unchecked_approved_ids:
+            eff_status = "unchecked"
+        elif rid in unverified_approved_ids:
+            eff_status = "unverified"
+        else:
+            eff_status = str(rec.get("review_status", "proposed"))
+        decisions[rid] = {
+            "id": rid,
+            "date": rec.get("date"),
+            "review_status": rec.get("review_status", "proposed"),
+            "effective_status": eff_status,
+            "e3_eligible": rid in verified_approved_ids,
+            "superseded_by": superseded_by_map.get(rid),
+            "supersedes": [s for s in rec.get("supersedes", []) if isinstance(s, str)] if isinstance(rec.get("supersedes"), list) else [],
+            "anchors": [a for a in rec.get("anchors", []) if isinstance(a, dict)] if isinstance(rec.get("anchors"), list) else [],
+            "approval_evidence": [a for a in rec.get("approval_evidence", []) if isinstance(a, dict)] if isinstance(rec.get("approval_evidence"), list) else [],
+        }
+
+    unresolved_conflicts: list[dict[str, object]] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    for rec in records:
+        if rec.get("relation") != "conflicts_with":
+            continue
+        src = rec.get("from")
+        dst = rec.get("to")
+        if not isinstance(src, str) or not isinstance(dst, str):
+            continue
+        if id_filter is not None and (src not in id_filter and dst not in id_filter):
+            continue
+        if src not in verified_approved_ids or dst not in verified_approved_ids:
+            continue
+        if _supersedes_transitively(src, dst) or _supersedes_transitively(dst, src):
+            continue
+        pair = (min(src, dst), max(src, dst))
+        if pair in seen_pairs:
+            continue
+        seen_pairs.add(pair)
+        src_rec = by_id[src]
+        dst_rec = by_id[dst]
+        unresolved_conflicts.append(
+            {
+                "link_id": rec.get("id"),
+                "records": [
+                    {
+                        "id": src,
+                        "date": src_rec.get("date"),
+                        "anchors": [a for a in src_rec.get("anchors", []) if isinstance(a, dict)] if isinstance(src_rec.get("anchors"), list) else [],
+                    },
+                    {
+                        "id": dst,
+                        "date": dst_rec.get("date"),
+                        "anchors": [a for a in dst_rec.get("anchors", []) if isinstance(a, dict)] if isinstance(dst_rec.get("anchors"), list) else [],
+                    },
+                ],
+                "winner": None,
+                "tie_broken_by_date": False,
+                "hold_for_owner": True,
+                "evidence": [a for a in rec.get("evidence", []) if isinstance(a, dict)] if isinstance(rec.get("evidence"), list) else [],
+            }
+        )
+
+    has_unresolved = len(unresolved_conflicts) > 0
+    return {
+        "decisions": decisions,
+        "verified_supersessions": verified_supersessions,
+        "invalid_supersessions": invalid_supersessions,
+        "unresolved_conflicts": unresolved_conflicts,
+        "has_unresolved_conflicts": has_unresolved,
+        "winner": None,
+        "tie_broken_by_date": False,
+        "hold_for_owner": has_unresolved,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:

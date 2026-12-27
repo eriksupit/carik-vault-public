@@ -1188,14 +1188,15 @@ def _ont_resolve_safe_path(vault_root: Path, rel_path: str) -> Path | None:
     return final
 
 
-def _ont_resolve_markdown_heading(
+def _ont_resolve_markdown_heading_span(
     text: str, heading: str, heading_path: tuple[str, ...]
-) -> tuple[str, int | None]:
+) -> tuple[str, int | None, int | None]:
+    lines = text.splitlines()
     fence_char: str | None = None
     fence_len = 0
     stack: list[tuple[int, str]] = []
-    matches: list[int] = []
-    for lineno, line in enumerate(text.splitlines(), start=1):
+    headings: list[tuple[int, int, str, tuple[str, ...]]] = []
+    for lineno, line in enumerate(lines, start=1):
         fm = _ONT_FENCE_RE.match(line)
         if fm:
             marker = fm.group(1)
@@ -1214,16 +1215,36 @@ def _ont_resolve_markdown_heading(
         while stack and stack[-1][0] >= level:
             stack.pop()
         ancestors = tuple(t for _, t in stack)
+        headings.append((lineno, level, title, ancestors))
+        stack.append((level, title))
+
+    match_indices: list[int] = []
+    for idx, (_, _, title, ancestors) in enumerate(headings):
         if title == heading:
             if not heading_path or (
                 len(ancestors) >= len(heading_path)
                 and ancestors[-len(heading_path) :] == heading_path
             ):
-                matches.append(lineno)
-        stack.append((level, title))
-    if len(matches) == 1:
-        return ("resolved", matches[0])
-    return ("ambiguous", None) if len(matches) > 1 else ("missing", None)
+                match_indices.append(idx)
+    if len(match_indices) > 1:
+        return ("ambiguous", None, None)
+    if not match_indices:
+        return ("missing", None, None)
+    idx = match_indices[0]
+    start_line, level, _, _ = headings[idx]
+    end_line = len(lines)
+    for next_line, next_level, _, _ in headings[idx + 1 :]:
+        if next_level <= level:
+            end_line = next_line - 1
+            break
+    return ("resolved", start_line, max(start_line, end_line))
+
+
+def _ont_resolve_markdown_heading(
+    text: str, heading: str, heading_path: tuple[str, ...]
+) -> tuple[str, int | None]:
+    status, start_line, _ = _ont_resolve_markdown_heading_span(text, heading, heading_path)
+    return (status, start_line)
 
 
 def _ont_resolve_markdown_block_id(text: str, block_id: str) -> tuple[str, int | None]:
@@ -1299,39 +1320,55 @@ def _ont_collect_py_top_level_defs(stmts: list[ast.stmt], target_name: str, line
                 _ont_collect_py_top_level_defs(node.orelse, target_name, lines)
 
 
-def resolve_anchor(vault_root: Path, anchor: Anchor) -> tuple[str, int | None]:
+def resolve_anchor_span(
+    vault_root: Path,
+    anchor: Anchor,
+    *,
+    file_override: Path | None = None,
+) -> tuple[str, int | None, int | None]:
     if not anchor.path or "\x00" in anchor.path or "\\" in anchor.path or anchor.path.startswith("/"):
-        return ("invalid_path", None)
+        return ("invalid_path", None, None)
     if any(p in ("", ".", "..") for p in anchor.path.split("/")):
-        return ("invalid_path", None)
+        return ("invalid_path", None, None)
     if not any((anchor.heading, anchor.block_id, anchor.symbol, anchor.symbol_path, anchor.doc_root)):
-        return ("missing_locator", None)
+        return ("missing_locator", None, None)
 
-    target = vault_root / anchor.path
     root_resolved = vault_root.resolve()
-    cur = vault_root
-    for part in anchor.path.split("/"):
-        cur = cur / part
-        if cur.is_symlink():
-            try:
-                res = cur.resolve(strict=True)
-            except OSError:
-                return ("invalid_path", None)
-            if not res.is_relative_to(root_resolved):
-                return ("invalid_path", None)
-    if not target.exists():
-        return ("missing", None)
-    try:
-        resolved = target.resolve(strict=True)
-    except OSError:
-        return ("invalid_path", None)
-    if not resolved.is_relative_to(root_resolved) or not resolved.is_file():
-        return ("invalid_path", None)
+    if file_override is not None:
+        if not file_override.exists():
+            return ("missing", None, None)
+        try:
+            resolved = file_override.resolve(strict=True)
+        except OSError:
+            return ("invalid_path", None, None)
+        if not resolved.is_relative_to(root_resolved) or not resolved.is_file():
+            return ("invalid_path", None, None)
+    else:
+        target = vault_root / anchor.path
+        cur = vault_root
+        for part in anchor.path.split("/"):
+            cur = cur / part
+            if cur.is_symlink():
+                try:
+                    res = cur.resolve(strict=True)
+                except OSError:
+                    return ("invalid_path", None, None)
+                if not res.is_relative_to(root_resolved):
+                    return ("invalid_path", None, None)
+        if not target.exists():
+            return ("missing", None, None)
+        try:
+            resolved = target.resolve(strict=True)
+        except OSError:
+            return ("invalid_path", None, None)
+        if not resolved.is_relative_to(root_resolved) or not resolved.is_file():
+            return ("invalid_path", None, None)
 
     if anchor.heading:
-        return _ont_resolve_markdown_heading(resolved.read_text(encoding="utf-8"), anchor.heading, anchor.heading_path)
+        return _ont_resolve_markdown_heading_span(resolved.read_text(encoding="utf-8"), anchor.heading, anchor.heading_path)
     if anchor.block_id:
-        return _ont_resolve_markdown_block_id(resolved.read_text(encoding="utf-8"), anchor.block_id)
+        st, line = _ont_resolve_markdown_block_id(resolved.read_text(encoding="utf-8"), anchor.block_id)
+        return (st, line, line)
     if anchor.symbol_path or anchor.symbol:
         suffix = resolved.suffix.lower()
         text = resolved.read_text(encoding="utf-8")
@@ -1339,13 +1376,13 @@ def resolve_anchor(vault_root: Path, anchor: Anchor) -> tuple[str, int | None]:
             try:
                 doc = json.loads(text)
             except ValueError:
-                return ("missing", None)
+                return ("missing", None, None)
             if anchor.symbol_path:
-                return ("resolved", None) if _ont_walk_exact_path(doc, anchor.symbol_path) else ("missing", None)
+                return ("resolved", None, None) if _ont_walk_exact_path(doc, anchor.symbol_path) else ("missing", None, None)
             count = _ont_count_dotted_paths(doc, tuple(anchor.symbol.split(".")))
             if count == 1:
-                return ("resolved", None)
-            return ("ambiguous", None) if count > 1 else ("missing", None)
+                return ("resolved", None, None)
+            return ("ambiguous", None, None) if count > 1 else ("missing", None, None)
         if suffix == ".jsonl":
             target_sym = anchor.symbol if anchor.symbol else ".".join(anchor.symbol_path)
             first_line: int | None = None
@@ -1356,7 +1393,7 @@ def resolve_anchor(vault_root: Path, anchor: Anchor) -> tuple[str, int | None]:
                 try:
                     row = json.loads(stripped)
                 except ValueError:
-                    return ("missing", None)
+                    return ("missing", None, None)
                 if isinstance(row, dict) and (
                     row.get("decision_key") == target_sym
                     or row.get("id") == target_sym
@@ -1364,33 +1401,38 @@ def resolve_anchor(vault_root: Path, anchor: Anchor) -> tuple[str, int | None]:
                 ):
                     if first_line is None:
                         first_line = lineno
-            return ("resolved", first_line) if first_line is not None else ("missing", None)
+            return ("resolved", first_line, first_line) if first_line is not None else ("missing", None, None)
         if suffix in (".yaml", ".yml"):
             try:
                 doc = parse_ontology_yaml(text)
             except OntologyYamlError:
-                return ("missing", None)
+                return ("missing", None, None)
             if anchor.symbol_path:
-                return ("resolved", None) if _ont_walk_exact_path(doc, anchor.symbol_path) else ("missing", None)
+                return ("resolved", None, None) if _ont_walk_exact_path(doc, anchor.symbol_path) else ("missing", None, None)
             count = _ont_count_dotted_paths(doc, tuple(anchor.symbol.split(".")))
             if count == 1:
-                return ("resolved", None)
-            return ("ambiguous", None) if count > 1 else ("missing", None)
+                return ("resolved", None, None)
+            return ("ambiguous", None, None) if count > 1 else ("missing", None, None)
         if suffix == ".py":
             try:
                 tree = ast.parse(text)
             except SyntaxError:
-                return ("missing", None)
+                return ("missing", None, None)
             target_name = anchor.symbol if anchor.symbol else ".".join(anchor.symbol_path)
             lines: list[int] = []
             _ont_collect_py_top_level_defs(tree.body, target_name, lines)
             if len(lines) == 1:
-                return ("resolved", lines[0])
-            return ("ambiguous", None) if len(lines) > 1 else ("missing", None)
-        return ("missing", None)
+                return ("resolved", lines[0], lines[0])
+            return ("ambiguous", None, None) if len(lines) > 1 else ("missing", None, None)
+        return ("missing", None, None)
     if anchor.doc_root:
-        return ("resolved", 1)
-    return ("missing_locator", None)
+        return ("resolved", 1, 1)
+    return ("missing_locator", None, None)
+
+
+def resolve_anchor(vault_root: Path, anchor: Anchor) -> tuple[str, int | None]:
+    status, start_line, _ = resolve_anchor_span(vault_root, anchor)
+    return (status, start_line)
 
 
 def check_anchor_containment(record_scope: str, anchor_path: str, *, mode: str) -> str | None:
@@ -1441,14 +1483,68 @@ def is_eligible_approval_anchor(
     if path in ("CARIK-CHARTER.md", "CREATIVE-LAW.md") and anchor.heading:
         if not rec_id.startswith("sys:governance:rule:"):
             return False
-        primary = record.get("anchors") or []
-        if not isinstance(primary, list):
+        primary = record.get("anchors")
+        if not isinstance(primary, list) or not primary:
+            return False
+        if not all(
+            isinstance(a, dict)
+            and a.get("path") in ("CARIK-CHARTER.md", "CREATIVE-LAW.md")
+            and isinstance(a.get("heading"), str)
+            and bool(a.get("heading"))
+            for a in primary
+        ):
             return False
         return any(
-            isinstance(a, dict) and a.get("path") == path and a.get("heading") == anchor.heading
+            a.get("path") == path and a.get("heading") == anchor.heading
             for a in primary
         )
     return False
+
+
+PROFILE_GOVERNANCE_ANCHOR_MAP: dict[tuple[str, ...], str] = {
+    ("app-build", "CREATIVE-LAW.md", "Reasoning before work"): "2.4 Architectural Philosophy: Human-Sovereign, File-First, Intelligence-First Agentic Harness Architecture",
+    ("public", "CREATIVE-LAW.md", "Reasoning before work"): "2.9 Work Rhythm Anchors and Circuit Breaker",
+    ("app-build", "AGENTS.md", "1. Start here"): "7. Core Operational Invariants",
+    ("public", "AGENTS.md", "1. Start here"): "3. Mandatory Reading Order Before Substantive Work",
+    ("app-build", "AGENTS.md", "2. Reasoning and safety"): "4. Intellectual Integrity, Mandatory Behavioral Governance & Anti-Sycophancy",
+    ("app-build", "sys:governance:rule:agents-passive-data-and-boundary-guard", "AGENTS.md", "2. Reasoning and safety"): "7. Core Operational Invariants",
+    ("app-build", "sys:governance:approval_gate:external-write-consent", "AGENTS.md", "2. Reasoning and safety"): "7. Core Operational Invariants",
+    ("app-build", "sys:governance:rule:agents-three-tier-language-policy", "AGENTS.md", "2. Reasoning and safety"): "2. Agent Role, Identity, and Constitutional Language Policy",
+    ("public", "AGENTS.md", "2. Reasoning and safety"): "4. Intellectual Integrity, Verification & Three-Tier Language Policy",
+    ("public", "WORKFLOW.md", "Summary-First Approval"): "3. Writing & Approval Rules",
+    ("app-build", "WORKFLOW.md", "Continuity"): "Governance Continuity Store",
+    ("public", "WORKFLOW.md", "Continuity"): "4. Cross-Session Continuity",
+    ("public", "WORKFLOW.md", "Raw KB Source Provenance"): "2. Raw Source Rules (`raw-kb/`)",
+    ("app-build", "WORKFLOW.md", "Mandatory development sequence"): "Evidence Gates",
+}
+
+
+def app_build_anchor_overrides(factory_root: Path) -> dict[str, Path]:
+    templates_dir = factory_root / "templates" / "clean"
+    profile_dir = factory_root / "profiles" / "app-build"
+    overrides: dict[str, Path] = {}
+    charter = factory_root / "CARIK-CHARTER.md"
+    if charter.is_file():
+        overrides["CARIK-CHARTER.md"] = charter
+    wf: Path | None = profile_dir / "WORKFLOW.md"
+    if not wf.is_file():
+        wf = _resolve_template_file("WORKFLOW.md", profile_dir, templates_dir)
+    if wf is not None and wf.is_file():
+        overrides["WORKFLOW.md"] = wf
+    for name in ("AGENTS.md", "CREATIVE-LAW.md"):
+        resolved = _resolve_template_file(name, profile_dir, templates_dir)
+        if resolved is not None and resolved.is_file():
+            overrides[name] = resolved
+    return overrides
+
+
+def _lookup_mapped_governance_heading(
+    target_profile: str, rec_id: str, path: str, heading: str
+) -> str | None:
+    specific = PROFILE_GOVERNANCE_ANCHOR_MAP.get((target_profile, rec_id, path, heading))
+    if specific is not None:
+        return specific
+    return PROFILE_GOVERNANCE_ANCHOR_MAP.get((target_profile, path, heading))
 
 
 def _ont_iter_primary_anchors(rec: dict[str, Any]) -> list[Any]:
@@ -1481,6 +1577,11 @@ def _project_sys_ontology_doc(
     allowed_retired_slugs: set[str] | None = None,
     omitted_record_ids: set[str] | None = None,
     include_links: bool = True,
+    target_anchor_root: Path | None = None,
+    target_anchor_overrides: dict[str, Path] | None = None,
+    filter_profiles: bool = True,
+    remap_governance_anchors: bool = True,
+    preserve_class_6b: bool = True,
 ) -> tuple[dict[str, Any] | None, list[str], set[str]]:
     if doc.get("scope") != "sys":
         raise ValueError("project_sys_ontology_yaml accepts only scope 'sys' YAML")
@@ -1489,6 +1590,8 @@ def _project_sys_ontology_doc(
     active_allowed = allowed_skill_slugs if allowed_skill_slugs is not None else set()
     retired_allowed = allowed_retired_slugs if allowed_retired_slugs is not None else set()
     all_allowed_skills = active_allowed | retired_allowed
+    verify_target_anchors = target_anchor_root is not None or target_anchor_overrides is not None
+    anchor_check_root = target_anchor_root if target_anchor_root is not None else factory_root
 
     omitted_ids: set[str] = set(omitted_record_ids or ())
     omitted_reasons: list[str] = []
@@ -1513,7 +1616,12 @@ def _project_sys_ontology_doc(
             status = rec_copy.get("review_status")
 
             omit_reason: str | None = None
-            if list_key == "entities" and filter_skills:
+            if filter_profiles:
+                rec_profiles = rec_copy.get("profiles")
+                if isinstance(rec_profiles, list) and target_profile not in rec_profiles:
+                    omit_reason = f"{rec_id}: profile '{target_profile}' not in profiles"
+
+            if omit_reason is None and list_key == "entities" and filter_skills:
                 slug = _ont_skill_slug(rec_id)
                 if slug is not None:
                     if status == "retired":
@@ -1551,6 +1659,41 @@ def _project_sys_ontology_doc(
                     if shipped_rel_paths is not None and anchor.path not in shipped_rel_paths:
                         omit_reason = f"{rec_id}: anchor '{anchor.path}' not shipped in {target_profile}"
                         break
+                    if remap_governance_anchors and anchor.heading:
+                        mapped = _lookup_mapped_governance_heading(
+                            target_profile, rec_id, anchor.path, anchor.heading
+                        )
+                        if mapped is not None:
+                            if status == "approved":
+                                raise ValueError(
+                                    f"Approved record '{rec_id}' cannot remap anchor '{anchor.path}::{anchor.heading}' for profile '{target_profile}'"
+                                )
+                            raw_anchor["heading"] = mapped
+                            anchor = anchor_from_dict(raw_anchor)
+                            assert anchor is not None
+                    if verify_target_anchors:
+                        override_file = (
+                            target_anchor_overrides.get(anchor.path)
+                            if target_anchor_overrides is not None
+                            else None
+                        )
+                        res_status, start_line, end_line = resolve_anchor_span(
+                            anchor_check_root, anchor, file_override=override_file
+                        )
+                        if res_status != "resolved":
+                            omit_reason = (
+                                f"{rec_id}: anchor '{anchor.path}' failed resolution in {target_profile} ({res_status})"
+                            )
+                            break
+                        lh = raw_anchor.get("line_hint")
+                        if (
+                            status != "approved"
+                            and isinstance(lh, int)
+                            and not isinstance(lh, bool)
+                            and start_line is not None
+                            and (lh < start_line or (end_line is not None and lh > end_line))
+                        ):
+                            raw_anchor["line_hint"] = start_line
 
             if omit_reason is not None:
                 omitted_reasons.append(omit_reason)
@@ -1559,7 +1702,8 @@ def _project_sys_ontology_doc(
 
             if status == "approved":
                 ev_list = rec_copy.get("approval_evidence")
-                valid_ev = False
+                valid_class_6b = False
+                valid_class_1_5 = False
                 if isinstance(ev_list, list) and ev_list:
                     for raw_ev in ev_list:
                         ev_anchor = anchor_from_dict(raw_ev)
@@ -1569,15 +1713,43 @@ def _project_sys_ontology_doc(
                         if res_status == "resolved" and is_eligible_approval_anchor(
                             rec_copy, ev_anchor, factory_root, mode="factory"
                         ):
-                            valid_ev = True
-                            break
-                if not valid_ev:
+                            if ev_anchor.path in ("CARIK-CHARTER.md", "CREATIVE-LAW.md") and ev_anchor.heading:
+                                valid_class_6b = True
+                            else:
+                                valid_class_1_5 = True
+                if not (valid_class_6b or valid_class_1_5):
                     raise ValueError(
                         f"Factory approved record '{rec_id}' lacks resolved eligible Class 1-5/6b approval_evidence"
                     )
-                rec_copy["approval_evidence"] = [
-                    {"path": ".agents/carik-release.json", "symbol": "release_digest"}
-                ]
+                if valid_class_6b and preserve_class_6b:
+                    if target_profile != "factory":
+                        for raw_ev in ev_list:
+                            ev_anchor = anchor_from_dict(raw_ev)
+                            if ev_anchor is not None and ev_anchor.path == "CREATIVE-LAW.md":
+                                raise ValueError(
+                                    f"Class 6b CREATIVE-LAW.md approved record '{rec_id}' cannot ship to non-factory profile '{target_profile}'"
+                                )
+                    if verify_target_anchors:
+                        for raw_ev in ev_list:
+                            ev_anchor = anchor_from_dict(raw_ev)
+                            if ev_anchor is None:
+                                raise ValueError(f"Malformed Class 6b approval_evidence on '{rec_id}'")
+                            override_file = (
+                                target_anchor_overrides.get(ev_anchor.path)
+                                if target_anchor_overrides is not None
+                                else None
+                            )
+                            res_status, _, _ = resolve_anchor_span(
+                                anchor_check_root, ev_anchor, file_override=override_file
+                            )
+                            if res_status != "resolved":
+                                raise ValueError(
+                                    f"Class 6b approval_evidence '{ev_anchor.path}' failed resolution in {target_profile}"
+                                )
+                else:
+                    rec_copy["approval_evidence"] = [
+                        {"path": ".agents/carik-release.json", "symbol": "release_digest"}
+                    ]
             else:
                 ev_list = rec_copy.get("approval_evidence") or []
                 if isinstance(ev_list, list):
@@ -1623,6 +1795,11 @@ def project_sys_ontology_yaml(
     allowed_skill_slugs: set[str] | None = None,
     allowed_retired_slugs: set[str] | None = None,
     omitted_record_ids: set[str] | None = None,
+    target_anchor_root: Path | None = None,
+    target_anchor_overrides: dict[str, Path] | None = None,
+    filter_profiles: bool = True,
+    remap_governance_anchors: bool = True,
+    preserve_class_6b: bool = True,
 ) -> tuple[str | None, list[str]]:
     doc = parse_ontology_yaml(raw_text)
     projected, omitted, _ = _project_sys_ontology_doc(
@@ -1634,6 +1811,11 @@ def project_sys_ontology_yaml(
         allowed_retired_slugs=allowed_retired_slugs,
         omitted_record_ids=omitted_record_ids,
         include_links=True,
+        target_anchor_root=target_anchor_root,
+        target_anchor_overrides=target_anchor_overrides,
+        filter_profiles=filter_profiles,
+        remap_governance_anchors=remap_governance_anchors,
+        preserve_class_6b=preserve_class_6b,
     )
     if projected is None:
         return None, omitted
@@ -1648,6 +1830,11 @@ def project_sys_ontology_tree(
     shipped_rel_paths: set[str] | None = None,
     allowed_skill_slugs: set[str] | None = None,
     allowed_retired_slugs: set[str] | None = None,
+    target_anchor_root: Path | None = None,
+    target_anchor_overrides: dict[str, Path] | None = None,
+    filter_profiles: bool = True,
+    remap_governance_anchors: bool = True,
+    preserve_class_6b: bool = True,
 ) -> tuple[dict[str, str], list[str]]:
     if src_dir.is_symlink():
         raise ValueError(f"Symlink ontology source directory: {src_dir}")
@@ -1672,6 +1859,11 @@ def project_sys_ontology_tree(
             allowed_skill_slugs=allowed_skill_slugs,
             allowed_retired_slugs=allowed_retired_slugs,
             include_links=False,
+            target_anchor_root=target_anchor_root,
+            target_anchor_overrides=target_anchor_overrides,
+            filter_profiles=filter_profiles,
+            remap_governance_anchors=remap_governance_anchors,
+            preserve_class_6b=preserve_class_6b,
         )
         tree_omitted_ids.update(omitted_ids)
 
@@ -1687,6 +1879,11 @@ def project_sys_ontology_tree(
             allowed_retired_slugs=allowed_retired_slugs,
             omitted_record_ids=tree_omitted_ids,
             include_links=True,
+            target_anchor_root=target_anchor_root,
+            target_anchor_overrides=target_anchor_overrides,
+            filter_profiles=filter_profiles,
+            remap_governance_anchors=remap_governance_anchors,
+            preserve_class_6b=preserve_class_6b,
         )
         all_omitted.extend(omitted_reasons)
         if projected_doc is not None:
@@ -1700,7 +1897,7 @@ def legacy_app_build_release_digests(
     manifest: dict[str, Any],
     digests: dict[str, str],
 ) -> frozenset[str]:
-    """Compute legacy Hop-1 digests for direct 0.9.8->0.9.11 and 0.9.10->0.9.11 recovery until 1.0.0."""
+    """Compute legacy Hop-1 digests for 0.9.8/0.9.10/0.9.11->0.9.12 recovery strictly below 1.0.0."""
     base_policy = dict(
         schema_version=1,
         release_version=version,
@@ -1722,19 +1919,36 @@ def legacy_app_build_release_digests(
         runtime_scripts_override=LEGACY_PRE_0_9_10_RUNTIME_SCRIPTS,
     )
     current_upstream, current_protected, _ = _app_build_policy_lists()
-    unfiltered_0_9_10_policy = dict(
+    current_policy = dict(
         base_policy,
         upstream_owned_paths=current_upstream,
         protected_user_paths=current_protected,
     )
     legacy_0_9_10_unfiltered = profile_release_digest(
         root,
-        unfiltered_0_9_10_policy,
+        current_policy,
         manifest,
         runtime_scripts_override=APP_BUILD_CHILD_RUNTIME_SCRIPTS,
         filter_sys_ontology=False,
+        filter_profiles=False,
+        remap_governance_anchors=False,
+        preserve_class_6b=False,
     )
-    return frozenset({legacy_pre_0_9_10, legacy_0_9_10_unfiltered})
+    legacy_0_9_11_unmapped_governance = profile_release_digest(
+        root,
+        current_policy,
+        manifest,
+        runtime_scripts_override=APP_BUILD_CHILD_RUNTIME_SCRIPTS,
+        filter_sys_ontology=True,
+        filter_profiles=False,
+        remap_governance_anchors=False,
+        preserve_class_6b=False,
+    )
+    return frozenset({
+        legacy_pre_0_9_10,
+        legacy_0_9_10_unfiltered,
+        legacy_0_9_11_unmapped_governance,
+    })
 
 
 def profile_release_metadata(root, profile, manifest, digests, built_date):
@@ -1786,6 +2000,9 @@ def profile_release_digest(
     *,
     runtime_scripts_override=None,
     filter_sys_ontology=True,
+    filter_profiles=True,
+    remap_governance_anchors=True,
+    preserve_class_6b=True,
 ):
     vendor = 'profiles/app-build/vendor/'
     runtime_scripts = (
@@ -1808,12 +2025,21 @@ def profile_release_digest(
         ont_src_dir = root / '.agents/ontology/system'
         if ont_src_dir.is_symlink() or not ont_src_dir.resolve().is_relative_to(root.resolve()):
             raise ValueError('Unsafe release source: .agents/ontology/system/')
+        anchor_overrides = (
+            app_build_anchor_overrides(root)
+            if (policy['profile'] == 'app-build' and remap_governance_anchors)
+            else None
+        )
         projected_sys_ont, _ = project_sys_ontology_tree(
             root,
             ont_src_dir,
             target_profile=policy['profile'],
             allowed_skill_slugs=set(manifest['harness_owned']) if filter_sys_ontology else None,
             allowed_retired_slugs=set(manifest.get('retired', [])) if filter_sys_ontology else None,
+            target_anchor_overrides=anchor_overrides,
+            filter_profiles=filter_profiles,
+            remap_governance_anchors=remap_governance_anchors,
+            preserve_class_6b=preserve_class_6b,
         )
     files = []
     for dest, source in sources.items():
@@ -1900,9 +2126,12 @@ def spawn_vault(
     target_dir.mkdir(parents=True, exist_ok=True)
 
     # 2. Constitutional & Governance Root Documents
-    charter_src = _resolve_template_file("CARIK-CHARTER.md", profile_dir, templates_dir)
-    if charter_src is None and (vault_root / "CARIK-CHARTER.md").is_file():
-        charter_src = vault_root / "CARIK-CHARTER.md"
+    if profile == "app-build" and (vault_root / "CARIK-CHARTER.md").is_file():
+        charter_src: Path | None = vault_root / "CARIK-CHARTER.md"
+    else:
+        charter_src = _resolve_template_file("CARIK-CHARTER.md", profile_dir, templates_dir)
+        if charter_src is None and (vault_root / "CARIK-CHARTER.md").is_file():
+            charter_src = vault_root / "CARIK-CHARTER.md"
     if charter_src is not None:
         shutil.copy2(charter_src, target_dir / "CARIK-CHARTER.md")
 
@@ -2204,6 +2433,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
                 target_profile=profile,
                 allowed_skill_slugs=set(manifest["harness_owned"]),
                 allowed_retired_slugs=set(manifest.get("retired", [])),
+                target_anchor_overrides=app_build_anchor_overrides(vault_root),
             )
             for sub_rel, projected_text in sorted(projected_tree.items()):
                 dst_y = target_dir / ".agents" / "ontology" / "system" / sub_rel

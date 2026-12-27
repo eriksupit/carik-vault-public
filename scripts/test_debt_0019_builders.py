@@ -88,7 +88,8 @@ class Builders(unittest.TestCase):
         self.assertEqual(digest(package, meta), meta['release_digest'])
         self.assertNotEqual(digest(package, dict(meta, protected_user_paths=['different'])), meta['release_digest'])
         for rel in ('.agents/skills/carik-guided-goal/SKILL.md', 'SCOPE.md', 'AGENTS.md',
-                    '.agents/ontology/system/skills/catalog.yaml'):
+                    '.agents/ontology/system/skills/catalog.yaml',
+                    '.agents/ontology/system/governance/rules.yaml'):
             path = package / rel
             raw = path.read_bytes()
             try:
@@ -104,11 +105,17 @@ class Builders(unittest.TestCase):
             return spawn_vault.profile_release_metadata(root, 'app-build', manifest, digests, '2026-12-18')['release_digest']
         original = identity()
         for rel in ('.agents/skills/carik-guided-goal/SKILL.md', 'profiles/app-build/templates/.agents/Debt.md',
-                    'profiles/app-build/vendor/skills/bro/SKILL.md'):
+                    'profiles/app-build/vendor/skills/bro/SKILL.md',
+                    '.agents/ontology/system/governance/rules.yaml'):
             path = root / rel
             raw = path.read_bytes()
+            if rel.endswith('.yaml'):
+                mutated = raw.replace(b'Keep owner-controlled canon', b'Keep owner-controlled canonical', 1)
+                self.assertNotEqual(mutated, raw, rel)
+            else:
+                mutated = raw + b'\n'
             try:
-                path.write_bytes(raw + b'\n')
+                path.write_bytes(mutated)
                 self.assertNotEqual(identity(), original, rel)
             finally:
                 path.write_bytes(raw)

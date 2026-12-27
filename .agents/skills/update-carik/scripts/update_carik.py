@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from scripts.skill_store import implementation_digest
 from scripts.spawn_vault import (
     APP_BUILD_CHILD_RUNTIME_SCRIPTS,
+    app_build_anchor_overrides,
     legacy_app_build_release_digests,
     profile_release_metadata,
     profile_skills,
@@ -1227,7 +1228,7 @@ def transition(old, new, *, legacy_bootstrap_digests=None):
         if old["release_digest"] == new["release_digest"]:
             return "idempotent-repair"
         if (
-            after >= (0, 9, 10)
+            (0, 9, 10) <= after < (1, 0, 0)
             and new.get("profile") == "app-build"
             and legacy_bootstrap_digests
             and old["release_digest"] in legacy_bootstrap_digests
@@ -1877,6 +1878,7 @@ def _plan(
                 target_profile=release_profile,
                 allowed_skill_slugs=ont_allowed_skills,
                 allowed_retired_slugs=ont_allowed_retired,
+                target_anchor_overrides=app_build_anchor_overrides(release_root),
             )
 
     for root_s, dirnames, filenames in os.walk(release_root, followlinks=False):

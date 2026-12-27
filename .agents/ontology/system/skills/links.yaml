@@ -11,7 +11,7 @@ links:
     evidence:
       - path: ".agents/skills/pane-management/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 15
     approval_evidence: []
 
   - id: sys:skills:link:pane-management-requires-local-shell-exec
@@ -23,7 +23,7 @@ links:
     evidence:
       - path: ".agents/skills/pane-management/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 15
     approval_evidence: []
 
   - id: sys:skills:link:subagents-management-requires-define
@@ -35,7 +35,7 @@ links:
     evidence:
       - path: ".agents/skills/subagents-management/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 21
     approval_evidence: []
 
   - id: sys:skills:link:subagents-management-requires-invoke
@@ -47,7 +47,7 @@ links:
     evidence:
       - path: ".agents/skills/subagents-management/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 17
     approval_evidence: []
 
   - id: sys:skills:link:subagents-management-requires-send-message
@@ -59,7 +59,7 @@ links:
     evidence:
       - path: ".agents/skills/subagents-management/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 17
     approval_evidence: []
 
   - id: sys:skills:link:subagents-management-requires-wait-notify
@@ -71,7 +71,7 @@ links:
     evidence:
       - path: ".agents/skills/subagents-management/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 17
     approval_evidence: []
 
   - id: sys:skills:link:subagents-management-requires-inspect
@@ -83,7 +83,7 @@ links:
     evidence:
       - path: ".agents/skills/subagents-management/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 17
     approval_evidence: []
 
   - id: sys:skills:link:subagents-management-requires-stop-cancel
@@ -95,7 +95,7 @@ links:
     evidence:
       - path: ".agents/skills/subagents-management/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 17
     approval_evidence: []
 
   - id: sys:skills:link:deepseek-runner-requires-python3-runtime
@@ -107,7 +107,7 @@ links:
     evidence:
       - path: ".agents/skills/deepseek-runner/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 15
     approval_evidence: []
 
   - id: sys:skills:link:pdf-ocr-requires-ocr-cli-tools
@@ -119,7 +119,7 @@ links:
     evidence:
       - path: ".agents/skills/pdf-ocr/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 20
     approval_evidence: []
 
   - id: sys:skills:link:pdf-ocr-requires-python3-runtime
@@ -131,7 +131,7 @@ links:
     evidence:
       - path: ".agents/skills/pdf-ocr/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 16
     approval_evidence: []
 
   - id: sys:skills:link:make-pdf-requires-show-visual
@@ -143,7 +143,7 @@ links:
     evidence:
       - path: ".agents/skills/make-pdf/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 17
     approval_evidence: []
 
   - id: sys:skills:link:pdf-ocr-requires-pdf-read
@@ -155,7 +155,7 @@ links:
     evidence:
       - path: ".agents/skills/pdf-ocr/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 15
     approval_evidence: []
 
   - id: sys:skills:link:recommend-requires-confidence
@@ -167,7 +167,7 @@ links:
     evidence:
       - path: ".agents/skills/recommend/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 17
     approval_evidence: []
 
   - id: sys:skills:link:recommend-requires-brave
@@ -179,7 +179,7 @@ links:
     evidence:
       - path: ".agents/skills/recommend/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 18
     approval_evidence: []
 
   - id: sys:skills:link:closing-requires-session-log
@@ -191,7 +191,7 @@ links:
     evidence:
       - path: ".agents/skills/closing/SKILL.md"
         heading: "Procedure"
-        line_hint: 13
+        line_hint: 19
     approval_evidence: []
 
   - id: sys:skills:link:orca-bots-conflicts-pane-management
@@ -204,7 +204,7 @@ links:
     evidence:
       - path: ".agents/skills/orca-bots/SKILL.md"
         heading: "Rules & Boundaries"
-        line_hint: 38
+        line_hint: 40
     approval_evidence: []
 
   - id: sys:skills:link:orca-bots-conflicts-subagents-management
@@ -217,5 +217,5 @@ links:
     evidence:
       - path: ".agents/skills/orca-bots/SKILL.md"
         heading: "Rules & Boundaries"
-        line_hint: 38
+        line_hint: 40
     approval_evidence: []

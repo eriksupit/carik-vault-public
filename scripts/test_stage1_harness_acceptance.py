@@ -66,9 +66,8 @@ def _build_self_contained_vault(tmp_dir: Path) -> Path:
         "work/build/carik-manifest.json",
         (REPO_ROOT / "work/build/carik-manifest.json").read_text(encoding="utf-8"),
     )
-    _write(tmp_dir, "AGENTS.md", "# Agents\n\n## 1. Start here\n\nStart.\n")
-    _write(tmp_dir, "WORKFLOW.md", "# Workflow\n\n## Summary-First Approval\n\nApprove.\n")
-    _write(tmp_dir, "CREATIVE-LAW.md", "# Carik product law\n\n## Product invariants\n\nText.\n")
+    for root_gov in ("CARIK-CHARTER.md", "CREATIVE-LAW.md", "AGENTS.md", "WORKFLOW.md"):
+        _write(tmp_dir, root_gov, (REPO_ROOT / root_gov).read_text(encoding="utf-8"))
     _write(
         tmp_dir,
         ".agents/Debt.md",

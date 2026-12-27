@@ -1778,5 +1778,870 @@ class TestStage2ProjectionAndQueries(unittest.TestCase):
             self.assertNotIn("sqlite3", sys.modules)
 
 
+class TestStage3AndStage2Lows(unittest.TestCase):
+    def test_stage2_l1_evaluate_skill_prerequisites_fail_closed(self) -> None:
+        records = [
+            {
+                "id": "sys:skills:skill:id-prose",
+                "kind": "skill",
+                "name": "id-prose",
+                "review_status": "proposed",
+                "triggers": ["rombak bahasa Indonesia"],
+                "anchors": [{"path": ".agents/skills/id-prose/SKILL.md", "heading": "Purpose"}],
+            },
+            {
+                "id": "sys:skills:skill:anti-translationese",
+                "kind": "skill",
+                "name": "anti-translationese",
+                "review_status": "retired",
+                "replaced_by": "sys:skills:skill:id-prose",
+                "anchors": [{"path": ".agents/skills/manifest.json", "symbol": "retired"}],
+            },
+            {
+                "id": "sys:skills:skill:needs-missing",
+                "kind": "skill",
+                "name": "needs-missing",
+                "review_status": "proposed",
+                "anchors": [{"path": ".agents/skills/id-prose/SKILL.md", "heading": "Purpose"}],
+            },
+            {
+                "id": "sys:skills:link:missing-req",
+                "from": "sys:skills:skill:needs-missing",
+                "relation": "requires",
+                "to": "sys:skills:skill:ghost-skill",
+                "review_status": "proposed",
+                "evidence": [{"path": ".agents/skills/id-prose/SKILL.md", "heading": "Purpose"}],
+            },
+            {
+                "id": "sys:skills:skill:needs-retired",
+                "kind": "skill",
+                "name": "needs-retired",
+                "review_status": "proposed",
+                "anchors": [{"path": ".agents/skills/id-prose/SKILL.md", "heading": "Purpose"}],
+            },
+            {
+                "id": "sys:skills:link:retired-req",
+                "from": "sys:skills:skill:needs-retired",
+                "relation": "requires",
+                "to": "sys:skills:skill:anti-translationese",
+                "review_status": "proposed",
+                "evidence": [{"path": ".agents/skills/id-prose/SKILL.md", "heading": "Purpose"}],
+            },
+        ]
+        unknown = ontology_check.evaluate_skill_prerequisites(records, "sys:skills:skill:nonexistent-xyz")
+        self.assertFalse(unknown["ready"])
+        self.assertEqual(unknown["blocked_reason"], "unknown_skill")
+        self.assertIsNone(unknown.get("replaced_by"))
+
+        retired = ontology_check.evaluate_skill_prerequisites(records, "sys:skills:skill:anti-translationese")
+        self.assertFalse(retired["ready"])
+        self.assertEqual(retired["blocked_reason"], "retired_skill")
+        self.assertEqual(retired.get("replaced_by"), "sys:skills:skill:id-prose")
+
+        trans_missing = ontology_check.evaluate_skill_prerequisites(records, "sys:skills:skill:needs-missing")
+        self.assertFalse(trans_missing["ready"])
+        self.assertEqual(trans_missing["blocked_reason"], "missing_required_skill")
+
+        trans_retired = ontology_check.evaluate_skill_prerequisites(records, "sys:skills:skill:needs-retired")
+        self.assertFalse(trans_retired["ready"])
+        self.assertEqual(trans_retired["blocked_reason"], "retired_required_skill")
+
+    def test_stage2_l2_unresolved_ws_sys_reference_class_b(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(
+                root,
+                ".agents/skills/manifest.json",
+                json.dumps({"harness_owned": {"confidence": {}}, "retired": ["anti-translationese"]}),
+            )
+            _write(root, ".agents/skills/confidence/SKILL.md", "# confidence\n\n## Purpose\n\nCheck.\n")
+            _write(
+                root,
+                ".agents/ontology/system/skills/catalog.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: skills\n"
+                    "scope: sys\n"
+                    "entities:\n"
+                    "  - id: sys:skills:skill:confidence\n"
+                    "    kind: skill\n"
+                    "    name: confidence\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: ".agents/skills/confidence/SKILL.md"\n'
+                    '        heading: "Purpose"\n'
+                    "    approval_evidence: []\n"
+                    "  - id: sys:skills:skill:anti-translationese\n"
+                    "    kind: skill\n"
+                    "    name: anti-translationese\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "retired"\n'
+                    "    replaced_by: sys:skills:skill:confidence\n"
+                    "    anchors:\n"
+                    '      - path: ".agents/skills/manifest.json"\n'
+                    '        symbol: "retired"\n'
+                    "    approval_evidence: []\n"
+                ),
+            )
+            _write(
+                root,
+                ".agents/ontology/workspace/skills/local.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: skills\n"
+                    "scope: ws\n"
+                    "links:\n"
+                    "  - id: ws:skills:link:missing-omitted\n"
+                    "    from: ws:skills:skill:custom\n"
+                    "    relation: requires\n"
+                    "    to: sys:skills:skill:catch-up\n"
+                    "    provenance: observed_event\n"
+                    '    review_status: "proposed"\n'
+                    "    evidence:\n"
+                    '      - path: ".agents/skills/confidence/SKILL.md"\n'
+                    '        heading: "Purpose"\n'
+                    "    approval_evidence: []\n"
+                    "  - id: ws:skills:link:missing-nonexistent\n"
+                    "    from: sys:skills:skill:nonexistent-xyz\n"
+                    "    relation: requires\n"
+                    "    to: sys:skills:skill:confidence\n"
+                    "    provenance: observed_event\n"
+                    '    review_status: "proposed"\n'
+                    "    evidence:\n"
+                    '      - path: ".agents/skills/confidence/SKILL.md"\n'
+                    '        heading: "Purpose"\n'
+                    "    approval_evidence: []\n"
+                    "  - id: ws:skills:link:retired-hit\n"
+                    "    from: ws:skills:skill:custom\n"
+                    "    relation: requires\n"
+                    "    to: sys:skills:skill:anti-translationese\n"
+                    "    provenance: observed_event\n"
+                    '    review_status: "proposed"\n'
+                    "    evidence:\n"
+                    '      - path: ".agents/skills/confidence/SKILL.md"\n'
+                    '        heading: "Purpose"\n'
+                    "    approval_evidence: []\n"
+                    "  - id: ws:skills:link:active-hit\n"
+                    "    from: ws:skills:skill:custom\n"
+                    "    relation: requires\n"
+                    "    to: sys:skills:skill:confidence\n"
+                    "    provenance: observed_event\n"
+                    '    review_status: "proposed"\n'
+                    "    evidence:\n"
+                    '      - path: ".agents/skills/confidence/SKILL.md"\n'
+                    '        heading: "Purpose"\n'
+                    "    approval_evidence: []\n"
+                ),
+            )
+            findings = ontology_check.check_ontology(root, mode="child")
+            self.assertEqual([f for f in findings if f.severity == "C"], [], findings)
+            unresolved = [f for f in findings if f.severity == "B" and f.code == "UNRESOLVED_REFERENCE"]
+            retired = [f for f in findings if f.severity == "B" and f.code == "RETIRED_REFERENCE"]
+            self.assertEqual(
+                {f.record_id for f in unresolved},
+                {"ws:skills:link:missing-omitted", "ws:skills:link:missing-nonexistent"},
+                findings,
+            )
+            self.assertEqual({f.record_id for f in retired}, {"ws:skills:link:retired-hit"}, findings)
+            self.assertNotIn("ws:skills:link:active-hit", {f.record_id for f in findings})
+
+    def test_stage2_l5_section_span_stale_line_hint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            skill_md = "\n".join(
+                [
+                    "---",
+                    "name: demo-skill",
+                    "description: Demo",
+                    "---",
+                    "",
+                    "# demo-skill",
+                    "",
+                    "## Purpose",
+                    "",
+                    "Purpose line.",
+                    "",
+                    "## Procedure",
+                    "",
+                    "1. Step one.",
+                    "2. Binding step line 15.",
+                    "3. Step three.",
+                    "",
+                    "## Rules & Boundaries",
+                    "",
+                    "Boundary line 20.",
+                ]
+            ) + "\n"
+            _write(root, ".agents/skills/demo-skill/SKILL.md", skill_md)
+            _write(
+                root,
+                ".agents/ontology/system/skills/span.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: skills\n"
+                    "scope: sys\n"
+                    "entities:\n"
+                    "  - id: sys:skills:skill:in-span\n"
+                    "    kind: skill\n"
+                    "    name: in-span\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: ".agents/skills/demo-skill/SKILL.md"\n'
+                    '        heading: "Procedure"\n'
+                    "        line_hint: 15\n"
+                    "    approval_evidence: []\n"
+                    "  - id: sys:skills:skill:above-span\n"
+                    "    kind: skill\n"
+                    "    name: above-span\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: ".agents/skills/demo-skill/SKILL.md"\n'
+                    '        heading: "Procedure"\n'
+                    "        line_hint: 5\n"
+                    "    approval_evidence: []\n"
+                    "  - id: sys:skills:skill:below-span\n"
+                    "    kind: skill\n"
+                    "    name: below-span\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: ".agents/skills/demo-skill/SKILL.md"\n'
+                    '        heading: "Procedure"\n'
+                    "        line_hint: 20\n"
+                    "    approval_evidence: []\n"
+                ),
+            )
+            findings = ontology_check.check_ontology(root, mode="factory")
+            self.assertEqual([f for f in findings if f.severity == "C"], [], findings)
+            stale_ids = {f.record_id for f in findings if f.severity == "B" and f.code == "STALE_LINE_HINT"}
+            self.assertNotIn("sys:skills:skill:in-span", stale_ids)
+            self.assertEqual(stale_ids, {"sys:skills:skill:above-span", "sys:skills:skill:below-span"})
+
+    def test_stage3_med1_owner_file_diverged_vs_anchor_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(root, "CARIK-CHARTER.md", "# Charter\n\n## File-Over-App\n\nPhysical files are authoritative.\n")
+            _write(root, "AGENTS.md", "# Agents\n\n## Custom Team Heading\n\nRenamed by owner.\n")
+            _write(root, "CREATIVE-LAW.md", "# Law\n\n## Custom Philosophy Heading\n\nRenamed by owner.\n")
+            _write(
+                root,
+                ".agents/carik-release.json",
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "profile": "app-build",
+                        "release_version": "0.9.12",
+                        "release_digest": "a" * 64,
+                        "protected_user_paths": ["AGENTS.md", "WORKFLOW.md", "CREATIVE-LAW.md"],
+                    }
+                ),
+            )
+            _write(
+                root,
+                ".agents/ontology/system/governance/rules.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: governance\n"
+                    "scope: sys\n"
+                    "entities:\n"
+                    "  - id: sys:governance:rule:charter-file-over-app\n"
+                    "    kind: rule\n"
+                    "    name: File-Over-App\n"
+                    "    provenance: owner_statement\n"
+                    '    review_status: "approved"\n'
+                    "    anchors:\n"
+                    '      - path: "CARIK-CHARTER.md"\n'
+                    '        heading: "File-Over-App"\n'
+                    "    approval_evidence:\n"
+                    '      - path: "CARIK-CHARTER.md"\n'
+                    '        heading: "File-Over-App"\n'
+                    "  - id: sys:governance:rule:agents-diverged\n"
+                    "    kind: rule\n"
+                    "    name: Agents Diverged\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: "AGENTS.md"\n'
+                    '        heading: "4. Intellectual Integrity"\n'
+                    "    approval_evidence: []\n"
+                    "  - id: sys:governance:approval_gate:law-diverged\n"
+                    "    kind: approval_gate\n"
+                    "    name: Law Diverged\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: "CREATIVE-LAW.md"\n'
+                    '        heading: "2.4 Architectural Philosophy"\n'
+                    "    approval_evidence: []\n"
+                ),
+            )
+            findings = ontology_check.check_ontology(root, mode="child")
+            self.assertEqual([f for f in findings if f.severity == "C"], [], findings)
+            diverged = [f for f in findings if f.severity == "B" and f.code == "OWNER_FILE_DIVERGED"]
+            self.assertEqual(
+                {f.record_id for f in diverged},
+                {"sys:governance:rule:agents-diverged", "sys:governance:approval_gate:law-diverged"},
+                findings,
+            )
+
+            records = ontology_check.load_ontology_records(root)
+            ev_report = ontology_check.inspect_record_evidence(records, root, mode="child")
+            by_id = {r["id"]: r for r in ev_report["records"]}
+            self.assertEqual(by_id["sys:governance:rule:agents-diverged"]["derived_status"], "unverified")
+            self.assertFalse(by_id["sys:governance:rule:agents-diverged"]["e3_eligible"])
+            self.assertEqual(by_id["sys:governance:approval_gate:law-diverged"]["derived_status"], "unverified")
+            self.assertFalse(by_id["sys:governance:approval_gate:law-diverged"]["e3_eligible"])
+            self.assertEqual(by_id["sys:governance:rule:charter-file-over-app"]["derived_status"], "verified")
+            self.assertTrue(by_id["sys:governance:rule:charter-file-over-app"]["e3_eligible"])
+
+            _write(root, "CARIK-CHARTER.md", "# Charter\n\n## Broken Charter Heading\n\nBroken.\n")
+            broken_findings = ontology_check.check_ontology(root, mode="child")
+            self.assertTrue(
+                any(
+                    f.severity == "C"
+                    and f.code == "ANCHOR_MISSING"
+                    and f.record_id == "sys:governance:rule:charter-file-over-app"
+                    for f in broken_findings
+                ),
+                broken_findings,
+            )
+
+    def test_stage3_class6b_non_laundering_zero_approved_remap_and_placeholders(self) -> None:
+        from scripts import spawn_vault
+
+        anchor_map = getattr(spawn_vault, "PROFILE_GOVERNANCE_ANCHOR_MAP", None)
+        self.assertIsInstance(anchor_map, dict)
+        assert isinstance(anchor_map, dict)
+        for key, mapped_heading in anchor_map.items():
+            self.assertNotIn("{{", str(mapped_heading), f"Placeholder in mapped heading for {key}")
+            self.assertNotIn("}}", str(mapped_heading), f"Placeholder in mapped heading for {key}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(root, "CARIK-CHARTER.md", "# Charter\n\n## File-Over-App\n\nPhysical files are authoritative.\n")
+            _write(root, "AGENTS.md", "# Agents\n\n## 1. Start here\n\nStart.\n")
+            _write(root, "docs/design/2026-12-27-demo.md", "# Demo\n\n## Update History\n\n- Approved\n")
+            _write(
+                root,
+                ".agents/ontology/system/governance/smuggle.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: governance\n"
+                    "scope: sys\n"
+                    "entities:\n"
+                    "  - id: sys:governance:rule:smuggled\n"
+                    "    kind: rule\n"
+                    "    name: Smuggled\n"
+                    "    provenance: owner_statement\n"
+                    '    review_status: "approved"\n'
+                    "    anchors:\n"
+                    '      - path: "CARIK-CHARTER.md"\n'
+                    '        heading: "File-Over-App"\n'
+                    '      - path: "AGENTS.md"\n'
+                    '        heading: "1. Start here"\n'
+                    "    approval_evidence:\n"
+                    '      - path: "CARIK-CHARTER.md"\n'
+                    '        heading: "File-Over-App"\n'
+                ),
+            )
+            smuggle_findings = ontology_check.check_ontology(root, mode="factory")
+            self.assertTrue(
+                any(
+                    f.severity == "C"
+                    and f.code == "INELIGIBLE_APPROVAL_EVIDENCE"
+                    and f.record_id == "sys:governance:rule:smuggled"
+                    for f in smuggle_findings
+                ),
+                smuggle_findings,
+            )
+
+            charter_raw = (
+                "schema_version: 1\n"
+                "domain: governance\n"
+                "scope: sys\n"
+                "entities:\n"
+                "  - id: sys:governance:rule:charter-file-over-app\n"
+                "    kind: rule\n"
+                "    name: File-Over-App\n"
+                "    profiles:\n"
+                "      - factory\n"
+                "      - app-build\n"
+                "      - public\n"
+                "    provenance: owner_statement\n"
+                '    review_status: "approved"\n'
+                "    anchors:\n"
+                '      - path: "CARIK-CHARTER.md"\n'
+                '        heading: "File-Over-App"\n'
+                "        line_hint: 3\n"
+                "    approval_evidence:\n"
+                '      - path: "CARIK-CHARTER.md"\n'
+                '        heading: "File-Over-App"\n'
+                "        line_hint: 3\n"
+                "  - id: sys:governance:rule:factory-only\n"
+                "    kind: rule\n"
+                "    name: Factory Only\n"
+                "    profiles:\n"
+                "      - factory\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    anchors:\n"
+                '      - path: "AGENTS.md"\n'
+                '        heading: "1. Start here"\n'
+                "    approval_evidence: []\n"
+                "  - id: sys:skills:skill:class1-approved\n"
+                "    kind: skill\n"
+                "    name: Class 1 Approved\n"
+                "    provenance: owner_statement\n"
+                '    review_status: "approved"\n'
+                "    anchors:\n"
+                '      - path: ".agents/skills/harness-aware/references/demo.md"\n'
+                '        heading: "Official Capabilities & Carik Parity"\n'
+                "    approval_evidence:\n"
+                '      - path: "docs/design/2026-12-27-demo.md"\n'
+                '        heading: "Update History"\n'
+                "links:\n"
+                "  - id: sys:governance:link:factory-only-link\n"
+                "    from: sys:governance:rule:factory-only\n"
+                "    relation: requires\n"
+                "    to: sys:skills:skill:class1-approved\n"
+                "    provenance: agent_inference\n"
+                '    review_status: "proposed"\n'
+                "    evidence:\n"
+                '      - path: "AGENTS.md"\n'
+                '        heading: "1. Start here"\n'
+                "    approval_evidence: []\n"
+            )
+            proj_text, _ = spawn_vault.project_sys_ontology_yaml(
+                charter_raw, root, target_profile="app-build"
+            )
+            self.assertIsNotNone(proj_text)
+            assert proj_text is not None
+            f_doc = ontology_check.parse_ontology_yaml(charter_raw)
+            c_doc = ontology_check.parse_ontology_yaml(proj_text)
+            f_by_id = {e["id"]: e for e in f_doc["entities"]}
+            c_by_id = {e["id"]: e for e in c_doc["entities"]}
+            self.assertEqual(
+                c_by_id["sys:governance:rule:charter-file-over-app"],
+                f_by_id["sys:governance:rule:charter-file-over-app"],
+            )
+            self.assertNotIn("sys:governance:rule:factory-only", c_by_id)
+            self.assertEqual(c_doc.get("links", []), [])
+            self.assertEqual(
+                c_by_id["sys:skills:skill:class1-approved"]["approval_evidence"],
+                [{"path": ".agents/carik-release.json", "symbol": "release_digest"}],
+            )
+
+            remap_approved_raw = (
+                "schema_version: 1\n"
+                "domain: governance\n"
+                "scope: sys\n"
+                "entities:\n"
+                "  - id: sys:governance:rule:agents-bootstrap-reading-order\n"
+                "    kind: rule\n"
+                "    name: Remapped Approved\n"
+                "    provenance: owner_statement\n"
+                '    review_status: "approved"\n'
+                "    anchors:\n"
+                '      - path: "AGENTS.md"\n'
+                '        heading: "1. Start here"\n'
+                "    approval_evidence:\n"
+                '      - path: "docs/design/2026-12-27-demo.md"\n'
+                '        heading: "Update History"\n'
+            )
+            with self.assertRaises(ValueError):
+                spawn_vault.project_sys_ontology_yaml(
+                    remap_approved_raw, root, target_profile="app-build"
+                )
+
+    def test_stage3_queries_tc_x1_x2_x3_and_no_sqlite3(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(root, "AGENTS.md", "# Agents\n\n## 2. Reasoning and safety\n\nUse confidence.\n")
+            _write(root, "CREATIVE-LAW.md", "# Law\n\n## Reasoning before work\n\nRequire confidence.\n")
+            _write(root, "docs/design/2026-12-27-demo.md", "# Demo\n\n## Update History\n\n- Approved\n")
+            _write(root, "notes/meeting-minutes/2026-12-20-dec.md", "# Dec\n\n## Final Decisions\n\n- A & C\n")
+            _write(root, "notes/meeting-minutes/2026-12-28-dec.md", "# Dec\n\n## Final Decisions\n\n- B & D\n")
+            _write(root, "notes/ambig.md", "# A\n\n## Dup\n\nx\n\n## Dup\n\ny\n")
+
+            records = [
+                {
+                    "id": "sys:governance:rule:r1",
+                    "kind": "rule",
+                    "name": "R1",
+                    "review_status": "approved",
+                    "anchors": [{"path": "AGENTS.md", "heading": "2. Reasoning and safety"}],
+                    "approval_evidence": [{"path": "docs/design/2026-12-27-demo.md", "heading": "Update History"}],
+                    "_source_file": ".agents/ontology/system/governance/rules.yaml",
+                },
+                {
+                    "id": "sys:governance:rule:r2",
+                    "kind": "rule",
+                    "name": "R2",
+                    "review_status": "approved",
+                    "anchors": [{"path": "CREATIVE-LAW.md", "heading": "Reasoning before work"}],
+                    "approval_evidence": [{"path": "CREATIVE-LAW.md", "heading": "Reasoning before work"}],
+                    "_source_file": ".agents/ontology/system/governance/rules.yaml",
+                },
+                {
+                    "id": "sys:governance:link:l1",
+                    "from": "sys:governance:rule:r1",
+                    "relation": "requires",
+                    "to": "sys:skills:skill:confidence",
+                    "review_status": "approved",
+                    "evidence": [{"path": "AGENTS.md", "heading": "2. Reasoning and safety"}],
+                    "approval_evidence": [{"path": "docs/design/2026-12-27-demo.md", "heading": "Update History"}],
+                    "_source_file": ".agents/ontology/system/governance/links.yaml",
+                },
+                {
+                    "id": "sys:governance:link:l1-dup",
+                    "from": "sys:governance:rule:r1",
+                    "relation": "constrains",
+                    "to": "sys:skills:skill:confidence",
+                    "review_status": "approved",
+                    "evidence": [{"path": "AGENTS.md", "heading": "2. Reasoning and safety"}],
+                    "approval_evidence": [{"path": "docs/design/2026-12-27-demo.md", "heading": "Update History"}],
+                    "_source_file": ".agents/ontology/system/governance/links.yaml",
+                },
+                {
+                    "id": "ws:governance:link:prose-cite",
+                    "from": "ws:project:note:memo",
+                    "relation": "cites",
+                    "to": "sys:skills:skill:confidence",
+                    "review_status": "approved",
+                    "evidence": [{"path": "AGENTS.md", "heading": "2. Reasoning and safety"}],
+                    "approval_evidence": [{"path": "docs/design/2026-12-27-demo.md", "heading": "Update History"}],
+                    "_source_file": ".agents/ontology/workspace/notes.yaml",
+                },
+                {
+                    "id": "sys:governance:link:prop",
+                    "from": "sys:governance:rule:r2",
+                    "relation": "requires",
+                    "to": "sys:skills:skill:confidence",
+                    "review_status": "proposed",
+                    "evidence": [{"path": "CREATIVE-LAW.md", "heading": "Reasoning before work"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/system/governance/links.yaml",
+                },
+                {
+                    "id": "ws:governance:link:broken-appr",
+                    "from": "sys:governance:rule:r2",
+                    "relation": "requires",
+                    "to": "sys:skills:skill:confidence",
+                    "review_status": "approved",
+                    "evidence": [{"path": "CREATIVE-LAW.md", "heading": "Reasoning before work"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/bad.yaml",
+                },
+            ]
+            impact = ontology_check.analyze_impact(
+                records, "sys:skills:skill:confidence", vault_root=root, mode="factory"
+            )
+            self.assertEqual(impact["approved_from_ids"], ["sys:governance:rule:r1"])
+            self.assertEqual(impact["approved_unique_from_count"], 1)
+            self.assertEqual(impact["metric_active_rules_requiring_skill"], 1)
+            self.assertEqual([e["id"] for e in impact["excluded_non_dependency_links"]], ["ws:governance:link:prose-cite"])
+            self.assertEqual([e["id"] for e in impact["proposed_links"]], ["sys:governance:link:prop"])
+            self.assertEqual([e["id"] for e in impact["unverified_links"]], ["ws:governance:link:broken-appr"])
+
+            ev_records = [
+                {
+                    "id": "ws:governance:rule:missing-file",
+                    "kind": "rule",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "notes/deleted.md", "heading": "Gone"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/ev.yaml",
+                },
+                {
+                    "id": "ws:governance:rule:ambig",
+                    "kind": "rule",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "notes/ambig.md", "heading": "Dup"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/ev.yaml",
+                },
+                {
+                    "id": "ws:governance:rule:inelig",
+                    "kind": "rule",
+                    "review_status": "approved",
+                    "anchors": [{"path": "AGENTS.md", "heading": "2. Reasoning and safety"}],
+                    "approval_evidence": [{"path": "AGENTS.md", "heading": "2. Reasoning and safety"}],
+                    "_source_file": ".agents/ontology/workspace/ev.yaml",
+                },
+            ]
+            ev_res = ontology_check.inspect_record_evidence(ev_records, root, mode="factory")
+            self.assertEqual(ev_res["records_deleted"], 0)
+            for item in ev_res["records"]:
+                self.assertEqual(item["derived_status"], "unverified")
+                self.assertFalse(item["e3_eligible"])
+                self.assertFalse(item["approved_effective"])
+                self.assertTrue(item["broken_anchors"])
+
+            dec_records = [
+                {
+                    "id": "ws:governance:rule:dec-a",
+                    "kind": "rule",
+                    "date": "2026-12-20",
+                    "review_status": "superseded",
+                    "superseded_by": "ws:governance:rule:dec-b",
+                    "anchors": [{"path": "notes/meeting-minutes/2026-12-20-dec.md", "heading": "Final Decisions"}],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-12-20-dec.md", "heading": "Final Decisions"}],
+                },
+                {
+                    "id": "ws:governance:rule:dec-b",
+                    "kind": "rule",
+                    "date": "2026-12-28",
+                    "review_status": "approved",
+                    "supersedes": ["ws:governance:rule:dec-a"],
+                    "anchors": [{"path": "notes/meeting-minutes/2026-12-28-dec.md", "heading": "Final Decisions"}],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-12-28-dec.md", "heading": "Final Decisions"}],
+                },
+                {
+                    "id": "ws:governance:rule:dec-c",
+                    "kind": "rule",
+                    "date": "2026-12-20",
+                    "review_status": "approved",
+                    "anchors": [{"path": "notes/meeting-minutes/2026-12-20-dec.md", "heading": "Final Decisions"}],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-12-20-dec.md", "heading": "Final Decisions"}],
+                },
+                {
+                    "id": "ws:governance:rule:dec-d",
+                    "kind": "rule",
+                    "date": "2026-12-28",
+                    "review_status": "approved",
+                    "anchors": [{"path": "notes/meeting-minutes/2026-12-28-dec.md", "heading": "Final Decisions"}],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-12-28-dec.md", "heading": "Final Decisions"}],
+                },
+                {
+                    "id": "ws:governance:link:c-conflicts-d",
+                    "from": "ws:governance:rule:dec-c",
+                    "relation": "conflicts_with",
+                    "to": "ws:governance:rule:dec-d",
+                    "review_status": "approved",
+                    "evidence": [{"path": "notes/meeting-minutes/2026-12-28-dec.md", "heading": "Final Decisions"}],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-12-28-dec.md", "heading": "Final Decisions"}],
+                },
+                {
+                    "id": "ws:governance:rule:dec-unapproved-sup",
+                    "kind": "rule",
+                    "date": "2026-12-28",
+                    "review_status": "proposed",
+                    "supersedes": ["ws:governance:rule:dec-c"],
+                    "anchors": [{"path": "notes/meeting-minutes/2026-12-28-dec.md", "heading": "Final Decisions"}],
+                    "approval_evidence": [],
+                },
+            ]
+            dec_res = ontology_check.evaluate_decision_status(dec_records, vault_root=root, mode="factory")
+            self.assertEqual(dec_res["decisions"]["ws:governance:rule:dec-b"]["effective_status"], "active")
+            self.assertEqual(dec_res["decisions"]["ws:governance:rule:dec-a"]["effective_status"], "superseded")
+            self.assertTrue(dec_res["has_unresolved_conflicts"])
+            self.assertIsNone(dec_res["winner"])
+            self.assertFalse(dec_res["tie_broken_by_date"])
+            self.assertTrue(dec_res["hold_for_owner"])
+            self.assertEqual(len(dec_res["unresolved_conflicts"]), 1)
+            self.assertTrue(dec_res["invalid_supersessions"])
+            self.assertNotIn("sqlite3", sys.modules)
+
+    def test_r2_med1_approved_child_record_on_missing_creative_law_is_class_c(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(root, "CARIK-CHARTER.md", "# Charter\n\n## File-Over-App\n\nPhysical files are authoritative.\n")
+            _write(root, "CREATIVE-LAW.md", "# Project Law\n\n## 3. Product Invariants\n\nChild law.\n")
+            _write(
+                root,
+                ".agents/carik-release.json",
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "profile": "app-build",
+                        "release_version": "0.9.12",
+                        "release_digest": "a" * 64,
+                        "protected_user_paths": ["AGENTS.md", "WORKFLOW.md", "CREATIVE-LAW.md"],
+                    }
+                ),
+            )
+            _write(
+                root,
+                ".agents/ontology/system/governance/rules.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: governance\n"
+                    "scope: sys\n"
+                    "entities:\n"
+                    "  - id: sys:governance:rule:creative-law-product-invariants\n"
+                    "    kind: rule\n"
+                    "    name: Laundered Creative Law\n"
+                    "    provenance: owner_statement\n"
+                    '    review_status: "approved"\n'
+                    "    anchors:\n"
+                    '      - path: "CREATIVE-LAW.md"\n'
+                    '        heading: "Product invariants"\n'
+                    "    approval_evidence:\n"
+                    '      - path: ".agents/carik-release.json"\n'
+                    '        symbol: "release_digest"\n'
+                    "  - id: sys:governance:approval_gate:goal-contract\n"
+                    "    kind: approval_gate\n"
+                    "    name: Proposed Diverged Law Gate\n"
+                    "    provenance: agent_inference\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: "CREATIVE-LAW.md"\n'
+                    '        heading: "2.4 Architectural Philosophy"\n'
+                    "    approval_evidence: []\n"
+                ),
+            )
+            findings = ontology_check.check_ontology(root, mode="child")
+            class_c = [f for f in findings if f.severity == "C"]
+            class_b = [f for f in findings if f.severity == "B"]
+            self.assertTrue(
+                any(
+                    f.code == "ANCHOR_MISSING"
+                    and f.record_id == "sys:governance:rule:creative-law-product-invariants"
+                    for f in class_c
+                ),
+                findings,
+            )
+            self.assertFalse(
+                any(
+                    f.code == "OWNER_FILE_DIVERGED"
+                    and f.record_id == "sys:governance:rule:creative-law-product-invariants"
+                    for f in class_b
+                ),
+                findings,
+            )
+            self.assertTrue(
+                any(
+                    f.code == "OWNER_FILE_DIVERGED"
+                    and f.record_id == "sys:governance:approval_gate:goal-contract"
+                    for f in class_b
+                ),
+                findings,
+            )
+            ev = ontology_check.inspect_record_evidence(
+                ontology_check.load_ontology_records(root), root, mode="child"
+            )
+            by_id = {r["id"]: r for r in ev["records"]}
+            self.assertEqual(
+                by_id["sys:governance:rule:creative-law-product-invariants"]["broken_anchors"][0]["status"],
+                "missing",
+            )
+            self.assertEqual(
+                by_id["sys:governance:approval_gate:goal-contract"]["broken_anchors"][0]["status"],
+                "owner_file_diverged",
+            )
+
+    def test_r2_low1_queries_fail_closed_without_vault_root(self) -> None:
+        records = [
+            {
+                "id": "sys:governance:rule:fake-approved",
+                "kind": "rule",
+                "name": "Fake Approved",
+                "date": "2026-12-28",
+                "review_status": "approved",
+                "anchors": [],
+                "approval_evidence": [{"path": "notes/meeting-minutes/missing.md", "heading": "Final Decisions"}],
+                "supersedes": ["sys:governance:rule:old-dec"],
+            },
+            {
+                "id": "sys:governance:rule:old-dec",
+                "kind": "rule",
+                "name": "Old Decision",
+                "date": "2026-12-20",
+                "review_status": "superseded",
+                "superseded_by": "sys:governance:rule:fake-approved",
+                "anchors": [],
+                "approval_evidence": [],
+            },
+            {
+                "id": "sys:governance:link:fake-requires-confidence",
+                "from": "sys:governance:rule:fake-approved",
+                "relation": "requires",
+                "to": "sys:skills:skill:confidence",
+                "review_status": "approved",
+                "evidence": [],
+                "approval_evidence": [],
+            },
+        ]
+        impact = ontology_check.analyze_impact(records, "sys:skills:skill:confidence")
+        self.assertEqual(impact["approved_from_ids"], [])
+        self.assertEqual(impact["approved_unique_from_count"], 0)
+        self.assertEqual(impact["metric_active_rules_requiring_skill"], 0)
+        self.assertEqual(len(impact["unverified_links"]), 1)
+        self.assertEqual(impact["unverified_links"][0]["derived_status"], "unchecked")
+        self.assertFalse(impact["unverified_links"][0]["e3_eligible"])
+
+        dec_res = ontology_check.evaluate_decision_status(records)
+        self.assertEqual(dec_res["verified_supersessions"], [])
+        self.assertEqual(dec_res["decisions"]["sys:governance:rule:fake-approved"]["effective_status"], "unchecked")
+        self.assertFalse(dec_res["decisions"]["sys:governance:rule:fake-approved"]["e3_eligible"])
+
+    def test_r2_low2_projection_rejects_creative_law_class6b_in_child_profile(self) -> None:
+        from scripts import spawn_vault
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(root, "CREATIVE-LAW.md", "# Law\n\n## Product invariants\n\nFactory product law.\n")
+            raw = (
+                "schema_version: 1\n"
+                "domain: governance\n"
+                "scope: sys\n"
+                "entities:\n"
+                "  - id: sys:governance:rule:creative-law-leak\n"
+                "    kind: rule\n"
+                "    name: Creative Law Leak\n"
+                "    provenance: owner_statement\n"
+                '    review_status: "approved"\n'
+                "    anchors:\n"
+                '      - path: "CREATIVE-LAW.md"\n'
+                '        heading: "Product invariants"\n'
+                "    approval_evidence:\n"
+                '      - path: "CREATIVE-LAW.md"\n'
+                '        heading: "Product invariants"\n'
+            )
+            with self.assertRaises(ValueError):
+                spawn_vault.project_sys_ontology_yaml(raw, root, target_profile="app-build")
+            with self.assertRaises(ValueError):
+                spawn_vault.project_sys_ontology_yaml(raw, root, target_profile="public")
+
+    def test_r2_low4_evaluate_skill_prerequisites_rejects_non_skill_ids(self) -> None:
+        records = [
+            {
+                "id": "sys:governance:rule:charter-file-over-app",
+                "kind": "rule",
+                "name": "File-Over-App Constitutional Rule",
+                "review_status": "approved",
+                "anchors": [{"path": "CARIK-CHARTER.md", "heading": "File-Over-App"}],
+            },
+            {
+                "id": "sys:harness:capability:os-sandbox-exec",
+                "kind": "capability",
+                "name": "os-sandbox-exec",
+                "review_status": "proposed",
+                "anchors": [{"path": "AGENTS.md", "heading": "1. Start here"}],
+            },
+        ]
+        res_rule = ontology_check.evaluate_skill_prerequisites(
+            records, "sys:governance:rule:charter-file-over-app"
+        )
+        self.assertFalse(res_rule["ready"])
+        self.assertEqual(res_rule["blocked_reason"], "not_a_skill")
+
+        res_cap = ontology_check.evaluate_skill_prerequisites(
+            records, "sys:harness:capability:os-sandbox-exec"
+        )
+        self.assertFalse(res_cap["ready"])
+        self.assertEqual(res_cap["blocked_reason"], "not_a_skill")
+
+
 if __name__ == "__main__":
     unittest.main()
