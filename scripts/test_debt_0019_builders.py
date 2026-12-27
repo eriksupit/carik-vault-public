@@ -31,7 +31,8 @@ class Builders(unittest.TestCase):
             # Until integration, overlay only the candidate source inputs onto archived HEAD.
             for rel in (SPEC, 'scripts/assemble_carik.py', 'scripts/sync-skills.py', 'scripts/spawn_vault.py',
                         'scripts/ontology_check.py', 'scripts/release_preflight.py', 'scripts/run_lane_a.py',
-                        'work/build/carik-source/.gitignore', 'profiles/app-build/templates/.gitignore'):
+                        'work/build/carik-source/.gitignore', 'profiles/app-build/templates/.gitignore',
+                        'work/build/carik-source/.agents/ontology/README.md'):
                 if (ROOT / rel).is_file():
                     (root / rel).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(ROOT / rel, root / rel)
@@ -86,7 +87,8 @@ class Builders(unittest.TestCase):
         digest = assemble_carik.public_release_digest
         self.assertEqual(digest(package, meta), meta['release_digest'])
         self.assertNotEqual(digest(package, dict(meta, protected_user_paths=['different'])), meta['release_digest'])
-        for rel in ('.agents/skills/carik-guided-goal/SKILL.md', 'SCOPE.md', 'AGENTS.md'):
+        for rel in ('.agents/skills/carik-guided-goal/SKILL.md', 'SCOPE.md', 'AGENTS.md',
+                    '.agents/ontology/system/skills/catalog.yaml'):
             path = package / rel
             raw = path.read_bytes()
             try:

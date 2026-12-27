@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2026-12-27
+updated: 2026-12-28
 type: documentation
 status: active
 tags:
@@ -17,6 +17,20 @@ All notable release changes to the Carik AI workspace factory (`eriksupit/carik-
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
 
 ## [Unreleased]
+
+## [0.9.11] - 2026-12-27
+
+- **Baseline:** `main` @ `64f5c03` (`0.9.10`, `DEBT-0011` Stage 1 Harness Ontology).
+- **Affected profiles:** `app-build`, `public`.
+- **Changes:**
+  - Authored `DEBT-0011` Stage 2 Skills Ontology under `.agents/ontology/system/skills/{catalog,retired,links}.yaml` covering all 50 active factory skills (`review_status: "proposed"`, `approval_evidence: []`, `provenance: "agent_inference"`), all 6 retired manifest entries (`review_status: "retired"`, including `proposed` `replaces` from `id-prose` to `anti-translationese`), descriptive triggers separated from strictly binding acyclic `requires` prerequisites (including `pdf-ocr` requiring both `sys:harness:capability:ocr-cli-tools` and `sys:harness:capability:python3-runtime`), grounded `conflicts_with` edges, and Stage 2 count metrics. Added universal `sys:harness:capability:ocr-cli-tools` and neutralized factory-only `pane-management` wording in `.agents/ontology/system/harness/capabilities.yaml`.
+  - Implemented single-source tree-level profile projection (`project_sys_ontology_tree()` and profile-aware `project_sys_ontology_yaml()` in `scripts/spawn_vault.py`, imported by `scripts/ontology_check.py`, `scripts/assemble_carik.py`, and factory `update_carik.py`) with generalized omitted-ID dangling-link pruning, dynamic `allowed_retired_slugs`, Class B `RETIRED_REFERENCE`, and five pure Python 3.9+ stdlib Stage 2 query functions (`evaluate_skill_prerequisites`, `detect_skill_dependency_cycles`, `find_skill_conflicts`, `inspect_skill_replacements`, `find_retired_workspace_references`) with zero `PyYAML` or `sqlite3` imports.
+  - Added automated plain-text Stage 2 acceptance coverage (`scripts/test_stage2_skills_acceptance.py` covering `TC-S1` through `TC-S4` and `TC-X4` across both `app-build` and `public` real-builder retirement paths) verified on Python 3.14.4 and `/usr/bin/python3` 3.9.6.
+  - Completed the post-`0.9.10` `R2-L4` bootstrap cleanup: removed dead `< (0, 9, 10)` forward-generation switches (`runtime_scripts_for_version()`, `_app_build_policy_lists()` version gate, `spawn_vault()` version gate, and `_is_app_build_excluded()` `< (0, 9, 10)` branch) while generalizing `legacy_app_build_release_digests()` in `scripts/spawn_vault.py` and `transition(..., legacy_bootstrap_digests=...)` in factory `update_carik.py` so both direct `0.9.8 -> 0.9.11` and `0.9.10 -> 0.9.11` `app-build` upgrades recover via `idempotent-repair` until `1.0.0`.
+  - Executed owner-approved controlled OQ2 public promotion for `0.9.11`: added sterile 100% Python-free `work/build/carik-source/.agents/ontology/README.md`, promoted `.agents/ontology/README.md` and profile-filtered `.agents/ontology/system/{harness/*.yaml,skills/{catalog,links}.yaml}` (39 active public skills, zero factory-only skills or forbidden tokens, bidirectional factory+shipped trigger parity) into reproducible sterile `work/build/carik-vault-release.zip`, added `.agents/ontology/README.md` and `.agents/ontology/system/` to `public` `upstream_owned_paths`, and tightened `_verify_zip()` to an explicit allowlist rejecting `.agents/ontology/private/`, `.agents/ontology/workspace/`, and non-`.yaml` files under `system/`.
+- **Compatibility / Migration:**
+  - **Existing `0.9.10` (and direct `0.9.8`) `app-build` child vaults:** Run `update_carik.py --apply` twice against the `0.9.11` source. Hop 1 upgrades the local updater and installs Stage 2 files using the child's prior local updater; Hop 2 uses the newly installed `0.9.11` updater, recognizes the Hop-1 digest via `legacy_app_build_release_digests()` as `idempotent-repair` (never `same-version-conflict`), overwrites `.agents/ontology/system/skills/{catalog,links}.yaml` in-place with the filtered 44-skill `app-build` projection, and aligns `release_digest` with a fresh `0.9.11` spawn while preserving `.agents/ontology/workspace/`, `.agents/ontology/private/`, and `.agents/harness/` byte-for-byte.
+  - **Existing `0.9.8` or `0.9.10` `public` child vaults:** Upgrade cleanly to `0.9.11` in one single hop via `update_carik.py`, installing `.agents/ontology/README.md` and the 39-skill filtered `.agents/ontology/system/` tree while preserving `.agents/ontology/workspace/`, `.agents/ontology/private/`, and `.agents/harness/` byte-for-byte. Pre-existing unowned files under `.agents/ontology/system/` reject fail-closed.
 
 ## [0.9.10] - 2026-12-27
 

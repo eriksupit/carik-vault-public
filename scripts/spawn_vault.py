@@ -51,9 +51,19 @@ REQUIRED_OBSIDIAN_FILES = (
     "core-plugins.json",
 )
 STERILE_INCIDENTS_INDEX = "# Incidents\n\n## Active incidents\n\nNo active incidents.\n"
+LEGACY_PRE_0_9_10_RUNTIME_SCRIPTS = (
+    "governance_store.py",
+    "preview_artifact.py",
+    "prose_style_audit.py",
+    "skill_store.py",
+    "spawn_vault.py",
+    "sync-skills.py",
+    "verify_activation.py",
+)
 # The only scripts/ files an app-build child receives; every other factory script stays factory-only.
 APP_BUILD_CHILD_RUNTIME_SCRIPTS = (
     "governance_store.py",
+    "ontology_check.py",
     "preview_artifact.py",
     "prose_style_audit.py",
     "skill_store.py",
@@ -603,84 +613,71 @@ def profile_skills(root: Path, profile: str) -> tuple[dict, dict]:
     return manifest, digests
 
 
-def _parse_version_tuple(version: str | tuple[int, int, int]) -> tuple[int, int, int]:
-    if isinstance(version, tuple):
-        return version
-    parts = version.split(".")
-    if len(parts) != 3 or not all(p.isdigit() for p in parts):
-        raise ValueError(f"Invalid semantic version: {version!r}")
-    return (int(parts[0]), int(parts[1]), int(parts[2]))
+LEGACY_PRE_0_9_10_UPSTREAM_OWNED_PATHS = (
+    "CARIK-CHARTER.md",
+    ".agents/carik-release.json",
+    ".agents/commands/",
+    ".agents/hooks.json",
+    ".agents/hooks/",
+    ".agents/Indonesian-Logic-Language.md",
+    ".agents/skills/CARIK-SKILLS-FORMAT.md",
+    ".agents/skills/README.md",
+    ".agents/skills/manifest.json",
+    ".claude/settings.json",
+    *APP_BUILD_CLAUDE_AGENT_FILES,
+    ".agents/agent-sources/",
+    ".agents/licenses/",
+    ".codex/hooks.json",
+    "profiles/",
+    "scripts/",
+)
+LEGACY_PRE_0_9_10_PROTECTED_USER_PATHS = (
+    "AGENTS.md",
+    "README.md",
+    "WORKFLOW.md",
+    "CREATIVE-LAW.md",
+    "MULAI-DARI-SINI.md",
+    "CLAUDE.md",
+    "SCOPE.md",
+    "ATURAN-LOKAL.md",
+    "PERSONA-PEMILIK.md",
+    "writing-style/",
+    "work/",
+    "notes/",
+    "raw-kb/",
+    "handoff/",
+    "docs/",
+    ".agents/Memory.md",
+    ".agents/memory/",
+    ".agents/Context.md",
+    ".agents/Lessons.md",
+    ".agents/SOUL.md",
+    ".agents/update-protect.txt",
+    ".agents/Incidents.md",
+    ".agents/archive/",
+    ".agents/previews/",
+    ".agents/sessions/",
+    ".agents/incidents/",
+    ".agents/hooks/checks/",
+    ".agents/approvals/",
+    ".obsidian/",
+    ".agents/Debt.md",
+)
 
 
-def runtime_scripts_for_version(version: str | tuple[int, int, int]) -> tuple[str, ...]:
-    if _parse_version_tuple(version) >= (0, 9, 10):
-        return APP_BUILD_CHILD_RUNTIME_SCRIPTS + ("ontology_check.py",)
-    return APP_BUILD_CHILD_RUNTIME_SCRIPTS
-
-
-def _app_build_policy_lists(
-    version: str | tuple[int, int, int],
-) -> tuple[list[str], list[str], tuple[str, ...]]:
-    ver = _parse_version_tuple(version)
+def _app_build_policy_lists() -> tuple[list[str], list[str], tuple[str, ...]]:
     upstream = [
-        "CARIK-CHARTER.md",
-        ".agents/carik-release.json",
-        ".agents/commands/",
-        ".agents/hooks.json",
-        ".agents/hooks/",
-        ".agents/Indonesian-Logic-Language.md",
-        ".agents/skills/CARIK-SKILLS-FORMAT.md",
-        ".agents/skills/README.md",
-        ".agents/skills/manifest.json",
-        ".claude/settings.json",
-        *APP_BUILD_CLAUDE_AGENT_FILES,
-        ".agents/agent-sources/",
-        ".agents/licenses/",
-        ".codex/hooks.json",
-        "profiles/",
-        "scripts/",
+        *LEGACY_PRE_0_9_10_UPSTREAM_OWNED_PATHS,
+        ".agents/ontology/README.md",
+        ".agents/ontology/system/",
     ]
     protected = [
-        "AGENTS.md",
-        "README.md",
-        "WORKFLOW.md",
-        "CREATIVE-LAW.md",
-        "MULAI-DARI-SINI.md",
-        "CLAUDE.md",
-        "SCOPE.md",
-        "ATURAN-LOKAL.md",
-        "PERSONA-PEMILIK.md",
-        "writing-style/",
-        "work/",
-        "notes/",
-        "raw-kb/",
-        "handoff/",
-        "docs/",
-        ".agents/Memory.md",
-        ".agents/memory/",
-        ".agents/Context.md",
-        ".agents/Lessons.md",
-        ".agents/SOUL.md",
-        ".agents/update-protect.txt",
-        ".agents/Incidents.md",
-        ".agents/archive/",
-        ".agents/previews/",
-        ".agents/sessions/",
-        ".agents/incidents/",
-        ".agents/hooks/checks/",
-        ".agents/approvals/",
-        ".obsidian/",
-        ".agents/Debt.md",
+        *LEGACY_PRE_0_9_10_PROTECTED_USER_PATHS,
+        ".agents/ontology/workspace/",
+        ".agents/ontology/private/",
+        ".agents/harness/",
     ]
-    scripts = runtime_scripts_for_version(ver)
-    if ver >= (0, 9, 10):
-        upstream = upstream + [".agents/ontology/README.md", ".agents/ontology/system/"]
-        protected = protected + [
-            ".agents/ontology/workspace/",
-            ".agents/ontology/private/",
-            ".agents/harness/",
-        ]
-    return upstream, protected, scripts
+    return upstream, protected, APP_BUILD_CHILD_RUNTIME_SCRIPTS
 
 
 _ONT_RECORD_KEYS = ("entities", "links", "assessments", "metrics")
@@ -1468,22 +1465,40 @@ def _ont_iter_primary_anchors(rec: dict[str, Any]) -> list[Any]:
     return out
 
 
-def project_sys_ontology_yaml(
-    raw_text: str,
+def _ont_skill_slug(rec_id: object) -> str | None:
+    if isinstance(rec_id, str) and rec_id.startswith("sys:skills:skill:"):
+        return rec_id[len("sys:skills:skill:"):]
+    return None
+
+
+def _project_sys_ontology_doc(
+    doc: dict[str, Any],
     factory_root: Path,
     *,
     target_profile: str,
     shipped_rel_paths: set[str] | None = None,
-) -> tuple[str | None, list[str]]:
-    doc = parse_ontology_yaml(raw_text)
+    allowed_skill_slugs: set[str] | None = None,
+    allowed_retired_slugs: set[str] | None = None,
+    omitted_record_ids: set[str] | None = None,
+    include_links: bool = True,
+) -> tuple[dict[str, Any] | None, list[str], set[str]]:
     if doc.get("scope") != "sys":
         raise ValueError("project_sys_ontology_yaml accepts only scope 'sys' YAML")
 
-    projected: dict[str, Any] = {k: copy.deepcopy(v) for k, v in doc.items() if k not in _ONT_RECORD_KEYS}
-    omitted: list[str] = []
+    filter_skills = allowed_skill_slugs is not None or allowed_retired_slugs is not None
+    active_allowed = allowed_skill_slugs if allowed_skill_slugs is not None else set()
+    retired_allowed = allowed_retired_slugs if allowed_retired_slugs is not None else set()
+    all_allowed_skills = active_allowed | retired_allowed
+
+    omitted_ids: set[str] = set(omitted_record_ids or ())
+    omitted_reasons: list[str] = []
+    projected_lists: dict[str, list[dict[str, Any]]] = {}
     kept_total = 0
 
-    for list_key in _ONT_RECORD_KEYS:
+    non_link_keys = ("entities", "assessments", "metrics")
+    eval_order = non_link_keys + (("links",) if include_links else ())
+
+    for list_key in eval_order:
         if list_key not in doc:
             continue
         raw_items = doc[list_key]
@@ -1495,25 +1510,53 @@ def project_sys_ontology_yaml(
                 raise ValueError(f"Expected mapping record in '{list_key}'")
             rec_id = str(rec.get("id", "<unknown>"))
             rec_copy = copy.deepcopy(rec)
+            status = rec_copy.get("review_status")
 
             omit_reason: str | None = None
-            for raw_anchor in _ont_iter_primary_anchors(rec_copy):
-                anchor = anchor_from_dict(raw_anchor)
-                if anchor is None:
-                    omit_reason = f"{rec_id}: malformed primary anchor"
-                    break
-                err = check_anchor_containment("sys", anchor.path, mode="child")
-                if err is not None:
-                    omit_reason = f"{rec_id}: {err}"
-                    break
-                if shipped_rel_paths is not None and anchor.path not in shipped_rel_paths:
-                    omit_reason = f"{rec_id}: anchor '{anchor.path}' not shipped in {target_profile}"
-                    break
+            if list_key == "entities" and filter_skills:
+                slug = _ont_skill_slug(rec_id)
+                if slug is not None:
+                    if status == "retired":
+                        if slug not in retired_allowed:
+                            omit_reason = f"{rec_id}: retired skill not in {target_profile}"
+                        else:
+                            succ_slug = _ont_skill_slug(rec_copy.get("replaced_by"))
+                            if succ_slug is not None and succ_slug not in active_allowed:
+                                rec_copy["replaced_by"] = None
+                    elif slug not in active_allowed:
+                        omit_reason = f"{rec_id}: skill not in {target_profile}"
+
+            if omit_reason is None and list_key == "links":
+                src_id = rec_copy.get("from")
+                dst_id = rec_copy.get("to")
+                if src_id in omitted_ids or dst_id in omitted_ids:
+                    omit_reason = f"{rec_id}: references omitted record"
+                elif filter_skills:
+                    for endpoint in (src_id, dst_id):
+                        ep_slug = _ont_skill_slug(endpoint)
+                        if ep_slug is not None and ep_slug not in all_allowed_skills:
+                            omit_reason = f"{rec_id}: references disallowed skill '{endpoint}'"
+                            break
+
+            if omit_reason is None:
+                for raw_anchor in _ont_iter_primary_anchors(rec_copy):
+                    anchor = anchor_from_dict(raw_anchor)
+                    if anchor is None:
+                        omit_reason = f"{rec_id}: malformed primary anchor"
+                        break
+                    err = check_anchor_containment("sys", anchor.path, mode="child")
+                    if err is not None:
+                        omit_reason = f"{rec_id}: {err}"
+                        break
+                    if shipped_rel_paths is not None and anchor.path not in shipped_rel_paths:
+                        omit_reason = f"{rec_id}: anchor '{anchor.path}' not shipped in {target_profile}"
+                        break
+
             if omit_reason is not None:
-                omitted.append(omit_reason)
+                omitted_reasons.append(omit_reason)
+                omitted_ids.add(rec_id)
                 continue
 
-            status = rec_copy.get("review_status")
             if status == "approved":
                 ev_list = rec_copy.get("approval_evidence")
                 valid_ev = False
@@ -1551,22 +1594,114 @@ def project_sys_ontology_yaml(
                             omit_reason = f"{rec_id}: approval_evidence '{ev_anchor.path}' not shipped in {target_profile}"
                             break
                 if omit_reason is not None:
-                    omitted.append(omit_reason)
+                    omitted_reasons.append(omit_reason)
+                    omitted_ids.add(rec_id)
                     continue
 
             kept_items.append(rec_copy)
             kept_total += 1
-        projected[list_key] = kept_items
+        projected_lists[list_key] = kept_items
 
-    if kept_total == 0:
+    if not include_links or kept_total == 0:
+        return None, omitted_reasons, omitted_ids
+
+    projected: dict[str, Any] = {}
+    for k, v in doc.items():
+        if k in projected_lists:
+            projected[k] = projected_lists[k]
+        elif k not in _ONT_RECORD_KEYS:
+            projected[k] = copy.deepcopy(v)
+    return projected, omitted_reasons, omitted_ids
+
+
+def project_sys_ontology_yaml(
+    raw_text: str,
+    factory_root: Path,
+    *,
+    target_profile: str,
+    shipped_rel_paths: set[str] | None = None,
+    allowed_skill_slugs: set[str] | None = None,
+    allowed_retired_slugs: set[str] | None = None,
+    omitted_record_ids: set[str] | None = None,
+) -> tuple[str | None, list[str]]:
+    doc = parse_ontology_yaml(raw_text)
+    projected, omitted, _ = _project_sys_ontology_doc(
+        doc,
+        factory_root,
+        target_profile=target_profile,
+        shipped_rel_paths=shipped_rel_paths,
+        allowed_skill_slugs=allowed_skill_slugs,
+        allowed_retired_slugs=allowed_retired_slugs,
+        omitted_record_ids=omitted_record_ids,
+        include_links=True,
+    )
+    if projected is None:
         return None, omitted
     return dump_ontology_yaml(projected), omitted
 
 
-def legacy_app_build_release_digest(root, version, manifest, digests):
-    """Compute the digest a pre-0.9.10 child's updater writes during a direct hop to >= 0.9.10."""
-    legacy_upstream, legacy_protected, _ = _app_build_policy_lists((0, 9, 9))
-    legacy_policy = dict(
+def project_sys_ontology_tree(
+    factory_root: Path,
+    src_dir: Path,
+    *,
+    target_profile: str,
+    shipped_rel_paths: set[str] | None = None,
+    allowed_skill_slugs: set[str] | None = None,
+    allowed_retired_slugs: set[str] | None = None,
+) -> tuple[dict[str, str], list[str]]:
+    if src_dir.is_symlink():
+        raise ValueError(f"Symlink ontology source directory: {src_dir}")
+    if not src_dir.is_dir():
+        return {}, []
+    parsed_files: list[tuple[str, dict[str, Any]]] = []
+    for ypath in sorted(src_dir.rglob("*.yaml")):
+        if ypath.is_symlink():
+            raise ValueError(f"Symlink in ontology tree: {ypath}")
+        if not ypath.is_file():
+            continue
+        rel = ypath.relative_to(src_dir).as_posix()
+        parsed_files.append((rel, parse_ontology_yaml(ypath.read_text(encoding="utf-8"))))
+
+    tree_omitted_ids: set[str] = set()
+    for _, doc in parsed_files:
+        _, _, omitted_ids = _project_sys_ontology_doc(
+            doc,
+            factory_root,
+            target_profile=target_profile,
+            shipped_rel_paths=shipped_rel_paths,
+            allowed_skill_slugs=allowed_skill_slugs,
+            allowed_retired_slugs=allowed_retired_slugs,
+            include_links=False,
+        )
+        tree_omitted_ids.update(omitted_ids)
+
+    projected_files: dict[str, str] = {}
+    all_omitted: list[str] = []
+    for rel, doc in parsed_files:
+        projected_doc, omitted_reasons, _ = _project_sys_ontology_doc(
+            doc,
+            factory_root,
+            target_profile=target_profile,
+            shipped_rel_paths=shipped_rel_paths,
+            allowed_skill_slugs=allowed_skill_slugs,
+            allowed_retired_slugs=allowed_retired_slugs,
+            omitted_record_ids=tree_omitted_ids,
+            include_links=True,
+        )
+        all_omitted.extend(omitted_reasons)
+        if projected_doc is not None:
+            projected_files[rel] = dump_ontology_yaml(projected_doc)
+    return projected_files, all_omitted
+
+
+def legacy_app_build_release_digests(
+    root: Path,
+    version: str,
+    manifest: dict[str, Any],
+    digests: dict[str, str],
+) -> frozenset[str]:
+    """Compute legacy Hop-1 digests for direct 0.9.8->0.9.11 and 0.9.10->0.9.11 recovery until 1.0.0."""
+    base_policy = dict(
         schema_version=1,
         release_version=version,
         profile="app-build",
@@ -1574,10 +1709,32 @@ def legacy_app_build_release_digest(root, version, manifest, digests):
         vendor_skill_digests=digests,
         retired_skills=sorted(manifest.get("retired", [])),
         seed_files=[".agents/SOUL.md", ".agents/Debt.md"],
-        upstream_owned_paths=legacy_upstream,
-        protected_user_paths=legacy_protected,
     )
-    return profile_release_digest(root, legacy_policy, manifest, runtime_scripts_override=APP_BUILD_CHILD_RUNTIME_SCRIPTS)
+    pre_0_9_10_policy = dict(
+        base_policy,
+        upstream_owned_paths=list(LEGACY_PRE_0_9_10_UPSTREAM_OWNED_PATHS),
+        protected_user_paths=list(LEGACY_PRE_0_9_10_PROTECTED_USER_PATHS),
+    )
+    legacy_pre_0_9_10 = profile_release_digest(
+        root,
+        pre_0_9_10_policy,
+        manifest,
+        runtime_scripts_override=LEGACY_PRE_0_9_10_RUNTIME_SCRIPTS,
+    )
+    current_upstream, current_protected, _ = _app_build_policy_lists()
+    unfiltered_0_9_10_policy = dict(
+        base_policy,
+        upstream_owned_paths=current_upstream,
+        protected_user_paths=current_protected,
+    )
+    legacy_0_9_10_unfiltered = profile_release_digest(
+        root,
+        unfiltered_0_9_10_policy,
+        manifest,
+        runtime_scripts_override=APP_BUILD_CHILD_RUNTIME_SCRIPTS,
+        filter_sys_ontology=False,
+    )
+    return frozenset({legacy_pre_0_9_10, legacy_0_9_10_unfiltered})
 
 
 def profile_release_metadata(root, profile, manifest, digests, built_date):
@@ -1596,7 +1753,7 @@ def profile_release_metadata(root, profile, manifest, digests, built_date):
         raise ValueError('invalid schema_version or release_version')
     app = profile == 'app-build'
     if app:
-        upstream_owned_paths, protected_user_paths, _ = _app_build_policy_lists(version)
+        upstream_owned_paths, protected_user_paths, _ = _app_build_policy_lists()
     else:
         upstream_owned_paths = [
             'CARIK-CHARTER.md', '.agents/carik-release.json', '.agents/commands/',
@@ -1622,12 +1779,19 @@ def profile_release_metadata(root, profile, manifest, digests, built_date):
                 release_digest=profile_release_digest(root, policy, manifest))
 
 
-def profile_release_digest(root, policy, manifest, *, runtime_scripts_override=None):
+def profile_release_digest(
+    root,
+    policy,
+    manifest,
+    *,
+    runtime_scripts_override=None,
+    filter_sys_ontology=True,
+):
     vendor = 'profiles/app-build/vendor/'
     runtime_scripts = (
         runtime_scripts_override
         if runtime_scripts_override is not None
-        else runtime_scripts_for_version(policy['release_version'])
+        else APP_BUILD_CHILD_RUNTIME_SCRIPTS
     )
     sources = {rel: rel for rel in policy['upstream_owned_paths'] + policy['seed_files']
                if rel != '.agents/carik-release.json'}
@@ -1639,8 +1803,26 @@ def profile_release_digest(root, policy, manifest, *, runtime_scripts_override=N
     for slug in policy['upstream_skills']:
         prefix = vendor if slug in policy['vendor_skill_digests'] else '.agents/'
         sources[f'.agents/skills/{slug}/'] = prefix + f'skills/{slug}/'
+    projected_sys_ont: dict[str, str] | None = None
+    if '.agents/ontology/system/' in sources:
+        ont_src_dir = root / '.agents/ontology/system'
+        if ont_src_dir.is_symlink() or not ont_src_dir.resolve().is_relative_to(root.resolve()):
+            raise ValueError('Unsafe release source: .agents/ontology/system/')
+        projected_sys_ont, _ = project_sys_ontology_tree(
+            root,
+            ont_src_dir,
+            target_profile=policy['profile'],
+            allowed_skill_slugs=set(manifest['harness_owned']) if filter_sys_ontology else None,
+            allowed_retired_slugs=set(manifest.get('retired', [])) if filter_sys_ontology else None,
+        )
     files = []
     for dest, source in sources.items():
+        if dest == '.agents/ontology/system/':
+            assert projected_sys_ont is not None
+            for sub_rel, text in sorted(projected_sys_ont.items()):
+                rel = f'.agents/ontology/system/{sub_rel}'
+                files.append([rel, hashlib.sha256(text.encode('utf-8')).hexdigest(), '644'])
+            continue
         base = root / source
         if base.is_symlink() or not base.resolve().is_relative_to(root.resolve()):
             raise ValueError(f'Unsafe release source: {source}')
@@ -1649,8 +1831,6 @@ def profile_release_digest(root, policy, manifest, *, runtime_scripts_override=N
             folded = rel.casefold()
             if rel.startswith(vendor) or folded.startswith(('.agents/hooks/checks/', '.agents/approvals/')) or (
                     rel.startswith('scripts/') and rel[len('scripts/'):] not in runtime_scripts):
-                continue
-            if rel.startswith('.agents/ontology/system/') and not rel.endswith('.yaml'):
                 continue
             if any(COPY_IGNORE('', [part]) or part in ('.git', 'openai.yaml') or part.endswith('.test.ts')
                    or (part.startswith('test_') and part.endswith('.py')) for part in Path(rel).parts):
@@ -1661,13 +1841,6 @@ def profile_release_digest(root, policy, manifest, *, runtime_scripts_override=N
                 continue
             if rel == '.agents/skills/manifest.json':
                 data = (json.dumps(manifest, indent=2) + '\n').encode()
-            elif rel.startswith('.agents/ontology/system/') and rel.endswith('.yaml'):
-                projected_text, _ = project_sys_ontology_yaml(
-                    path.read_text(encoding='utf-8'), root, target_profile=policy['profile']
-                )
-                if projected_text is None:
-                    continue
-                data = projected_text.encode('utf-8')
             else:
                 data = path.read_bytes()
             executable = rel.endswith(('.sh', '.py')) or (not Path(rel).suffix and data.startswith(b'#!'))
@@ -1900,7 +2073,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
 
     scripts_dest = target_dir / "scripts"
     scripts_dest.mkdir(exist_ok=True)
-    for sname in runtime_scripts_for_version(release_meta["release_version"]):
+    for sname in APP_BUILD_CHILD_RUNTIME_SCRIPTS:
         src_s = vault_root / "scripts" / sname
         if src_s.is_file():
             shutil.copy2(src_s, scripts_dest / sname)
@@ -2016,7 +2189,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         if obs_path.is_dir():
             shutil.rmtree(obs_path)
 
-    if profile == "app-build" and _parse_version_tuple(release_meta["release_version"]) >= (0, 9, 10):
+    if profile == "app-build":
         ont_readme_src = vault_root / ".agents" / "ontology" / "README.md"
         if ont_readme_src.is_file() and not ont_readme_src.is_symlink():
             ont_readme_dst = target_dir / ".agents" / "ontology" / "README.md"
@@ -2025,16 +2198,15 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
             ont_readme_dst.chmod(0o644)
         ont_sys_src = vault_root / ".agents" / "ontology" / "system"
         if ont_sys_src.is_dir() and not ont_sys_src.is_symlink():
-            for ypath in sorted(ont_sys_src.rglob("*.yaml")):
-                if not ypath.is_file() or ypath.is_symlink():
-                    continue
-                projected_text, _ = project_sys_ontology_yaml(
-                    ypath.read_text(encoding="utf-8"), vault_root, target_profile=profile
-                )
-                if projected_text is None:
-                    continue
-                rel_y = ypath.relative_to(vault_root)
-                dst_y = target_dir / rel_y
+            projected_tree, _ = project_sys_ontology_tree(
+                vault_root,
+                ont_sys_src,
+                target_profile=profile,
+                allowed_skill_slugs=set(manifest["harness_owned"]),
+                allowed_retired_slugs=set(manifest.get("retired", [])),
+            )
+            for sub_rel, projected_text in sorted(projected_tree.items()):
+                dst_y = target_dir / ".agents" / "ontology" / "system" / sub_rel
                 dst_y.parent.mkdir(parents=True, exist_ok=True)
                 dst_y.write_bytes(projected_text.encode("utf-8"))
                 dst_y.chmod(0o644)

@@ -52,6 +52,7 @@ class Contract(unittest.TestCase):
         for rel in (SPEC,'scripts/spawn_vault.py','scripts/assemble_carik.py','scripts/sync-skills.py',
                     'scripts/ontology_check.py','scripts/release_preflight.py','scripts/run_lane_a.py',
                     'work/build/carik-source/.gitignore','profiles/app-build/templates/.gitignore',
+                    'work/build/carik-source/.agents/ontology/README.md',
                     UPDATER,BUILD+'carik-source/'+UPDATER,
                     '.agents/skills/update-carik/SKILL.md',BUILD+'carik-source/.agents/skills/update-carik/SKILL.md'):
             if (ROOT/rel).is_file():

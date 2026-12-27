@@ -198,10 +198,24 @@ entities:
     supersedes: []
     superseded_by: null
 
+  - id: sys:harness:capability:ocr-cli-tools
+    kind: capability
+    name: Local OCR CLI tools
+    definition: Run optional local Poppler and Tesseract binaries (pdftotext, pdftoppm, tesseract) for scanned PDF extraction with explicit owner authorization.
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/pdf-ocr/SKILL.md"
+        heading: "Purpose"
+        line_hint: 9
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
   - id: sys:harness:execution_mode:tier-1-herdr
     kind: execution_mode
     name: Tier 1 Herdr Peer-Brains
-    definition: Multi-pane peer-brain orchestration with verified HERDR_ENV=1, sandbox-exec, and local pane-management.
+    definition: Multi-pane peer-brain orchestration with verified HERDR_ENV=1, sandbox-exec, and installed Tier 1 local multi-pane orchestration.
     provenance: agent_inference
     review_status: "proposed"
     anchors:
