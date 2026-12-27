@@ -240,8 +240,17 @@ class Repository(unittest.TestCase):
         export = Path(os.environ['EXPORTS']) / 'snapshot'
         self.api.clean_export(ROOT, export)
         for rel in (MANIFEST, 'scripts/assemble_carik.py', 'scripts/sync-skills.py',
-                    'scripts/spawn_vault.py', 'scripts/release_preflight.py', 'scripts/run_lane_a.py'):
-            shutil.copyfile(ROOT / rel, export / rel)
+                    'scripts/spawn_vault.py', 'scripts/ontology_check.py',
+                    'scripts/release_preflight.py', 'scripts/run_lane_a.py',
+                    'work/build/carik-source/.gitignore', 'profiles/app-build/templates/.gitignore'):
+            if (ROOT / rel).is_file():
+                (export / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / rel, export / rel)
+        if (ROOT / '.agents/ontology/README.md').is_file():
+            (export / '.agents/ontology').mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / '.agents/ontology/README.md', export / '.agents/ontology/README.md')
+        if (ROOT / '.agents/ontology/system').is_dir():
+            shutil.copytree(ROOT / '.agents/ontology/system', export / '.agents/ontology/system', dirs_exist_ok=True)
         for prefix in ('', 'work/build/carik-source/'):
             folder = prefix + '.agents/skills/update-carik'
             shutil.copytree(ROOT / folder, export / folder, dirs_exist_ok=True,
@@ -355,6 +364,13 @@ class Repository(unittest.TestCase):
         (dest / 'work/build' / VAULT).write_bytes(b'stale')
         with self.assertRaises(ValueError):
             self.api.verify_tracked_zip(self.root, dest)
+
+    def test_debt_0011_dirty_ontology_system_fails_check_inputs(self):
+        self.put('.agents/ontology/system/harness/dirty.yaml', 'schema_version: 1\n')
+        with self.assertRaisesRegex(ValueError, 'dirty release input'):
+            self.api.check_inputs(self.root)
+        (self.root / '.agents/ontology/system/harness/dirty.yaml').unlink()
+        self.api.check_inputs(self.root)
 
 
 if __name__ == '__main__':

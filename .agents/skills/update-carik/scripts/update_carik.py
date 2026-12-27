@@ -27,7 +27,15 @@ from typing import Any
 # Import only the running vault's helpers, never code from a downloaded release.
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from scripts.skill_store import implementation_digest
-from scripts.spawn_vault import APP_BUILD_CHILD_RUNTIME_SCRIPTS, profile_skills, profile_release_metadata
+from scripts.spawn_vault import (
+    APP_BUILD_CHILD_RUNTIME_SCRIPTS,
+    _parse_version_tuple,
+    legacy_app_build_release_digest,
+    profile_release_metadata,
+    profile_skills,
+    project_sys_ontology_yaml,
+    runtime_scripts_for_version,
+)
 
 DEFAULT_RELEASE_ZIP_URL = (
     "https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip"
@@ -54,6 +62,9 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/approvals/",
     ".agents/sessions/",
     ".agents/archive/",
+    ".agents/ontology/workspace/",
+    ".agents/ontology/private/",
+    ".agents/harness/",
     ".obsidian/",
 )
 
@@ -62,6 +73,10 @@ WAVE2_CLAUDE_AGENT_PATHS = (
     ".claude/agents/carik-brain-write.md",
 )
 WAVE2_CLAUDE_AGENT_SET = frozenset(WAVE2_CLAUDE_AGENT_PATHS)
+EXACT_PRIOR_OWNED_SET = WAVE2_CLAUDE_AGENT_SET | frozenset({
+    ".agents/ontology/README.md",
+    ".agents/ontology/system/",
+})
 WAVE2_CLAUDE_LEASE_MATCHER = "Agent|Task|Write|Edit|NotebookEdit|Bash"
 WAVE2_APPROVED_LAUNCHER_COMMAND = (
     "command -v python3 >/dev/null 2>&1 || { printf 'brain-lease-guard: python3 unavailable (fail-closed)\\n' >&2; exit 2; }; "
@@ -149,6 +164,9 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     ".agents/incidents/",
     ".agents/hooks/checks/",
     ".agents/approvals/",
+    ".agents/ontology/workspace/",
+    ".agents/ontology/private/",
+    ".agents/harness/",
     ".obsidian/",
 )
 
@@ -187,7 +205,10 @@ def _is_upstream_allowed(
         return False
     if _matches_prefix(rel_posix, DEFAULT_PROTECTED_USER_PATHS, casefold=True):
         return False
-    if _matches_prefix(rel_posix, upstream_owned_paths):
+    effective_upstream = [
+        rule for rule in upstream_owned_paths if rule.casefold().rstrip("/") != ".agents/ontology"
+    ]
+    if _matches_prefix(rel_posix, effective_upstream):
         return True
     if rel_posix.startswith(".agents/skills/"):
         parts = rel_posix.split("/")
@@ -204,9 +225,19 @@ def _is_app_build_source_root(path: Path) -> bool:
     )
 
 
-def _is_app_build_excluded(rel_posix: str) -> bool:
-    if rel_posix.startswith("scripts/") and rel_posix[len("scripts/"):] not in APP_BUILD_CHILD_RUNTIME_SCRIPTS:
+def _is_app_build_excluded(rel_posix: str, release_version: str | None = None) -> bool:
+    allowed_scripts = (
+        runtime_scripts_for_version(release_version)
+        if release_version is not None
+        else APP_BUILD_CHILD_RUNTIME_SCRIPTS
+    )
+    if rel_posix.startswith("scripts/") and rel_posix[len("scripts/"):] not in allowed_scripts:
         return True
+    if rel_posix.startswith(".agents/ontology/system/") and not rel_posix.endswith(".yaml"):
+        return True
+    if release_version is not None and _parse_version_tuple(release_version) < (0, 9, 10):
+        if rel_posix == ".agents/ontology/README.md" or rel_posix.startswith(".agents/ontology/system/"):
+            return True
     parts = rel_posix.split("/")
     for part in parts:
         folded = part.casefold()
@@ -982,9 +1013,9 @@ def _ownership_drift(
         raise ValueError(f"Target metadata {meta_path} is unreadable: {exc}") from exc
     raw_prev_owned = list(meta.get("upstream_owned_paths", []))
     if profile_correction:
-        # Never synthesize prior ownership for Wave 2 .claude/agents/carik-brain-*.md paths
-        owned = [p for p in APP_BUILD_UPSTREAM_OWNED_PATHS if p not in WAVE2_CLAUDE_AGENT_SET] + [
-            p for p in raw_prev_owned if p in WAVE2_CLAUDE_AGENT_SET
+        # Never synthesize prior ownership for Wave 2 agents or Stage 1 ontology paths
+        owned = [p for p in APP_BUILD_UPSTREAM_OWNED_PATHS if p not in EXACT_PRIOR_OWNED_SET] + [
+            p for p in raw_prev_owned if p in EXACT_PRIOR_OWNED_SET
         ]
         skills = _verified_app_build_skills(target_root, set(meta.get("upstream_skills", [])))
     else:
@@ -1055,8 +1086,8 @@ def _effective_release_meta(
             has_prev_meta = True
             raw_prev_owned = list(prev.get("upstream_owned_paths", []))
             if profile_correction:
-                prev_owned = [p for p in APP_BUILD_UPSTREAM_OWNED_PATHS if p not in WAVE2_CLAUDE_AGENT_SET] + [
-                    p for p in raw_prev_owned if p in WAVE2_CLAUDE_AGENT_SET
+                prev_owned = [p for p in APP_BUILD_UPSTREAM_OWNED_PATHS if p not in EXACT_PRIOR_OWNED_SET] + [
+                    p for p in raw_prev_owned if p in EXACT_PRIOR_OWNED_SET
                 ]
                 prev_skills = _verified_app_build_skills(target_root, set(prev.get("upstream_skills", [])))
             else:
@@ -1193,7 +1224,7 @@ def validate(meta, installed=False):
     return number
 
 
-def transition(old, new):
+def transition(old, new, *, legacy_bootstrap_digest=None):
     before, after = validate(old, True), validate(new)
     if after is None:
         raise Rejection('version-malformed')
@@ -1203,8 +1234,16 @@ def transition(old, new):
     require(after >= before, "downgrade-rejected")
     require(after[0] < 2 or after[0] == before[0], "cross-major-rejected")
     if after == before:
-        require(old["release_digest"] == new["release_digest"], "same-version-conflict")
-        return "idempotent-repair"
+        if old["release_digest"] == new["release_digest"]:
+            return "idempotent-repair"
+        if (
+            after >= (0, 9, 10)
+            and new.get("profile") == "app-build"
+            and legacy_bootstrap_digest is not None
+            and old["release_digest"] == legacy_bootstrap_digest
+        ):
+            return "idempotent-repair"
+        raise Rejection("same-version-conflict")
     return "upgrade"
 
 
@@ -1731,7 +1770,23 @@ def _plan(
         release_built_date=release_meta.get("built_date"),
         commit_sha=manifest and manifest["commit_sha"],
     )
-    report["compatibility_status"] = transition(old, release_meta)
+    legacy_bootstrap_digest = None
+    if (
+        release_profile == "app-build"
+        and effective_src_manifest is not None
+        and _parse_version_tuple(release_meta["release_version"]) >= (0, 9, 10)
+    ):
+        legacy_bootstrap_digest = legacy_app_build_release_digest(
+            release_root,
+            release_meta["release_version"],
+            effective_src_manifest,
+            digests,
+        )
+    report["compatibility_status"] = transition(
+        old,
+        release_meta,
+        legacy_bootstrap_digest=legacy_bootstrap_digest,
+    )
     require(not apply or expected, "plan-digest-required")
     release_meta.pop("release_zip_url", None)
     release_meta["releases_api_url"] = API + "/releases/latest"
@@ -1841,7 +1896,9 @@ def _plan(
                     continue
                 elif rel_posix.startswith('.agents/skills/') and rel_posix.split('/')[2] in digests:
                     continue
-            if release_profile == "app-build" and _is_app_build_excluded(rel_posix):
+            if release_profile == "app-build" and _is_app_build_excluded(
+                rel_posix, release_meta.get("release_version")
+            ):
                 continue
             seed_set = SEED_IF_MISSING if release_profile == "public" else APP_BUILD_SEED_IF_MISSING
             if rel_posix in seed_set:
@@ -1873,6 +1930,19 @@ def _plan(
             dst_file = target_root / rel_posix
             if rel_posix == ".agents/carik-release.json":
                 src_bytes = persisted_meta_bytes
+            elif (
+                release_profile == "app-build"
+                and rel_posix.startswith(".agents/ontology/system/")
+                and rel_posix.endswith(".yaml")
+            ):
+                projected_text, _ = project_sys_ontology_yaml(
+                    src_file.read_text(encoding="utf-8"),
+                    release_root,
+                    target_profile=release_profile,
+                )
+                if projected_text is None:
+                    continue
+                src_bytes = projected_text.encode("utf-8")
             else:
                 src_bytes = src_file.read_bytes()
                 if rel_posix == ".agents/skills/manifest.json":

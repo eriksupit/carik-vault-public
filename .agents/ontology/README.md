@@ -1,0 +1,144 @@
+---
+title: Carik Portable Text Ontology Reference
+date: 2026-12-27
+updated: 2026-12-27
+type: ontology-reference
+status: active
+tags:
+  - ontology
+  - harness
+  - stage-1
+  - plain-text
+---
+
+# Carik Portable Text Ontology
+
+This directory holds plain-text UTF-8 YAML sidecar records for Carik's portable text ontology (`DEBT-0011`). Primary Markdown files stay untouched in their canonical folders (`CARIK-CHARTER.md`, `CREATIVE-LAW.md`, `AGENTS.md`, `WORKFLOW.md`, `.agents/skills/`, `.agents/harness/`, `.agents/memory/`, `notes/`, `work/`, `raw-kb/`, and `PERSONA-PEMILIK.md`). Reading, authoring, and querying these files require zero SQLite, zero Python, zero Git, and zero background daemon.
+
+## Directory layout and ownership
+
+| Tree | Knowledge class | Allowed ID scope | Update policy | Git tracking |
+| --- | --- | --- | --- | --- |
+| `.agents/ontology/system/` | Carik System Knowledge | `sys:` | Upstream-owned (`app-build` at `>= 0.9.10`; public promotion deferred per OQ2) | Tracked |
+| `.agents/ontology/workspace/` | User Workspace Knowledge | `ws:` | Owner-protected; never modified by `update-carik` | Vault choice; gitignored in factory |
+| `.agents/ontology/private/` | Private Owner Data (opt-in Stage 7) | `owner:` | Owner-protected; excluded from releases and exports | Mandatory `.gitignore` entry |
+
+Stage 1 (`harness` pilot) ships `.agents/ontology/README.md` and `.agents/ontology/system/harness/{capabilities,interfaces,links,assessments}.yaml`. Local host fit links and session observations belong only under `.agents/ontology/workspace/harness/`.
+
+## YAML format and quoted scalar rules
+
+Every ontology YAML file begins with `schema_version: 1`, `domain`, and `scope`, followed by lists of records (`entities`, `links`, `assessments`, `metrics`).
+
+To prevent silent coercion across YAML 1.1 parsers (such as PyYAML) and Python-free readers, quote all three-valued assessments (`"yes"`, `"no"`, `"unknown"`), version strings (`"2.40.1"`, `"card-2026-12-17"`), and ISO dates or timestamps (`"2026-12-27"`). This format uses a strict bounded YAML subset and makes no YAML 1.2 parity claim.
+
+The optional checker (`scripts/ontology_check.py`) rejects the following constructs as Class C `MALFORMED_YAML`:
+
+- Tab indentation, duplicate mapping keys, unclosed quotes, YAML anchors (`&`) or aliases (`*`), and multi-document markers (`---`).
+- Unquoted YAML 1.1 booleans: `yes`, `no`, `on`, `off`, `y`, `n` in any case, plus non-lowercase `True`, `TRUE`, `False`, `FALSE` (only lowercase `true` and `false` are valid booleans).
+- Unquoted YAML 1.1 null spellings: `~`, `Null`, `NULL` (only lowercase `null` is valid).
+- Unquoted floats (such as `2.40`), sexagesimal numbers (`1:20`), underscore integers (`1_000`), hex integers (`0x1F`), and unquoted ISO dates or timestamps (`2026-12-27`, `2026-12-27T18:00:00Z`).
+
+## Scoped identifiers and containment (D2)
+
+Every record uses a four-segment lowercase identifier:
+
+```text
+<scope>:<domain>:<kind>:<slug>
+```
+
+- `<scope>`: `sys`, `ws`, or `owner`.
+- `<domain>`: `harness`, `skills`, `governance`, `memory`, `project`, `research`, `owner`, or `domain`.
+- `<kind>`: domain noun (`vendor`, `app`, `interface`, `version`, `platform`, `doc_source`, `capability`, `limitation`, `execution_mode`, `link`, `assessment`, `metric`, and later-stage kinds).
+- `<slug>`: `[a-z0-9-]+`, maximum 64 characters.
+
+Containment rules:
+
+- Directory scope must match record scope (`system/` -> `sys:`, `workspace/` -> `ws:`, `private/` -> `owner:`).
+- Duplicate IDs inside one scope are a Class C error (`DUPLICATE_ID`) naming both files; neither copy takes precedence.
+- `sys:` records may anchor only to tracked files shipped in every profile carrying the record. They must never anchor to `.agents/harness/`, `work/verification/`, `docs/design/` (in primary anchors), `PERSONA-PEMILIK.md`, `.agents/ontology/private/`, or `.agents/skills/subagents-management/references/`.
+- `ws:` records may reference `sys:` IDs and anchor to workspace paths, but must never anchor to `PERSONA-PEMILIK.md` or `.agents/ontology/private/`.
+- Only `owner:` records may anchor to `PERSONA-PEMILIK.md` or `.agents/ontology/private/`.
+
+## Disk-checkable structural anchors (D3)
+
+Every entity, link, assessment, and approval citation must carry at least one structural anchor inside the vault root (no leading `/`, no `..`, no escaping symlink):
+
+| Field | Rule |
+| --- | --- |
+| `path` | Required vault-relative POSIX path obeying D2 containment. |
+| `heading` | Exact Markdown ATX heading text (stripped of `#` markers and outer whitespace, case-sensitive) outside fenced code blocks (` ``` ` / `~~~`). `1` resolves, `0` is `missing`, `>1` is `ambiguous`. |
+| `heading_path` | Optional ancestor heading list (outermost to immediate parent) narrowing `heading`. |
+| `block_id` | Exact `^id` token at end of a non-fenced Markdown line. `1` resolves, `0` is `missing`, `>1` is `ambiguous`. |
+| `symbol` | Dotted key path in JSON/YAML or top-level definition in Python (AST). `1` resolves, `0` is `missing`, `>1` is `ambiguous`. |
+| `symbol_path` | Ordered key segment list for JSON/YAML keys containing literal `.` characters. Same `0`/`1`/`>1` rules. |
+| `doc_root` | `true` for whole-file presence. At least one of `heading`, `block_id`, `symbol`, `symbol_path`, or `doc_root: true` is required. |
+| `line_hint` | Optional advisory positive integer. Bare `line_hint` fails Class C `MISSING_STRUCTURAL_LOCATOR`. A shifted `line_hint` with a valid structural locator emits Class B `STALE_LINE_HINT` (exit `0`). |
+
+## Review lifecycle, approval classes, and supersession (D5)
+
+Persisted `review_status` values: `proposed`, `approved`, `disputed`, `superseded`, `retired`. The label `unverified` is never persisted in YAML; it is derived at read time whenever an anchor is missing, ambiguous, out of scope, or lacks eligible `approval_evidence` on an `approved` record.
+
+Provenance classes: `owner_statement`, `external_source`, `observed_event`, `agent_inference`.
+
+Eligible `approval_evidence` classes for `review_status: approved`:
+
+- **Class 1:** `docs/design/*.md` with `heading: "Update History"`.
+- **Class 2:** `notes/meeting-minutes/*.md`.
+- **Class 3:** `.agents/memory/*.md` with an owner-decision `source`.
+- **Class 4:** `.agents/approvals/` record.
+- **Class 5:** `REC-n` Reference Monitor ledger entry.
+- **Class 6a (child-profile release attestation):** `.agents/carik-release.json` with `symbol: "release_digest"`, valid only in `child` mode for `sys:` records projected from a factory `sys:` record already `approved` via Classes 1 through 5 (R3-L1). Projection never promotes `proposed`, `disputed`, `superseded`, or `retired` records.
+- **Class 6b (constitutional mandate restatement):** `CARIK-CHARTER.md` or `CREATIVE-LAW.md` heading valid only for `sys:governance:rule:*` records whose primary `anchors` cite that exact same heading.
+
+Supersession rules (including R3-L2):
+
+- If a record declares `supersedes: [<old_id>]` and `<old_id>` exists on disk, `<old_id>` must declare `review_status: "superseded"` and `superseded_by: <new_id>` (else Class C `BROKEN_SUPERSESSION`).
+- If `<old_id>` is a `sys:` ID absent from disk in `child` mode and the referencing record is an `approved` `sys:` record, the checker reports Class B `PREDECESSOR_NOT_DISTRIBUTED` (informational, exit `0`).
+- A missing predecessor in `factory` mode, or any missing `ws:` or `owner:` predecessor in any mode, fails Class C `MISSING_SUPERSESSION_PREDECESSOR`.
+
+## Stage 1 Harness five-dimension assessments and review label (R2-L5)
+
+Each capability assessment scores five independent dimensions using `"yes"`, `"no"`, or `"unknown"` for a concrete `(app, interface, version, platform, session)` tuple:
+
+1. `documented`: official vendor documentation claim (card-grounded in `sys:` records).
+2. `observed`: seen on live tool surface or local fit record (`ws:` only).
+3. `verified`: passed reproducible behavioral test with expected and actual output (`ws:` only).
+4. `available_now`: live and usable in the active session (resets to `"unknown"` on every host, interface, or session switch).
+5. `authorized`: explicit owner consent and `AGENTS.md` / Goal Contract permission for the current task (never inherited from `available_now: "yes"` or Owner preferences).
+
+**Proposed/unreviewed notice (R2-L5):** All Stage 1 `sys:` catalog records under `.agents/ontology/system/harness/` are authored with `review_status: "proposed"`, `approval_evidence: []`, and `provenance: "agent_inference"`. Every plain-text query and optional script query labels `sys`-derived `documented` values as `proposed/unreviewed` until explicit owner approval promotes them via an eligible D5 anchor. Never present `proposed/unreviewed` catalog values as owner-approved policy or live runtime proof.
+
+## Plain-text Stage 1 query procedure (100% Python-free)
+
+Run these five procedures by reading the YAML files directly (or via the matching pure functions in `scripts/ontology_check.py`):
+
+1. **Compare two interfaces (`TC-H1` — `compare_interfaces`):**
+   - Open `.agents/ontology/system/harness/interfaces.yaml` and locate both `sys:harness:interface:*` entities (keeping same-vendor interfaces distinct, such as `claude-code-cli`, `claude-desktop-code-tab`, and `claude-desktop-cowork`).
+   - Open `assessments.yaml` and any local `.agents/ontology/workspace/harness/*.yaml`. Collect assessments for each `(interface, version)` pair.
+   - Label every `sys:`-derived `documented` value with its `review_status` (`proposed/unreviewed` when `review_status == "proposed"`).
+   - Reset `available_now` to `"unknown"` for the new session and report unproven capabilities as `"unknown"` alongside every cited primary anchor.
+2. **Trace capability change impact (`TC-H2` — `trace_capability_impact`):**
+   - Record the announced vendor capability as a version-scoped `documented: "yes"` assessment while leaving older versioned `verified` records untouched and keeping `verified: "unknown"` and `available_now: "unknown"` until a live session marker proves firing.
+   - Follow `requires` and `constrains` edges in `links.yaml` (and any `ws:` links) with a `visited` set of scoped IDs to list impacted cards, hook configs, skills, rules, and tests with their anchors and `proposed/unreviewed` status labels.
+3. **Evaluate Tier 1 / Tier 2 / Tier 3 readiness (`TC-H3`, `TC-H6` — `evaluate_tier_readiness`):**
+   - Check Tier 1 prerequisites (`os-sandbox-exec` plus verified `HERDR_ENV=1` and local `pane-management`) and Tier 2 prerequisites (every required native subagent lifecycle capability: define/spawn, invoke, send/follow-up, wait/notify, inspect, stop/cancel/kill, plus installed local Tier 2 workflow and owner consent).
+   - Keep separate toolsets distinct (for example Antigravity `invoke_subagent` vs. `ws:` `swarm` operations `add`/`status`/`models`/`model`/`kill`/`title`).
+   - Refuse Tier 2 readiness whenever any required lifecycle operation has `verified` or `available_now` equal to `"no"` or `"unknown"`. Report `BLOCKED` if an explicitly required multi-agent route lacks a verified mandatory operation; otherwise degrade honestly to Tier 3 sequential fallback (`enforcement_achieved = honor`).
+4. **Evaluate runtime action gate (`TC-H4`, `TC-H5` — `evaluate_action_gate`):**
+   - Require live `available_now == "yes"` and `authorized == "yes"` before invoking a mutating operation (and `verified == "yes"` for safety or multi-agent enforcement claims).
+   - When `available_now == "yes"` and `authorized == "no"`, refuse to write files and present the proposed change for owner approval while stating `hook-enforced` vs. `text-enforced` parity from live observation.
+   - When live `available_now` disagrees with a card or historical `verified` record, act on live `available_now`, preserve the historical `(interface, version, date)` record unchanged, and emit a drift warning citing both anchors.
+5. **Query `(harness, profile)` on-request invocation matrix (`TC-H7` — `query_manifest_invocation_matrix`):**
+   - Read `.agents/skills/manifest.json` (`symbol: "harness_owned.<skill>"`) and `work/build/carik-manifest.json` (`symbol: "skills"`) directly without requiring Stage 2 `skills` entities.
+   - Pair profile membership with Stage 1 invocation capabilities (`slash-command-invocation`, `dollar-skill-picker`, `project-skill-discovery`) per interface, labeling `sys`-derived `documented` paths as `proposed/unreviewed`, marking unverified discovery paths `"unknown"`, and distinguishing on-request invocation from always-on activation.
+
+## Optional fail-open structural checker
+
+In factory and `app-build` vaults with Python 3.9+, run:
+
+```bash
+python3 -B scripts/ontology_check.py --mode auto
+python3 -B scripts/ontology_check.py --mode factory --json
+```
+
+Exit codes: `0` when Class C findings equal `0` (Class B advisories still exit `0`), `1` when one or more Class C structural errors exist, and `2` on invalid CLI arguments. Without Python, the plain-text YAML files remain readable and usable directly.

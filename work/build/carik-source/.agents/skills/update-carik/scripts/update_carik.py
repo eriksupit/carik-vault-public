@@ -45,6 +45,9 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/approvals/",
     ".agents/sessions/",
     ".agents/archive/",
+    ".agents/ontology/workspace/",
+    ".agents/ontology/private/",
+    ".agents/harness/",
     ".obsidian/",
 )
 
@@ -77,7 +80,10 @@ def _is_upstream_allowed(
         return False
     if _matches_prefix(rel_posix, DEFAULT_PROTECTED_USER_PATHS, casefold=True):
         return False
-    if _matches_prefix(rel_posix, upstream_owned_paths):
+    effective_upstream = [
+        rule for rule in upstream_owned_paths if rule.casefold().rstrip("/") != ".agents/ontology"
+    ]
+    if _matches_prefix(rel_posix, effective_upstream):
         return True
     if rel_posix.startswith(".agents/skills/"):
         parts = rel_posix.split("/")

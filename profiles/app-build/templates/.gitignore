@@ -46,6 +46,7 @@ target/
 
 # Owner persona and private backups (never shared)
 PERSONA-PEMILIK.md
+/.agents/ontology/private/
 backup-*.zip
 
 # Runtime generated-media cache and retained media binaries (keep .md provenance notes tracked)

@@ -1,0 +1,755 @@
+schema_version: 1
+domain: harness
+scope: sys
+entities:
+  - id: sys:harness:vendor:google
+    kind: vendor
+    name: Google
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+        heading: "Harness Card — Google Antigravity Desktop App & IDE"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:vendor:openai
+    kind: vendor
+    name: OpenAI
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Harness Card — OpenAI Codex CLI"
+        line_hint: 12
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:vendor:anthropic
+    kind: vendor
+    name: Anthropic
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Harness Card — Claude Code (CLI & Desktop Code Tab)"
+        line_hint: 12
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:vendor:stablyai
+    kind: vendor
+    name: StablyAI
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/orca-desktop.md"
+        heading: "Harness Card — Orca Desktop App (`stablyai/orca`)"
+        line_hint: 10
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:vendor:ohmypi
+    kind: vendor
+    name: OhMyPi / Pi
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:vendor:deepseek
+    kind: vendor
+    name: DeepSeek
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:vendor:cursor-inc
+    kind: vendor
+    name: Cursor
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:vendor:codeium
+    kind: vendor
+    name: Windsurf
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:vendor:aws
+    kind: vendor
+    name: Kiro
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:vendor:zed-industries
+    kind: vendor
+    name: Zed Industries
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:antigravity
+    kind: app
+    name: Google Antigravity
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+        heading: "Harness Card — Google Antigravity Desktop App & IDE"
+        line_hint: 13
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:chatgpt
+    kind: app
+    name: ChatGPT Desktop
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/chatgpt-desktop.md"
+        heading: "Harness Card — ChatGPT Desktop App & ChatGPT Work (macOS & Windows)"
+        line_hint: 10
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:claude
+    kind: app
+    name: Claude
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Harness Card — Claude Code (CLI & Desktop Code Tab)"
+        line_hint: 12
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:codex
+    kind: app
+    name: OpenAI Codex
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Harness Card — OpenAI Codex CLI"
+        line_hint: 12
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:orca
+    kind: app
+    name: Orca Desktop
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/orca-desktop.md"
+        heading: "Harness Card — Orca Desktop App (`stablyai/orca`)"
+        line_hint: 10
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:omp
+    kind: app
+    name: OhMyPi
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:pi
+    kind: app
+    name: Pi
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:deepseek-harness
+    kind: app
+    name: DeepSeek Harness
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:cursor
+    kind: app
+    name: Cursor
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:windsurf
+    kind: app
+    name: Windsurf
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:kiro
+    kind: app
+    name: Kiro
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:app:zed
+    kind: app
+    name: Zed
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:antigravity-app
+    kind: interface
+    name: Antigravity Desktop App & IDE
+    surface: desktop-app
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+        heading: "Detection Signals"
+        line_hint: 15
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:antigravity-cli
+    kind: interface
+    name: Antigravity CLI (agy)
+    surface: cli
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/antigravity-cli.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:chatgpt-desktop-standard
+    kind: interface
+    name: Standard ChatGPT Desktop
+    surface: desktop-app
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/chatgpt-desktop.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:chatgpt-work
+    kind: interface
+    name: ChatGPT Work
+    surface: desktop-app
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/chatgpt-desktop.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:claude-code-cli
+    kind: interface
+    name: Claude Code CLI
+    surface: cli
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:claude-desktop-code-tab
+    kind: interface
+    name: Claude Desktop Code Tab
+    surface: desktop-app
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:claude-desktop-cowork
+    kind: interface
+    name: Claude Desktop & Cowork
+    surface: desktop-app
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-desktop-cowork.md"
+        heading: "Detection Signals"
+        line_hint: 15
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:codex-cli
+    kind: interface
+    name: OpenAI Codex CLI
+    surface: cli
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:codex-desktop
+    kind: interface
+    name: OpenAI Codex Desktop App
+    surface: desktop-app
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/codex-desktop.md"
+        heading: "Detection Signals"
+        line_hint: 14
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:omp-cli
+    kind: interface
+    name: OhMyPi CLI (omp)
+    surface: cli
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:pi-cli
+    kind: interface
+    name: Pi CLI (pi)
+    surface: cli
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:deepseek-harness
+    kind: interface
+    name: DeepSeek Harness
+    surface: cli-or-ide
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:cursor
+    kind: interface
+    name: Cursor IDE
+    surface: ide
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:windsurf
+    kind: interface
+    name: Windsurf IDE
+    surface: ide
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:kiro
+    kind: interface
+    name: Kiro IDE
+    surface: ide
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:zed
+    kind: interface
+    name: Zed Editor
+    surface: ide
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Detection Signals"
+        line_hint: 11
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:interface:orca-desktop
+    kind: interface
+    name: Orca Desktop App
+    surface: desktop-app
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/orca-desktop.md"
+        heading: "Detection Signals"
+        line_hint: 12
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:version:card-2026-12-05
+    kind: version
+    name: "card-2026-12-05"
+    verified_date: "2026-12-05"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/antigravity-cli.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:version:card-2026-12-14
+    kind: version
+    name: "card-2026-12-14"
+    verified_date: "2026-12-14"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:version:card-2026-12-17
+    kind: version
+    name: "card-2026-12-17"
+    verified_date: "2026-12-17"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:version:unknown
+    kind: version
+    name: "unknown"
+    verified_date: "2026-12-17"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/SKILL.md"
+        heading: "Stable record and rerun"
+        line_hint: 79
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:doc_source:antigravity-docs
+    kind: doc_source
+    name: Google Antigravity official docs
+    url: "https://antigravity.google/llms.txt"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/antigravity-app.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:doc_source:chatgpt-desktop-docs
+    kind: doc_source
+    name: ChatGPT Desktop official docs
+    url: "https://help.openai.com/en/articles/9275200-using-the-chatgpt-macos-app"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/chatgpt-desktop.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:doc_source:claude-code-docs
+    kind: doc_source
+    name: Claude Code official docs
+    url: "https://code.claude.com/docs/en/hooks"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:doc_source:claude-cowork-docs
+    kind: doc_source
+    name: Claude Desktop & Cowork official docs
+    url: "https://support.claude.com/en/articles/13837440-use-plugins-in-claude"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-desktop-cowork.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:doc_source:codex-docs
+    kind: doc_source
+    name: OpenAI Codex official docs
+    url: "https://developers.openai.com/codex/skills/"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:doc_source:agents-md-spec
+    kind: doc_source
+    name: AGENTS.md specification
+    url: "https://agents.md"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:doc_source:orca-docs
+    kind: doc_source
+    name: Orca Desktop official docs
+    url: "https://orca.dev/docs"
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/orca-desktop.md"
+        doc_root: true
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:limitation:cowork-no-cli-hooks
+    kind: limitation
+    name: Cowork CLI hooks unproven
+    definition: ".claude/settings.json CLI hooks are not proven active in standard Claude Desktop Cowork."
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-desktop-cowork.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 20
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:limitation:chatgpt-no-local-hooks
+    kind: limitation
+    name: ChatGPT Desktop no local hook runner
+    definition: "Neither standard ChatGPT Desktop nor ChatGPT Work runs local Carik safety hooks."
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/chatgpt-desktop.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 20
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:limitation:codex-no-sessionstart-wired
+    kind: limitation
+    name: Codex SessionStart not wired without live marker
+    definition: "Neither factory nor participant .codex/hooks.json declares SessionStart; require live marker proof before adding."
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/codex-cli.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:limitation:claude-code-skill-projection
+    kind: limitation
+    name: Claude Code requires .claude/skills projection
+    definition: "Claude Code CLI and Desktop Code tab read .claude/skills/<name>/SKILL.md rather than .agents/skills/."
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/claude-code.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 19
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:limitation:orca-global-skills-not-authority
+    kind: limitation
+    name: Global Orca skills do not prove enclosing host
+    definition: "Globally installed Orca skills never prove an active enclosing Orca session or live runtime access."
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/orca-desktop.md"
+        heading: "Detection Signals"
+        line_hint: 12
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:harness:limitation:editors-no-default-hook-adapter
+    kind: limitation
+    name: Shared editors lack default Carik hook adapter
+    definition: "No native Carik hook adapter is wired by default for omp, pi, Cursor, Windsurf, Kiro, or Zed."
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: ".agents/skills/harness-aware/references/omp-pi-and-others.md"
+        heading: "Official Capabilities & Carik Parity"
+        line_hint: 16
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import copy
 import hashlib
 import runpy
 import json
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -601,6 +603,983 @@ def profile_skills(root: Path, profile: str) -> tuple[dict, dict]:
     return manifest, digests
 
 
+def _parse_version_tuple(version: str | tuple[int, int, int]) -> tuple[int, int, int]:
+    if isinstance(version, tuple):
+        return version
+    parts = version.split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        raise ValueError(f"Invalid semantic version: {version!r}")
+    return (int(parts[0]), int(parts[1]), int(parts[2]))
+
+
+def runtime_scripts_for_version(version: str | tuple[int, int, int]) -> tuple[str, ...]:
+    if _parse_version_tuple(version) >= (0, 9, 10):
+        return APP_BUILD_CHILD_RUNTIME_SCRIPTS + ("ontology_check.py",)
+    return APP_BUILD_CHILD_RUNTIME_SCRIPTS
+
+
+def _app_build_policy_lists(
+    version: str | tuple[int, int, int],
+) -> tuple[list[str], list[str], tuple[str, ...]]:
+    ver = _parse_version_tuple(version)
+    upstream = [
+        "CARIK-CHARTER.md",
+        ".agents/carik-release.json",
+        ".agents/commands/",
+        ".agents/hooks.json",
+        ".agents/hooks/",
+        ".agents/Indonesian-Logic-Language.md",
+        ".agents/skills/CARIK-SKILLS-FORMAT.md",
+        ".agents/skills/README.md",
+        ".agents/skills/manifest.json",
+        ".claude/settings.json",
+        *APP_BUILD_CLAUDE_AGENT_FILES,
+        ".agents/agent-sources/",
+        ".agents/licenses/",
+        ".codex/hooks.json",
+        "profiles/",
+        "scripts/",
+    ]
+    protected = [
+        "AGENTS.md",
+        "README.md",
+        "WORKFLOW.md",
+        "CREATIVE-LAW.md",
+        "MULAI-DARI-SINI.md",
+        "CLAUDE.md",
+        "SCOPE.md",
+        "ATURAN-LOKAL.md",
+        "PERSONA-PEMILIK.md",
+        "writing-style/",
+        "work/",
+        "notes/",
+        "raw-kb/",
+        "handoff/",
+        "docs/",
+        ".agents/Memory.md",
+        ".agents/memory/",
+        ".agents/Context.md",
+        ".agents/Lessons.md",
+        ".agents/SOUL.md",
+        ".agents/update-protect.txt",
+        ".agents/Incidents.md",
+        ".agents/archive/",
+        ".agents/previews/",
+        ".agents/sessions/",
+        ".agents/incidents/",
+        ".agents/hooks/checks/",
+        ".agents/approvals/",
+        ".obsidian/",
+        ".agents/Debt.md",
+    ]
+    scripts = runtime_scripts_for_version(ver)
+    if ver >= (0, 9, 10):
+        upstream = upstream + [".agents/ontology/README.md", ".agents/ontology/system/"]
+        protected = protected + [
+            ".agents/ontology/workspace/",
+            ".agents/ontology/private/",
+            ".agents/harness/",
+        ]
+    return upstream, protected, scripts
+
+
+_ONT_RECORD_KEYS = ("entities", "links", "assessments", "metrics")
+_ONT_SYS_FORBIDDEN_PREFIXES = (
+    ".agents/harness/",
+    "work/verification/",
+    "docs/design/",
+    ".agents/ontology/private/",
+    ".agents/ontology/workspace/",
+    ".agents/skills/subagents-management/references/",
+)
+_ONT_SYS_FORBIDDEN_EXACT = frozenset({
+    "PERSONA-PEMILIK.md",
+    ".agents/ontology/private",
+    ".agents/ontology/workspace",
+    ".agents/Debt.md",
+})
+_ONT_WS_FORBIDDEN_PREFIXES = (".agents/ontology/private/",)
+_ONT_WS_FORBIDDEN_EXACT = frozenset({"PERSONA-PEMILIK.md", ".agents/ontology/private"})
+_ONT_AMBIGUOUS_WORDS = frozenset({"yes", "no", "on", "off", "y", "n"})
+_ONT_CASE_BOOL_NULL = frozenset({"true", "false", "null"})
+_ONT_INT_RE = re.compile(r"^(?:0|-?[1-9][0-9]*)$")
+_ONT_FLOAT_RE = re.compile(
+    r"^(?:[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|[+-]?\d+[eE][+-]?\d+|[+-]?\.(?:inf|nan))$",
+    re.IGNORECASE,
+)
+_ONT_SEXA_RE = re.compile(r"^[+-]?\d+(?::\d+)+(?:\.\d+)?$")
+_ONT_UNDER_RE = re.compile(r"^[+-]?\d[\d_]*_\d[\d_]*$")
+_ONT_BASE_RE = re.compile(r"^[+-]?(?:0[xXoObB][0-9a-fA-F_]+|0[0-9_]+)$")
+_ONT_DATE_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:?\d{2})?)?$"
+)
+_ONT_ATX_RE = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+\s*)?$")
+_ONT_FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+_ONT_CLASS5_LEDGER_RE = re.compile(
+    r"^\.agents/sessions/runs/[A-Za-z0-9._-]+/monitor/(?:rec-ledger|ledger)\.jsonl$"
+)
+_ONT_REC_SYMBOL_RE = re.compile(r"^REC-[0-9]+$")
+_ONT_MINUTES_DECISION_RE = re.compile(r"(?i)\b(decision|decisions|keputusan)\b")
+_ONT_OWNER_SOURCE_RE = re.compile(
+    r"(?im)^source\s*:\s*.*\b(owner|pemilik|notulen|decision|keputusan|approval|persetujuan|meeting-minutes)\b"
+)
+
+
+class OntologyYamlError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Anchor:
+    path: str
+    heading: str | None = None
+    heading_path: tuple[str, ...] = ()
+    block_id: str | None = None
+    symbol: str | None = None
+    symbol_path: tuple[str, ...] = ()
+    doc_root: bool = False
+    line_hint: int | None = None
+
+
+def _ont_strip_comment(text: str) -> str:
+    in_s = False
+    in_d = False
+    esc = False
+    for idx, ch in enumerate(text):
+        if in_d:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_d = False
+        elif in_s:
+            if ch == "'":
+                in_s = False
+        else:
+            if ch == '"':
+                in_d = True
+            elif ch == "'":
+                in_s = True
+            elif ch == "#" and (idx == 0 or text[idx - 1] in (" ", "\t")):
+                return text[:idx].rstrip()
+    return text.rstrip()
+
+
+def _ont_looks_like_kv(text: str) -> bool:
+    in_s = False
+    in_d = False
+    esc = False
+    for idx, ch in enumerate(text):
+        if in_d:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_d = False
+        elif in_s:
+            if ch == "'":
+                in_s = False
+        else:
+            if ch == '"':
+                in_d = True
+            elif ch == "'":
+                in_s = True
+            elif ch == ":" and (idx + 1 == len(text) or text[idx + 1] == " "):
+                return idx > 0
+    return False
+
+
+def _ont_split_kv(line: str, lineno: int) -> tuple[str, str]:
+    in_s = False
+    in_d = False
+    esc = False
+    for idx, ch in enumerate(line):
+        if in_d:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_d = False
+        elif in_s:
+            if ch == "'":
+                in_s = False
+        else:
+            if ch == '"':
+                in_d = True
+            elif ch == "'":
+                in_s = True
+            elif ch == ":" and (idx + 1 == len(line) or line[idx + 1] == " "):
+                key_raw = line[:idx].strip()
+                val_raw = line[idx + 1 :].strip()
+                if not key_raw:
+                    raise OntologyYamlError(f"Line {lineno}: empty mapping key")
+                key_val = _ont_parse_scalar(key_raw, lineno)
+                if not isinstance(key_val, str):
+                    raise OntologyYamlError(f"Line {lineno}: mapping key must be string")
+                if key_val == "<<":
+                    raise OntologyYamlError(f"Line {lineno}: YAML merge key '<<' is forbidden")
+                return key_val, val_raw
+    raise OntologyYamlError(f"Line {lineno}: expected 'key: value' mapping entry")
+
+
+def _ont_parse_double_quoted(raw: str, lineno: int) -> str:
+    if len(raw) < 2 or not raw.endswith('"'):
+        raise OntologyYamlError(f"Line {lineno}: unclosed double-quoted string")
+    try:
+        decoded = json.loads(raw)
+    except ValueError as exc:
+        raise OntologyYamlError(f"Line {lineno}: invalid double-quoted string: {exc}") from exc
+    if not isinstance(decoded, str):
+        raise OntologyYamlError(f"Line {lineno}: expected string")
+    return decoded
+
+
+def _ont_parse_single_quoted(raw: str, lineno: int) -> str:
+    if len(raw) < 2 or not raw.endswith("'"):
+        raise OntologyYamlError(f"Line {lineno}: unclosed single-quoted string")
+    inner = raw[1:-1]
+    out: list[str] = []
+    idx = 0
+    while idx < len(inner):
+        if inner[idx] == "'":
+            if idx + 1 < len(inner) and inner[idx + 1] == "'":
+                out.append("'")
+                idx += 2
+                continue
+            raise OntologyYamlError(f"Line {lineno}: unescaped single quote inside single-quoted string")
+        out.append(inner[idx])
+        idx += 1
+    return "".join(out)
+
+
+def _ont_split_inline_sequence(inner: str, lineno: int) -> list[str]:
+    items: list[str] = []
+    buf: list[str] = []
+    in_s = False
+    in_d = False
+    esc = False
+    for ch in inner:
+        if in_d:
+            buf.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_d = False
+        elif in_s:
+            buf.append(ch)
+            if ch == "'":
+                in_s = False
+        else:
+            if ch == '"':
+                in_d = True
+                buf.append(ch)
+            elif ch == "'":
+                in_s = True
+                buf.append(ch)
+            elif ch == ",":
+                token = "".join(buf).strip()
+                if not token:
+                    raise OntologyYamlError(f"Line {lineno}: empty inline sequence item")
+                items.append(token)
+                buf = []
+            else:
+                buf.append(ch)
+    if in_s or in_d:
+        raise OntologyYamlError(f"Line {lineno}: unclosed quote in inline sequence")
+    tail = "".join(buf).strip()
+    if tail:
+        items.append(tail)
+    return items
+
+
+def _ont_parse_scalar(raw: str, lineno: int) -> Any:
+    if not raw:
+        raise OntologyYamlError(f"Line {lineno}: empty scalar")
+    if raw[0] == '"':
+        return _ont_parse_double_quoted(raw, lineno)
+    if raw[0] == "'":
+        return _ont_parse_single_quoted(raw, lineno)
+    if raw == "[]":
+        return []
+    if raw == "{}":
+        return {}
+    if raw.startswith("[") and raw.endswith("]"):
+        inner = raw[1:-1].strip()
+        if not inner:
+            return []
+        return [_ont_parse_scalar(tok, lineno) for tok in _ont_split_inline_sequence(inner, lineno)]
+    if raw.startswith("[") or raw.startswith("{"):
+        raise OntologyYamlError(f"Line {lineno}: unsupported inline collection '{raw}'")
+    if raw[0] in ("&", "*", "!", "%", "@", "`", "|", ">"):
+        raise OntologyYamlError(f"Line {lineno}: forbidden YAML construct '{raw}'")
+    if raw == "~":
+        raise OntologyYamlError(f"Line {lineno}: unquoted YAML 1.1 tilde null '~' is forbidden")
+    if raw == "true":
+        return True
+    if raw == "false":
+        return False
+    if raw == "null":
+        return None
+    low = raw.lower()
+    if low in _ONT_AMBIGUOUS_WORDS or low in _ONT_CASE_BOOL_NULL:
+        raise OntologyYamlError(
+            f"Line {lineno}: unquoted YAML 1.1 ambiguous scalar '{raw}'; wrap in double quotes"
+        )
+    if (
+        _ONT_UNDER_RE.match(raw)
+        or _ONT_BASE_RE.match(raw)
+        or _ONT_FLOAT_RE.match(raw)
+        or _ONT_SEXA_RE.match(raw)
+        or _ONT_DATE_RE.match(raw)
+    ):
+        raise OntologyYamlError(
+            f"Line {lineno}: unquoted YAML 1.1 ambiguous scalar '{raw}'; wrap in double quotes"
+        )
+    if _ONT_INT_RE.match(raw):
+        return int(raw)
+    if '"' in raw or "'" in raw:
+        if raw.count('"') % 2 == 1 or raw.count("'") % 2 == 1:
+            raise OntologyYamlError(f"Line {lineno}: unbalanced quote in scalar '{raw}'")
+    return raw
+
+
+def parse_ontology_yaml(text: str) -> dict[str, Any]:
+    tokens: list[tuple[int, int, str]] = []
+    for lineno, raw_line in enumerate(text.splitlines(), start=1):
+        stripped = raw_line.lstrip(" ")
+        if "\t" in raw_line[: len(raw_line) - len(stripped)] or raw_line.startswith("\t"):
+            raise OntologyYamlError(f"Line {lineno}: tab indentation is forbidden")
+        indent = len(raw_line) - len(stripped)
+        content = _ont_strip_comment(stripped)
+        if not content:
+            continue
+        if content in ("---", "..."):
+            raise OntologyYamlError(f"Line {lineno}: multi-document marker '{content}' is forbidden")
+        tokens.append((lineno, indent, content))
+    if not tokens:
+        raise OntologyYamlError("Empty YAML document")
+
+    def parse_block(idx: int, min_indent: int) -> tuple[Any, int]:
+        lineno, indent, content = tokens[idx]
+        if indent < min_indent:
+            raise OntologyYamlError(f"Line {lineno}: unexpected indentation")
+        if content == "-" or content.startswith("- "):
+            return parse_seq(idx, indent)
+        return parse_map(idx, indent)
+
+    def parse_seq(idx: int, seq_indent: int) -> tuple[list[Any], int]:
+        out: list[Any] = []
+        while idx < len(tokens):
+            lineno, indent, content = tokens[idx]
+            if indent < seq_indent:
+                break
+            if indent > seq_indent:
+                raise OntologyYamlError(f"Line {lineno}: unexpected indentation in sequence")
+            if not (content == "-" or content.startswith("- ")):
+                break
+            after = content[1:].lstrip(" ") if len(content) > 1 else ""
+            item_indent = seq_indent + 2
+            idx += 1
+            if not after:
+                if idx >= len(tokens) or tokens[idx][1] <= seq_indent:
+                    raise OntologyYamlError(f"Line {lineno}: empty sequence item")
+                item, idx = parse_block(idx, seq_indent + 1)
+                out.append(item)
+                continue
+            if _ont_looks_like_kv(after):
+                k, vr = _ont_split_kv(after, lineno)
+                entry: dict[str, Any] = {}
+                if vr:
+                    entry[k] = _ont_parse_scalar(vr, lineno)
+                else:
+                    if idx < len(tokens) and tokens[idx][1] > item_indent:
+                        entry[k], idx = parse_block(idx, item_indent + 1)
+                    elif idx < len(tokens) and tokens[idx][1] == item_indent and (
+                        tokens[idx][2] == "-" or tokens[idx][2].startswith("- ")
+                    ):
+                        entry[k], idx = parse_seq(idx, item_indent)
+                    else:
+                        raise OntologyYamlError(f"Line {lineno}: missing value for key '{k}'")
+                while idx < len(tokens) and tokens[idx][1] >= item_indent:
+                    if tokens[idx][1] > item_indent:
+                        raise OntologyYamlError(f"Line {tokens[idx][0]}: unexpected indentation in sequence mapping")
+                    if tokens[idx][2] == "-" or tokens[idx][2].startswith("- "):
+                        break
+                    k2, v2, idx = parse_entry(idx, item_indent)
+                    if k2 in entry:
+                        raise OntologyYamlError(f"Line {tokens[idx - 1][0]}: duplicate mapping key '{k2}'")
+                    entry[k2] = v2
+                out.append(entry)
+            else:
+                out.append(_ont_parse_scalar(after, lineno))
+        return out, idx
+
+    def parse_entry(idx: int, map_indent: int) -> tuple[str, Any, int]:
+        lineno, _, content = tokens[idx]
+        k, vr = _ont_split_kv(content, lineno)
+        idx += 1
+        if vr:
+            return k, _ont_parse_scalar(vr, lineno), idx
+        if idx < len(tokens) and tokens[idx][1] > map_indent:
+            v, idx = parse_block(idx, map_indent + 1)
+            return k, v, idx
+        if idx < len(tokens) and tokens[idx][1] == map_indent and (
+            tokens[idx][2] == "-" or tokens[idx][2].startswith("- ")
+        ):
+            v, idx = parse_seq(idx, map_indent)
+            return k, v, idx
+        raise OntologyYamlError(f"Line {lineno}: missing value for key '{k}'")
+
+    def parse_map(idx: int, map_indent: int) -> tuple[dict[str, Any], int]:
+        mapping: dict[str, Any] = {}
+        while idx < len(tokens):
+            lineno, indent, content = tokens[idx]
+            if indent < map_indent:
+                break
+            if indent > map_indent:
+                raise OntologyYamlError(f"Line {lineno}: unexpected indentation in mapping")
+            if content == "-" or content.startswith("- "):
+                raise OntologyYamlError(f"Line {lineno}: unexpected sequence item inside mapping")
+            k, v, idx = parse_entry(idx, map_indent)
+            if k in mapping:
+                raise OntologyYamlError(f"Line {lineno}: duplicate mapping key '{k}'")
+            mapping[k] = v
+        return mapping, idx
+
+    doc, next_idx = parse_block(0, 0)
+    if next_idx != len(tokens):
+        raise OntologyYamlError(f"Line {tokens[next_idx][0]}: trailing YAML content")
+    if not isinstance(doc, dict):
+        raise OntologyYamlError("Top-level ontology YAML must be a mapping")
+    return doc
+
+
+def _ont_format_scalar(val: Any) -> str:
+    if val is None:
+        return "null"
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, int):
+        return str(val)
+    if isinstance(val, str):
+        low = val.lower()
+        needs_q = (
+            not val
+            or val != val.strip()
+            or val == "~"
+            or low in _ONT_AMBIGUOUS_WORDS
+            or low in _ONT_CASE_BOOL_NULL
+            or low in ("unknown", "proposed", "approved", "disputed", "superseded", "retired")
+            or bool(
+                _ONT_INT_RE.match(val)
+                or _ONT_FLOAT_RE.match(val)
+                or _ONT_SEXA_RE.match(val)
+                or _ONT_UNDER_RE.match(val)
+                or _ONT_BASE_RE.match(val)
+                or _ONT_DATE_RE.match(val)
+            )
+            or val[0] in ("&", "*", "!", "%", "@", "`", "|", ">", "-", "?", "[", "{", "]", "}", ",", "#", "'", '"')
+            or any(ch in val for ch in ("\n", "\r", "\t", '"', "'"))
+            or ": " in val
+            or " #" in val
+            or val.endswith(":")
+        )
+        return json.dumps(val, ensure_ascii=False) if needs_q else val
+    raise OntologyYamlError(f"Unsupported scalar type: {type(val).__name__}")
+
+
+def dump_ontology_yaml(data: dict[str, Any]) -> str:
+    lines: list[str] = []
+
+    def emit(obj: Any, indent: int) -> None:
+        pad = " " * indent
+        if isinstance(obj, dict):
+            if not obj:
+                lines.append(f"{pad}{{}}")
+                return
+            for k, v in obj.items():
+                ks = _ont_format_scalar(str(k))
+                if isinstance(v, dict):
+                    lines.append(f"{pad}{ks}: {{}}" if not v else f"{pad}{ks}:")
+                    if v:
+                        emit(v, indent + 2)
+                elif isinstance(v, list):
+                    lines.append(f"{pad}{ks}: []" if not v else f"{pad}{ks}:")
+                    if v:
+                        emit(v, indent + 2)
+                else:
+                    lines.append(f"{pad}{ks}: {_ont_format_scalar(v)}")
+        elif isinstance(obj, list):
+            for item in obj:
+                if isinstance(item, dict) and item:
+                    first = True
+                    for k, v in item.items():
+                        ks = _ont_format_scalar(str(k))
+                        pref = f"{pad}- " if first else f"{pad}  "
+                        first = False
+                        if isinstance(v, dict):
+                            lines.append(f"{pref}{ks}: {{}}" if not v else f"{pref}{ks}:")
+                            if v:
+                                emit(v, indent + 4)
+                        elif isinstance(v, list):
+                            lines.append(f"{pref}{ks}: []" if not v else f"{pref}{ks}:")
+                            if v:
+                                emit(v, indent + 4)
+                        else:
+                            lines.append(f"{pref}{ks}: {_ont_format_scalar(v)}")
+                elif isinstance(item, (dict, list)):
+                    lines.append(f"{pad}- {'{}' if isinstance(item, dict) else '[]'}")
+                else:
+                    lines.append(f"{pad}- {_ont_format_scalar(item)}")
+
+    emit(data, 0)
+    return "\n".join(lines) + "\n"
+
+
+def anchor_from_dict(raw: Any) -> Anchor | None:
+    if not isinstance(raw, dict):
+        return None
+    path = raw.get("path")
+    if not isinstance(path, str):
+        return None
+    hp_raw = raw.get("heading_path") or []
+    sp_raw = raw.get("symbol_path") or []
+    heading_path = tuple(str(x) for x in hp_raw) if isinstance(hp_raw, list) else ()
+    symbol_path = tuple(str(x) for x in sp_raw) if isinstance(sp_raw, list) else ()
+    lh = raw.get("line_hint")
+    line_hint = lh if isinstance(lh, int) and not isinstance(lh, bool) else None
+    return Anchor(
+        path=path,
+        heading=raw.get("heading") if isinstance(raw.get("heading"), str) else None,
+        heading_path=heading_path,
+        block_id=raw.get("block_id") if isinstance(raw.get("block_id"), str) else None,
+        symbol=raw.get("symbol") if isinstance(raw.get("symbol"), str) else None,
+        symbol_path=symbol_path,
+        doc_root=raw.get("doc_root") is True,
+        line_hint=line_hint,
+    )
+
+
+def _ont_resolve_safe_path(vault_root: Path, rel_path: str) -> Path | None:
+    if not rel_path or "\x00" in rel_path or "\\" in rel_path or rel_path.startswith("/"):
+        return None
+    parts = rel_path.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return None
+    root_resolved = vault_root.resolve()
+    cur = vault_root
+    for part in parts:
+        cur = cur / part
+        if cur.is_symlink():
+            try:
+                res = cur.resolve(strict=True)
+            except OSError:
+                return None
+            if not res.is_relative_to(root_resolved):
+                return None
+    try:
+        final = cur.resolve(strict=True)
+    except OSError:
+        return None
+    if not final.is_relative_to(root_resolved) or not final.is_file():
+        return None
+    return final
+
+
+def _ont_resolve_markdown_heading(
+    text: str, heading: str, heading_path: tuple[str, ...]
+) -> tuple[str, int | None]:
+    fence_char: str | None = None
+    fence_len = 0
+    stack: list[tuple[int, str]] = []
+    matches: list[int] = []
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        fm = _ONT_FENCE_RE.match(line)
+        if fm:
+            marker = fm.group(1)
+            if fence_char is None:
+                fence_char, fence_len = marker[0], len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
+                fence_char, fence_len = None, 0
+            continue
+        if fence_char is not None:
+            continue
+        hm = _ONT_ATX_RE.match(line)
+        if not hm:
+            continue
+        level = len(hm.group(1))
+        title = hm.group(2).strip()
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        ancestors = tuple(t for _, t in stack)
+        if title == heading:
+            if not heading_path or (
+                len(ancestors) >= len(heading_path)
+                and ancestors[-len(heading_path) :] == heading_path
+            ):
+                matches.append(lineno)
+        stack.append((level, title))
+    if len(matches) == 1:
+        return ("resolved", matches[0])
+    return ("ambiguous", None) if len(matches) > 1 else ("missing", None)
+
+
+def _ont_resolve_markdown_block_id(text: str, block_id: str) -> tuple[str, int | None]:
+    token = block_id if block_id.startswith("^") else f"^{block_id}"
+    pattern = re.compile(rf"(?:^|\s){re.escape(token)}\s*$")
+    fence_char: str | None = None
+    fence_len = 0
+    matches: list[int] = []
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        fm = _ONT_FENCE_RE.match(line)
+        if fm:
+            marker = fm.group(1)
+            if fence_char is None:
+                fence_char, fence_len = marker[0], len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
+                fence_char, fence_len = None, 0
+            continue
+        if fence_char is not None:
+            continue
+        if pattern.search(line):
+            matches.append(lineno)
+    if len(matches) == 1:
+        return ("resolved", matches[0])
+    return ("ambiguous", None) if len(matches) > 1 else ("missing", None)
+
+
+def _ont_count_dotted_paths(obj: Any, segments: tuple[str, ...]) -> int:
+    if not segments:
+        return 1
+    if not isinstance(obj, dict):
+        return 0
+    total = 0
+    for split_len in range(1, len(segments) + 1):
+        candidate = ".".join(segments[:split_len])
+        if candidate in obj:
+            total += _ont_count_dotted_paths(obj[candidate], segments[split_len:])
+    return total
+
+
+def _ont_walk_exact_path(obj: Any, segments: tuple[str, ...]) -> bool:
+    cur = obj
+    for seg in segments:
+        if not isinstance(cur, dict) or seg not in cur:
+            return False
+        cur = cur[seg]
+    return True
+
+
+def _ont_collect_py_top_level_defs(stmts: list[ast.stmt], target_name: str, lines: list[int]) -> None:
+    for node in stmts:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node.name == target_name:
+                lines.append(node.lineno)
+        elif isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                if isinstance(tgt, ast.Name) and tgt.id == target_name:
+                    lines.append(node.lineno)
+        elif isinstance(node, ast.AnnAssign):
+            if isinstance(node.target, ast.Name) and node.target.id == target_name:
+                lines.append(node.lineno)
+        elif isinstance(node, ast.If):
+            _ont_collect_py_top_level_defs(node.body, target_name, lines)
+            _ont_collect_py_top_level_defs(node.orelse, target_name, lines)
+        elif isinstance(node, ast.Try):
+            _ont_collect_py_top_level_defs(node.body, target_name, lines)
+            for handler in node.handlers:
+                _ont_collect_py_top_level_defs(handler.body, target_name, lines)
+            _ont_collect_py_top_level_defs(node.orelse, target_name, lines)
+            _ont_collect_py_top_level_defs(node.finalbody, target_name, lines)
+        elif isinstance(node, (ast.With, ast.For, ast.While)):
+            _ont_collect_py_top_level_defs(node.body, target_name, lines)
+            if hasattr(node, "orelse"):
+                _ont_collect_py_top_level_defs(node.orelse, target_name, lines)
+
+
+def resolve_anchor(vault_root: Path, anchor: Anchor) -> tuple[str, int | None]:
+    if not anchor.path or "\x00" in anchor.path or "\\" in anchor.path or anchor.path.startswith("/"):
+        return ("invalid_path", None)
+    if any(p in ("", ".", "..") for p in anchor.path.split("/")):
+        return ("invalid_path", None)
+    if not any((anchor.heading, anchor.block_id, anchor.symbol, anchor.symbol_path, anchor.doc_root)):
+        return ("missing_locator", None)
+
+    target = vault_root / anchor.path
+    root_resolved = vault_root.resolve()
+    cur = vault_root
+    for part in anchor.path.split("/"):
+        cur = cur / part
+        if cur.is_symlink():
+            try:
+                res = cur.resolve(strict=True)
+            except OSError:
+                return ("invalid_path", None)
+            if not res.is_relative_to(root_resolved):
+                return ("invalid_path", None)
+    if not target.exists():
+        return ("missing", None)
+    try:
+        resolved = target.resolve(strict=True)
+    except OSError:
+        return ("invalid_path", None)
+    if not resolved.is_relative_to(root_resolved) or not resolved.is_file():
+        return ("invalid_path", None)
+
+    if anchor.heading:
+        return _ont_resolve_markdown_heading(resolved.read_text(encoding="utf-8"), anchor.heading, anchor.heading_path)
+    if anchor.block_id:
+        return _ont_resolve_markdown_block_id(resolved.read_text(encoding="utf-8"), anchor.block_id)
+    if anchor.symbol_path or anchor.symbol:
+        suffix = resolved.suffix.lower()
+        text = resolved.read_text(encoding="utf-8")
+        if suffix == ".json":
+            try:
+                doc = json.loads(text)
+            except ValueError:
+                return ("missing", None)
+            if anchor.symbol_path:
+                return ("resolved", None) if _ont_walk_exact_path(doc, anchor.symbol_path) else ("missing", None)
+            count = _ont_count_dotted_paths(doc, tuple(anchor.symbol.split(".")))
+            if count == 1:
+                return ("resolved", None)
+            return ("ambiguous", None) if count > 1 else ("missing", None)
+        if suffix == ".jsonl":
+            target_sym = anchor.symbol if anchor.symbol else ".".join(anchor.symbol_path)
+            first_line: int | None = None
+            for lineno, line in enumerate(text.splitlines(), start=1):
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    row = json.loads(stripped)
+                except ValueError:
+                    return ("missing", None)
+                if isinstance(row, dict) and (
+                    row.get("decision_key") == target_sym
+                    or row.get("id") == target_sym
+                    or row.get("rec_id") == target_sym
+                ):
+                    if first_line is None:
+                        first_line = lineno
+            return ("resolved", first_line) if first_line is not None else ("missing", None)
+        if suffix in (".yaml", ".yml"):
+            try:
+                doc = parse_ontology_yaml(text)
+            except OntologyYamlError:
+                return ("missing", None)
+            if anchor.symbol_path:
+                return ("resolved", None) if _ont_walk_exact_path(doc, anchor.symbol_path) else ("missing", None)
+            count = _ont_count_dotted_paths(doc, tuple(anchor.symbol.split(".")))
+            if count == 1:
+                return ("resolved", None)
+            return ("ambiguous", None) if count > 1 else ("missing", None)
+        if suffix == ".py":
+            try:
+                tree = ast.parse(text)
+            except SyntaxError:
+                return ("missing", None)
+            target_name = anchor.symbol if anchor.symbol else ".".join(anchor.symbol_path)
+            lines: list[int] = []
+            _ont_collect_py_top_level_defs(tree.body, target_name, lines)
+            if len(lines) == 1:
+                return ("resolved", lines[0])
+            return ("ambiguous", None) if len(lines) > 1 else ("missing", None)
+        return ("missing", None)
+    if anchor.doc_root:
+        return ("resolved", 1)
+    return ("missing_locator", None)
+
+
+def check_anchor_containment(record_scope: str, anchor_path: str, *, mode: str) -> str | None:
+    if not anchor_path or "\x00" in anchor_path or "\\" in anchor_path or anchor_path.startswith("/"):
+        return f"invalid vault-relative path '{anchor_path}'"
+    if any(p in ("", ".", "..") for p in anchor_path.split("/")):
+        return f"path traversal forbidden in '{anchor_path}'"
+    if record_scope == "owner":
+        return None
+    if record_scope == "ws":
+        if anchor_path in _ONT_WS_FORBIDDEN_EXACT or anchor_path.startswith(_ONT_WS_FORBIDDEN_PREFIXES):
+            return f"ws record cannot anchor to private path '{anchor_path}'"
+        return None
+    if record_scope == "sys":
+        if anchor_path in _ONT_SYS_FORBIDDEN_EXACT or anchor_path.startswith(_ONT_SYS_FORBIDDEN_PREFIXES):
+            return f"sys record cannot anchor to non-system/gitignored path '{anchor_path}'"
+        return None
+    return f"unknown record scope '{record_scope}'"
+
+
+def is_eligible_approval_anchor(
+    record: dict[str, Any],
+    anchor: Anchor,
+    vault_root: Path,
+    *,
+    mode: str,
+) -> bool:
+    rec_id = str(record.get("id", ""))
+    rec_scope = rec_id.split(":", 1)[0] if ":" in rec_id else ""
+    path = anchor.path
+
+    if path.startswith("docs/design/") and path.endswith(".md"):
+        return mode == "factory" and anchor.heading == "Update History"
+    if path.startswith("notes/meeting-minutes/") and path.endswith(".md"):
+        return bool(anchor.heading and _ONT_MINUTES_DECISION_RE.search(anchor.heading))
+    if path.startswith(".agents/memory/") and path.endswith(".md"):
+        resolved = _ont_resolve_safe_path(vault_root, path)
+        if resolved is None:
+            return False
+        text = resolved.read_text(encoding="utf-8")
+        return bool(_ONT_OWNER_SOURCE_RE.search(text))
+    if path.startswith(".agents/approvals/"):
+        return True
+    if _ONT_CLASS5_LEDGER_RE.match(path):
+        return bool(anchor.symbol and _ONT_REC_SYMBOL_RE.match(anchor.symbol))
+    if path == ".agents/carik-release.json" and anchor.symbol == "release_digest":
+        return mode == "child" and rec_scope == "sys"
+    if path in ("CARIK-CHARTER.md", "CREATIVE-LAW.md") and anchor.heading:
+        if not rec_id.startswith("sys:governance:rule:"):
+            return False
+        primary = record.get("anchors") or []
+        if not isinstance(primary, list):
+            return False
+        return any(
+            isinstance(a, dict) and a.get("path") == path and a.get("heading") == anchor.heading
+            for a in primary
+        )
+    return False
+
+
+def _ont_iter_primary_anchors(rec: dict[str, Any]) -> list[Any]:
+    out: list[Any] = []
+    if isinstance(rec.get("anchors"), list):
+        out.extend(rec["anchors"])
+    if isinstance(rec.get("evidence"), list):
+        out.extend(rec["evidence"])
+    assessments = rec.get("assessments")
+    if isinstance(assessments, dict):
+        for dv in assessments.values():
+            if isinstance(dv, dict) and isinstance(dv.get("evidence"), list):
+                out.extend(dv["evidence"])
+    return out
+
+
+def project_sys_ontology_yaml(
+    raw_text: str,
+    factory_root: Path,
+    *,
+    target_profile: str,
+    shipped_rel_paths: set[str] | None = None,
+) -> tuple[str | None, list[str]]:
+    doc = parse_ontology_yaml(raw_text)
+    if doc.get("scope") != "sys":
+        raise ValueError("project_sys_ontology_yaml accepts only scope 'sys' YAML")
+
+    projected: dict[str, Any] = {k: copy.deepcopy(v) for k, v in doc.items() if k not in _ONT_RECORD_KEYS}
+    omitted: list[str] = []
+    kept_total = 0
+
+    for list_key in _ONT_RECORD_KEYS:
+        if list_key not in doc:
+            continue
+        raw_items = doc[list_key]
+        if not isinstance(raw_items, list):
+            raise ValueError(f"Expected sequence for '{list_key}'")
+        kept_items: list[dict[str, Any]] = []
+        for rec in raw_items:
+            if not isinstance(rec, dict):
+                raise ValueError(f"Expected mapping record in '{list_key}'")
+            rec_id = str(rec.get("id", "<unknown>"))
+            rec_copy = copy.deepcopy(rec)
+
+            omit_reason: str | None = None
+            for raw_anchor in _ont_iter_primary_anchors(rec_copy):
+                anchor = anchor_from_dict(raw_anchor)
+                if anchor is None:
+                    omit_reason = f"{rec_id}: malformed primary anchor"
+                    break
+                err = check_anchor_containment("sys", anchor.path, mode="child")
+                if err is not None:
+                    omit_reason = f"{rec_id}: {err}"
+                    break
+                if shipped_rel_paths is not None and anchor.path not in shipped_rel_paths:
+                    omit_reason = f"{rec_id}: anchor '{anchor.path}' not shipped in {target_profile}"
+                    break
+            if omit_reason is not None:
+                omitted.append(omit_reason)
+                continue
+
+            status = rec_copy.get("review_status")
+            if status == "approved":
+                ev_list = rec_copy.get("approval_evidence")
+                valid_ev = False
+                if isinstance(ev_list, list) and ev_list:
+                    for raw_ev in ev_list:
+                        ev_anchor = anchor_from_dict(raw_ev)
+                        if ev_anchor is None:
+                            continue
+                        res_status, _ = resolve_anchor(factory_root, ev_anchor)
+                        if res_status == "resolved" and is_eligible_approval_anchor(
+                            rec_copy, ev_anchor, factory_root, mode="factory"
+                        ):
+                            valid_ev = True
+                            break
+                if not valid_ev:
+                    raise ValueError(
+                        f"Factory approved record '{rec_id}' lacks resolved eligible Class 1-5/6b approval_evidence"
+                    )
+                rec_copy["approval_evidence"] = [
+                    {"path": ".agents/carik-release.json", "symbol": "release_digest"}
+                ]
+            else:
+                ev_list = rec_copy.get("approval_evidence") or []
+                if isinstance(ev_list, list):
+                    for raw_ev in ev_list:
+                        ev_anchor = anchor_from_dict(raw_ev)
+                        if ev_anchor is None:
+                            omit_reason = f"{rec_id}: malformed approval_evidence"
+                            break
+                        err = check_anchor_containment("sys", ev_anchor.path, mode="child")
+                        if err is not None:
+                            omit_reason = f"{rec_id}: non-rewritten approval_evidence violates child containment ({ev_anchor.path})"
+                            break
+                        if shipped_rel_paths is not None and ev_anchor.path not in shipped_rel_paths:
+                            omit_reason = f"{rec_id}: approval_evidence '{ev_anchor.path}' not shipped in {target_profile}"
+                            break
+                if omit_reason is not None:
+                    omitted.append(omit_reason)
+                    continue
+
+            kept_items.append(rec_copy)
+            kept_total += 1
+        projected[list_key] = kept_items
+
+    if kept_total == 0:
+        return None, omitted
+    return dump_ontology_yaml(projected), omitted
+
+
+def legacy_app_build_release_digest(root, version, manifest, digests):
+    """Compute the digest a pre-0.9.10 child's updater writes during a direct hop to >= 0.9.10."""
+    legacy_upstream, legacy_protected, _ = _app_build_policy_lists((0, 9, 9))
+    legacy_policy = dict(
+        schema_version=1,
+        release_version=version,
+        profile="app-build",
+        upstream_skills=sorted(manifest["harness_owned"]),
+        vendor_skill_digests=digests,
+        retired_skills=sorted(manifest.get("retired", [])),
+        seed_files=[".agents/SOUL.md", ".agents/Debt.md"],
+        upstream_owned_paths=legacy_upstream,
+        protected_user_paths=legacy_protected,
+    )
+    return profile_release_digest(root, legacy_policy, manifest, runtime_scripts_override=APP_BUILD_CHILD_RUNTIME_SCRIPTS)
+
+
 def profile_release_metadata(root, profile, manifest, digests, built_date):
     """Compute the source identity before rendering any child-specific files."""
     spec_path = root / 'work/build/carik-manifest.json'
@@ -616,33 +1595,40 @@ def profile_release_metadata(root, profile, manifest, digests, built_date):
             or not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', version)):
         raise ValueError('invalid schema_version or release_version')
     app = profile == 'app-build'
+    if app:
+        upstream_owned_paths, protected_user_paths, _ = _app_build_policy_lists(version)
+    else:
+        upstream_owned_paths = [
+            'CARIK-CHARTER.md', '.agents/carik-release.json', '.agents/commands/',
+            '.agents/hooks.json', '.agents/hooks/', '.agents/Indonesian-Logic-Language.md',
+            '.agents/skills/CARIK-SKILLS-FORMAT.md', '.agents/skills/README.md',
+            '.agents/skills/manifest.json', '.claude/settings.json',
+            '.codex/hooks.json', 'profiles/', 'scripts/']
+        protected_user_paths = [
+            'AGENTS.md', 'README.md', 'WORKFLOW.md', 'CREATIVE-LAW.md', 'MULAI-DARI-SINI.md',
+            'CLAUDE.md', 'SCOPE.md', 'ATURAN-LOKAL.md', 'PERSONA-PEMILIK.md', 'writing-style/', 'work/', 'notes/',
+            'raw-kb/', 'handoff/', 'docs/', '.agents/Memory.md', '.agents/memory/',
+            '.agents/Context.md', '.agents/Lessons.md', '.agents/SOUL.md', '.agents/update-protect.txt',
+            '.agents/Incidents.md', '.agents/archive/', '.agents/previews/', '.agents/sessions/',
+            '.agents/incidents/', '.agents/hooks/checks/', '.agents/approvals/', '.obsidian/']
     policy = dict(schema_version=1, release_version=version, profile=profile,
                   upstream_skills=sorted(manifest['harness_owned']), vendor_skill_digests=digests,
                   retired_skills=sorted(manifest.get('retired', [])),
                   seed_files=['.agents/SOUL.md'] + (['.agents/Debt.md'] if app else []),
-                  upstream_owned_paths=[
-                      'CARIK-CHARTER.md', '.agents/carik-release.json', '.agents/commands/',
-                      '.agents/hooks.json', '.agents/hooks/', '.agents/Indonesian-Logic-Language.md',
-                      '.agents/skills/CARIK-SKILLS-FORMAT.md', '.agents/skills/README.md',
-                      '.agents/skills/manifest.json', '.claude/settings.json',
-                      *(APP_BUILD_CLAUDE_AGENT_FILES if app else ()),
-                      *(['.agents/agent-sources/', '.agents/licenses/'] if app else []),
-                      '.codex/hooks.json', 'profiles/', 'scripts/'],
-                  protected_user_paths=[
-                      'AGENTS.md', 'README.md', 'WORKFLOW.md', 'CREATIVE-LAW.md', 'MULAI-DARI-SINI.md',
-                      'CLAUDE.md', 'SCOPE.md', 'ATURAN-LOKAL.md', 'PERSONA-PEMILIK.md', 'writing-style/', 'work/', 'notes/',
-                      'raw-kb/', 'handoff/', 'docs/', '.agents/Memory.md', '.agents/memory/',
-                      '.agents/Context.md', '.agents/Lessons.md', '.agents/SOUL.md', '.agents/update-protect.txt',
-                      '.agents/Incidents.md', '.agents/archive/', '.agents/previews/', '.agents/sessions/',
-                      '.agents/incidents/', '.agents/hooks/checks/', '.agents/approvals/', '.obsidian/']
-                      + (['.agents/Debt.md'] if app else []))
+                  upstream_owned_paths=upstream_owned_paths,
+                  protected_user_paths=protected_user_paths)
     return dict(policy, built_date=built_date, upstream_repo='https://github.com/eriksupit/carik-vault-public',
                 releases_api_url='https://api.github.com/repos/eriksupit/carik-vault-public/releases/latest',
                 release_digest=profile_release_digest(root, policy, manifest))
 
 
-def profile_release_digest(root, policy, manifest):
+def profile_release_digest(root, policy, manifest, *, runtime_scripts_override=None):
     vendor = 'profiles/app-build/vendor/'
+    runtime_scripts = (
+        runtime_scripts_override
+        if runtime_scripts_override is not None
+        else runtime_scripts_for_version(policy['release_version'])
+    )
     sources = {rel: rel for rel in policy['upstream_owned_paths'] + policy['seed_files']
                if rel != '.agents/carik-release.json'}
     if policy['profile'] == 'app-build':
@@ -662,7 +1648,9 @@ def profile_release_digest(root, policy, manifest):
             rel = dest + path.relative_to(base).as_posix() if path != base else dest
             folded = rel.casefold()
             if rel.startswith(vendor) or folded.startswith(('.agents/hooks/checks/', '.agents/approvals/')) or (
-                    rel.startswith('scripts/') and rel[len('scripts/'):] not in APP_BUILD_CHILD_RUNTIME_SCRIPTS):
+                    rel.startswith('scripts/') and rel[len('scripts/'):] not in runtime_scripts):
+                continue
+            if rel.startswith('.agents/ontology/system/') and not rel.endswith('.yaml'):
                 continue
             if any(COPY_IGNORE('', [part]) or part in ('.git', 'openai.yaml') or part.endswith('.test.ts')
                    or (part.startswith('test_') and part.endswith('.py')) for part in Path(rel).parts):
@@ -673,6 +1661,13 @@ def profile_release_digest(root, policy, manifest):
                 continue
             if rel == '.agents/skills/manifest.json':
                 data = (json.dumps(manifest, indent=2) + '\n').encode()
+            elif rel.startswith('.agents/ontology/system/') and rel.endswith('.yaml'):
+                projected_text, _ = project_sys_ontology_yaml(
+                    path.read_text(encoding='utf-8'), root, target_profile=policy['profile']
+                )
+                if projected_text is None:
+                    continue
+                data = projected_text.encode('utf-8')
             else:
                 data = path.read_bytes()
             executable = rel.endswith(('.sh', '.py')) or (not Path(rel).suffix and data.startswith(b'#!'))
@@ -905,7 +1900,7 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
 
     scripts_dest = target_dir / "scripts"
     scripts_dest.mkdir(exist_ok=True)
-    for sname in APP_BUILD_CHILD_RUNTIME_SCRIPTS:
+    for sname in runtime_scripts_for_version(release_meta["release_version"]):
         src_s = vault_root / "scripts" / sname
         if src_s.is_file():
             shutil.copy2(src_s, scripts_dest / sname)
@@ -1020,6 +2015,29 @@ Superseded `HANDOFF-*.md` / `INITIAL-PROMPT-*.txt` pairs, moved here by `python3
         obs_path = target_dir / ".claude" / obsolete_claude_dir
         if obs_path.is_dir():
             shutil.rmtree(obs_path)
+
+    if profile == "app-build" and _parse_version_tuple(release_meta["release_version"]) >= (0, 9, 10):
+        ont_readme_src = vault_root / ".agents" / "ontology" / "README.md"
+        if ont_readme_src.is_file() and not ont_readme_src.is_symlink():
+            ont_readme_dst = target_dir / ".agents" / "ontology" / "README.md"
+            ont_readme_dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ont_readme_src, ont_readme_dst)
+            ont_readme_dst.chmod(0o644)
+        ont_sys_src = vault_root / ".agents" / "ontology" / "system"
+        if ont_sys_src.is_dir() and not ont_sys_src.is_symlink():
+            for ypath in sorted(ont_sys_src.rglob("*.yaml")):
+                if not ypath.is_file() or ypath.is_symlink():
+                    continue
+                projected_text, _ = project_sys_ontology_yaml(
+                    ypath.read_text(encoding="utf-8"), vault_root, target_profile=profile
+                )
+                if projected_text is None:
+                    continue
+                rel_y = ypath.relative_to(vault_root)
+                dst_y = target_dir / rel_y
+                dst_y.parent.mkdir(parents=True, exist_ok=True)
+                dst_y.write_bytes(projected_text.encode("utf-8"))
+                dst_y.chmod(0o644)
 
     # 6b. Profile release metadata for safe child vault updates (.agents/carik-release.json)
     release_meta_path = agents_dir / "carik-release.json"
