@@ -8,8 +8,10 @@ tags:
   - ontology
   - harness
   - skills
+  - governance
   - stage-1
   - stage-2
+  - stage-3
   - plain-text
 ---
 
@@ -21,11 +23,11 @@ This directory holds plain-text UTF-8 YAML sidecar records for Carik's portable 
 
 | Tree | Knowledge class | Allowed ID scope | Update policy | Git tracking |
 | --- | --- | --- | --- | --- |
-| `.agents/ontology/system/` | Carik System Knowledge | `sys:` | Upstream-owned (`app-build` at `>= 0.9.10`; profile-filtered `public` at `>= 0.9.11`) | Tracked |
+| `.agents/ontology/system/` | Carik System Knowledge | `sys:` | Upstream-owned (`app-build` at `>= 0.9.10`; profile-filtered `public` at `>= 0.9.11`; Stage 3 `governance` at `>= 0.9.12`) | Tracked |
 | `.agents/ontology/workspace/` | User Workspace Knowledge | `ws:` | Owner-protected; never modified by `update-carik` | Vault choice; gitignored in factory |
 | `.agents/ontology/private/` | Private Owner Data (opt-in Stage 7) | `owner:` | Owner-protected; excluded from releases and exports | Mandatory `.gitignore` entry |
 
-Stage 1 (`harness` pilot) ships `.agents/ontology/system/harness/{capabilities,interfaces,links,assessments}.yaml`. Stage 2 (`skills`) adds `.agents/ontology/system/skills/{catalog,retired,links}.yaml`, projected per target profile (`factory`: 50 active skills + 6 retired; `app-build`: 44 Carik skills + 6 retired; `public`: 39 active public skills plus any retired public slugs listed in staged `.agents/skills/manifest.json`). Local host fit links, session observations, and workspace skill relationships belong only under `.agents/ontology/workspace/`.
+Stage 1 (`harness` pilot) ships `.agents/ontology/system/harness/{capabilities,interfaces,links,assessments}.yaml`. Stage 2 (`skills`) adds `.agents/ontology/system/skills/{catalog,retired,links}.yaml`, projected per target profile (`factory`: 50 active skills + 6 retired; `app-build`: 44 Carik skills + 6 retired; `public`: 39 active public skills plus any retired public slugs listed in staged `.agents/skills/manifest.json`). Stage 3 (`governance`) adds `.agents/ontology/system/governance/{rules,links}.yaml`, projected per target profile (`factory`: 25 entities + 1 metric + 19 links; `app-build`: 21 entities + 1 metric + 13 links; `public`: 17 entities + 1 metric + 7 links). Local host fit links, session observations, and workspace skill or governance relationships belong only under `.agents/ontology/workspace/`.
 
 ## YAML format and quoted scalar rules
 
@@ -50,7 +52,7 @@ Every record uses a four-segment lowercase identifier:
 
 - `<scope>`: `sys`, `ws`, or `owner`.
 - `<domain>`: `harness`, `skills`, `governance`, `memory`, `project`, `research`, `owner`, or `domain`.
-- `<kind>`: domain noun (`vendor`, `app`, `interface`, `version`, `platform`, `doc_source`, `capability`, `limitation`, `execution_mode`, `skill`, `link`, `assessment`, `metric`, and later-stage kinds).
+- `<kind>`: domain noun (`vendor`, `app`, `interface`, `version`, `platform`, `doc_source`, `capability`, `limitation`, `execution_mode`, `skill`, `rule`, `approval_gate`, `authority_scope`, `link`, `assessment`, `metric`, and later-stage kinds).
 - `<slug>`: `[a-z0-9-]+`, maximum 64 characters.
 
 Containment rules:
@@ -74,7 +76,7 @@ Every entity, link, assessment, and approval citation must carry at least one st
 | `symbol` | Dotted key path in JSON/YAML or top-level definition in Python (AST). `1` resolves, `0` is `missing`, `>1` is `ambiguous`. |
 | `symbol_path` | Ordered key segment list for JSON/YAML keys containing literal `.` characters. Same `0`/`1`/`>1` rules. |
 | `doc_root` | `true` for whole-file presence. At least one of `heading`, `block_id`, `symbol`, `symbol_path`, or `doc_root: true` is required. |
-| `line_hint` | Optional advisory positive integer. Bare `line_hint` fails Class C `MISSING_STRUCTURAL_LOCATOR`. A shifted `line_hint` with a valid structural locator emits Class B `STALE_LINE_HINT` (exit `0`). |
+| `line_hint` | Optional advisory positive integer. Bare `line_hint` fails Class C `MISSING_STRUCTURAL_LOCATOR`. For Markdown `heading` anchors, any `line_hint` inside the resolved heading's inclusive `[section_start, section_end]` span is valid; a `line_hint` outside that span (or off-line for non-heading locators) emits Class B `STALE_LINE_HINT` (exit `0`). |
 
 ## Review lifecycle, approval classes, and supersession (D5)
 
@@ -89,15 +91,17 @@ Eligible `approval_evidence` classes for `review_status: approved`:
 - **Class 3:** `.agents/memory/*.md` with an owner-decision `source`.
 - **Class 4:** `.agents/approvals/` record.
 - **Class 5:** `REC-n` Reference Monitor ledger entry.
-- **Class 6a (child-profile release attestation):** `.agents/carik-release.json` with `symbol: "release_digest"`, valid only in `child` mode for `sys:` records projected from a factory `sys:` record already `approved` via Classes 1 through 5 (R3-L1). Projection never promotes `proposed`, `disputed`, `superseded`, or `retired` records.
-- **Class 6b (constitutional mandate restatement):** `CARIK-CHARTER.md` or `CREATIVE-LAW.md` heading valid only for `sys:governance:rule:*` records whose primary `anchors` cite that exact same heading.
+- **Class 6a (child-profile release attestation):** `.agents/carik-release.json` with `symbol: "release_digest"`, valid only in `child` mode for `sys:` records projected from a factory `sys:` record already `approved` via Classes 1 through 5 (R3-L1). Projection never promotes `proposed`, `disputed`, `superseded`, or `retired` records and never launders Class 6b records into Class 6a.
+- **Class 6b (constitutional mandate restatement):** `CARIK-CHARTER.md` or `CREATIVE-LAW.md` heading valid only for `sys:governance:rule:*` records whose primary `anchors` are non-empty, target exclusively `CARIK-CHARTER.md` or `CREATIVE-LAW.md` with a non-empty `heading`, and include the exact `(path, heading)` cited in `approval_evidence`. Only byte-identical upstream-owned `CARIK-CHARTER.md` Class 6b rules ship `approved` to child profiles (`app-build` and `public`) with verbatim `anchors`, `approval_evidence`, and `profiles`; `CREATIVE-LAW.md` Class 6b rules stay `profiles: [factory]`. No `approved` record may remap anchors during projection.
 
-Supersession and retirement rules:
+Supersession, divergence, and retirement rules:
 
 - If a record declares `supersedes: [<old_id>]` and `<old_id>` exists on disk, `<old_id>` must declare `review_status: "superseded"` and `superseded_by: <new_id>` (else Class C `BROKEN_SUPERSESSION`).
 - If `<old_id>` is a `sys:` ID absent from disk in `child` mode and the referencing record is an `approved` `sys:` record, the checker reports Class B `PREDECESSOR_NOT_DISTRIBUTED` (informational, exit `0`).
 - A missing predecessor in `factory` mode, or any missing `ws:` or `owner:` predecessor in any mode, fails Class C `MISSING_SUPERSESSION_PREDECESSOR`.
 - Whenever a `ws:` link references a `sys:` entity whose `review_status == "retired"`, the checker reports Class B `RETIRED_REFERENCE` (advisory, exit `0`), naming the `ws:` link file, record ID, retired target ID, and `replaced_by` pointer if present without mutating workspace files.
+- Whenever a `ws:` link endpoint starts with `sys:` and is absent from loaded records (for example a profile-omitted or nonexistent `sys:` ID), the checker reports Class B `UNRESOLVED_REFERENCE` (advisory, exit `0`) without mutating workspace files.
+- In `child` mode, whenever a `sys:` anchor into an owner-protected root governance file (`AGENTS.md`, `WORKFLOW.md`, or `CREATIVE-LAW.md` intersected with the child's effective `protected_user_paths` and `.agents/update-protect.txt`) fails heading resolution after an owner edit, the checker reports Class B `OWNER_FILE_DIVERGED` (advisory, exit `0`) instead of Class C `ANCHOR_MISSING`. The affected record remains derived `unverified` and non-E3 in read queries. Upstream-owned files (`CARIK-CHARTER.md`, skills, manifest, harness cards) still fail Class C `ANCHOR_MISSING`.
 
 ## Stage 1 Harness five-dimension assessments and review label (R2-L5)
 
@@ -109,15 +113,22 @@ Each capability assessment scores five independent dimensions using `"yes"`, `"n
 4. `available_now`: live and usable in the active session (resets to `"unknown"` on every host, interface, or session switch).
 5. `authorized`: explicit owner consent and `AGENTS.md` / Goal Contract permission for the current task (never inherited from `available_now: "yes"` or Owner preferences).
 
-**Proposed/unreviewed notice (R2-L5):** All Stage 1 and Stage 2 active `sys:` catalog records under `.agents/ontology/system/` are authored with `review_status: "proposed"`, `approval_evidence: []`, and `provenance: "agent_inference"` (and retired entries at `review_status: "retired"`). Every plain-text query and optional script query labels `sys`-derived `documented` and catalog records as `proposed/unreviewed` until explicit owner approval promotes them via an eligible D5 anchor. Never present `proposed/unreviewed` catalog values as owner-approved policy or live runtime proof.
+**Proposed/unreviewed notice (R2-L5):** All Stage 1, Stage 2, and non-constitutional Stage 3 active `sys:` catalog records under `.agents/ontology/system/` are authored with `review_status: "proposed"`, `approval_evidence: []`, and `provenance: "agent_inference"` (retired entries carry `review_status: "retired"`, and only constitutional `CARIK-CHARTER.md` / `CREATIVE-LAW.md` `sys:governance:rule:*` entities carry Class 6b `review_status: "approved"`). Every plain-text query and optional script query labels `sys`-derived `documented` and `proposed` catalog records as `proposed/unreviewed` until explicit owner approval promotes them via an eligible D5 anchor. Never present `proposed/unreviewed` catalog values as owner-approved policy or live runtime proof.
 
 ## Stage 2 Skills schema and grounding rules
 
 Stage 2 models active and retired Carik skills in `.agents/ontology/system/skills/` without touching `SKILL.md` frontmatter:
 
-- **`catalog.yaml`**: active `sys:skills:skill:<slug>` entities carrying `kind: skill`, `name`, `category` (`behavior`, `knowledge-work`, or `software-engineering`), `profiles`, `definition`, descriptive `triggers` (verbatim phrases from `SKILL.md` `description`; for overridden public skills, strictly shared text present in both factory and shipped copies), primary `anchors` (`.agents/skills/<slug>/SKILL.md` `heading: "Purpose"` plus `.agents/skills/manifest.json` `symbol: "harness_owned.<slug>"`), and Stage 2 repeatable count metrics.
+- **`catalog.yaml`**: active `sys:skills:skill:<slug>` entities carrying `kind: skill`, `name`, `category` (`behavior`, `knowledge-work`, or `software-engineering`), `profiles`, `definition`, descriptive `triggers` (verbatim phrases from `SKILL.md` `description`; for overridden public skills, strictly shared text present in both factory and shipped copies), primary `anchors` (`.agents/skills/<slug>/SKILL.md` `heading: "Purpose"` plus `.agents/skills/manifest.json` `symbol: "harness_owned.<slug>"`), and Stage 2 repeatable count metrics. Metric records support an additive optional `group_by` field (such as `group_by: category` with `target_relation: null`, `source_kind: skill`, `target_kind: null`, `dedupe_by: id`) when grouping entities by a record attribute rather than traversing link relations.
 - **`retired.yaml`**: retired `sys:skills:skill:<slug>` entities (`review_status: "retired"`, anchored to `.agents/skills/manifest.json` `symbol: "retired"`, with `replaced_by` when a successor exists) plus `proposed` `replaces` links (`review_status: "proposed"`, `approval_evidence: []`).
-- **`links.yaml`**: strictly binding acyclic `requires` edges (skill -> `sys:harness:capability:*` or skill -> skill only when `SKILL.md` states a mandatory prerequisite, never optional fallback or mutual steps) and grounded `conflicts_with` edges.
+- **`links.yaml`**: strictly binding acyclic `requires` edges (skill -> `sys:harness:capability:*` or skill -> skill only when `SKILL.md` states a mandatory prerequisite, never optional fallback or mutual steps) and grounded `conflicts_with` edges, with `line_hint` pinned to the exact binding step line inside the cited section span.
+
+## Stage 3 Governance schema and grounding rules
+
+Stage 3 models Carik governance rules, approval gates, authority scopes, governance-to-skill links, and the active-rules metric in `.agents/ontology/system/governance/` without touching primary governance Markdown files:
+
+- **`rules.yaml`**: `sys:governance:rule:*`, `sys:governance:approval_gate:*`, `sys:governance:authority_scope:*`, and `sys:governance:metric:active-rules-requiring-skill`. Only constitutional `sys:governance:rule:*` records anchored exclusively to `CARIK-CHARTER.md` (shipped to all profiles verbatim) or `CREATIVE-LAW.md` (`profiles: [factory]`) carry Class 6b `review_status: "approved"`. Operational rules (`AGENTS.md`, `WORKFLOW.md`), approval gates, authority scopes, and metrics carry `review_status: "proposed"`, `approval_evidence: []`, and profile-projected anchors verified against each target profile's live root files.
+- **`links.yaml`**: strictly verbatim-grounded `requires` and `constrains` links (`review_status: "proposed"`, `approval_evidence: []`) targeting Stage 2 `sys:skills:skill:*` entities where the target skill slug appears verbatim inside the cited section of every profile in the link's `profiles` list.
 
 ## Plain-text Stage 1 query procedure (100% Python-free)
 
@@ -165,6 +176,21 @@ Run these five procedures by reading `.agents/ontology/system/skills/*.yaml`, `.
    - After an upstream ontology update, verify `.agents/ontology/workspace/` files remain untouched and inspect every `ws:` link whose `from` or `to` targets a `sys:` entity with `review_status: "retired"`.
    - Report each hit as advisory Class B `RETIRED_REFERENCE` with the `ws:` link file, `record_id`, retired target ID, `replaced_by` pointer, and anchors so the owner decides whether to migrate the workspace link.
 
+## Plain-text Stage 3 query procedure (100% Python-free)
+
+Run these three procedures by reading `.agents/ontology/system/governance/*.yaml`, `.agents/ontology/system/skills/catalog.yaml`, and any `.agents/ontology/workspace/` YAML files directly (or via the matching pure functions in `scripts/ontology_check.py`):
+
+1. **Analyze impact and count active rules requiring a skill (`TC-X1` — `analyze_impact`):**
+   - Scan `links` across `system/` and `workspace/` where `to == <target_id>` and `relation` is in `("requires", "constrains")`. Separate non-dependency edges (`cites`, `references`, `informs`, `documents`) so prose mentions never inflate impact counts.
+   - Verify primary `evidence` anchors and eligible `approval_evidence` on every `approved` edge. Downgrade broken, diverged, or ineligible edges to derived `unverified` and exclude them from approved counts.
+   - Deduplicate verified `approved` edges by unique `from` ID (`approved_unique_from_count`), report `proposed` edges separately as `proposed/unreviewed` with their anchors, and compute `sys:governance:metric:active-rules-requiring-skill` over `requires` edges whose `from` entity has `kind: rule` and verified `review_status: "approved"`.
+2. **Verify record evidence and surface broken or diverged anchors (`TC-X2` — `inspect_record_evidence`):**
+   - Read each record's `anchors` (or `evidence`) and `approval_evidence` and verify every structural locator (`heading`, `block_id`, `symbol`, `symbol_path`, `doc_root`) against live files on disk without mutating or deleting any file (`records_deleted: 0`).
+   - Whenever any primary anchor is missing, ambiguous, out of scope, or diverged in an owner-protected file (`OWNER_FILE_DIVERGED`), or an `approved` record lacks valid eligible `approval_evidence`, mark the record derived `unverified` (`e3_eligible: false`, `approved_effective: false`) and cite each broken anchor's `path`, structural locator, status, and `source_file`.
+3. **Evaluate decision supersession and co-equal conflicts (`TC-X3` — `evaluate_decision_status`):**
+   - Follow verified reciprocal supersession chains (`B.supersedes` includes `A`, `A.review_status == "superseded"`, `A.superseded_by == B`, and `B` is verified `approved`, tracked with a `visited` set): mark `B` `active` and preserve `A` as historical `superseded` with proof. Reject non-reciprocal or unapproved `supersedes` claims without promoting them.
+   - Scan `conflicts_with` edges between two `approved` records that have no verified supersession chain between them: report `has_unresolved_conflicts: true`, `winner: null`, `tie_broken_by_date: false`, and `hold_for_owner: true`, presenting both conflicting records with their dates and primary anchors so the owner resolves the conflict.
+
 ## Optional fail-open structural checker
 
 In factory and `app-build` vaults with Python 3.9+, run:
@@ -174,4 +200,4 @@ python3 -B scripts/ontology_check.py --mode auto
 python3 -B scripts/ontology_check.py --mode factory --json
 ```
 
-Exit codes: `0` when Class C findings equal `0` (Class B advisories such as `STALE_LINE_HINT`, `PREDECESSOR_NOT_DISTRIBUTED`, and `RETIRED_REFERENCE` still exit `0`), `1` when one or more Class C structural errors exist, and `2` on invalid CLI arguments. Without Python, the plain-text YAML files remain readable and usable directly.
+Exit codes: `0` when Class C findings equal `0` (Class B advisories such as `STALE_LINE_HINT`, `PREDECESSOR_NOT_DISTRIBUTED`, `RETIRED_REFERENCE`, `UNRESOLVED_REFERENCE`, and `OWNER_FILE_DIVERGED` still exit `0`), `1` when one or more Class C structural errors exist, and `2` on invalid CLI arguments. Without Python, the plain-text YAML files remain readable and usable directly.

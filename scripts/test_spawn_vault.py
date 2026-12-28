@@ -1361,6 +1361,21 @@ class TestSpawnVault(unittest.TestCase):
         self.assertEqual(payload["class_c_count"], 0, payload)
         self.assertEqual(payload["class_b_count"], 0, payload)
 
+    def test_stage3_canonical_charter_spawn_and_anchor_overrides_parity(self) -> None:
+        self.assertFalse((VAULT_ROOT / "profiles/app-build/templates/CARIK-CHARTER.md").exists())
+        child = self.temp_dir / "child-canonical-charter"
+        ok, msg = spawn_vault.spawn_vault(child, "child-canonical-charter", vault_source=VAULT_ROOT, today="2026-12-28")
+        self.assertTrue(ok, msg)
+        self.assertEqual(
+            (child / "CARIK-CHARTER.md").read_bytes(),
+            (VAULT_ROOT / "CARIK-CHARTER.md").read_bytes(),
+        )
+        overrides = spawn_vault.app_build_anchor_overrides(VAULT_ROOT)
+        self.assertEqual(overrides["CARIK-CHARTER.md"], VAULT_ROOT / "CARIK-CHARTER.md")
+        self.assertEqual(overrides["WORKFLOW.md"], VAULT_ROOT / "profiles/app-build/WORKFLOW.md")
+        self.assertEqual(overrides["AGENTS.md"], VAULT_ROOT / "profiles/app-build/templates/AGENTS.md")
+        self.assertEqual(overrides["CREATIVE-LAW.md"], VAULT_ROOT / "profiles/app-build/templates/CREATIVE-LAW.md")
+
 
 if __name__ == "__main__":
     unittest.main()

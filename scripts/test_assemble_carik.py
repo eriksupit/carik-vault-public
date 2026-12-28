@@ -907,6 +907,7 @@ class TestAssembleCarik(unittest.TestCase):
             expected_ont_dirs = (
                 '.agents/ontology/',
                 '.agents/ontology/system/',
+                '.agents/ontology/system/governance/',
                 '.agents/ontology/system/harness/',
                 '.agents/ontology/system/skills/',
             )
@@ -919,6 +920,8 @@ class TestAssembleCarik(unittest.TestCase):
             )
             members.pop(ont_readme)
             expected_ont_yamls = (
+                '.agents/ontology/system/governance/links.yaml',
+                '.agents/ontology/system/governance/rules.yaml',
                 '.agents/ontology/system/harness/assessments.yaml',
                 '.agents/ontology/system/harness/capabilities.yaml',
                 '.agents/ontology/system/harness/interfaces.yaml',
@@ -1217,6 +1220,8 @@ class TestAssembleCarik(unittest.TestCase):
             names = set(zf.namelist())
             expected_members = (
                 "carik-vault/.agents/ontology/README.md",
+                "carik-vault/.agents/ontology/system/governance/rules.yaml",
+                "carik-vault/.agents/ontology/system/governance/links.yaml",
                 "carik-vault/.agents/ontology/system/harness/capabilities.yaml",
                 "carik-vault/.agents/ontology/system/harness/interfaces.yaml",
                 "carik-vault/.agents/ontology/system/harness/links.yaml",
@@ -1251,13 +1256,49 @@ class TestAssembleCarik(unittest.TestCase):
                 )
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                 payload = json.loads(res.stdout)
+                self.assertEqual(payload["files_checked"], 8, payload)
                 self.assertEqual(payload["class_c_count"], 0, payload)
                 self.assertEqual(payload["class_b_count"], 0, payload)
 
                 recs = oc.load_ontology_records(extracted)
                 skill_recs = [r for r in recs if str(r.get("id", "")).startswith("sys:skills:skill:")]
                 self.assertEqual(len(skill_recs), 39)
-                self.assertFalse(any(r.get("review_status") == "approved" for r in recs))
+
+                gov_rules_doc = oc.parse_ontology_yaml(
+                    (extracted / ".agents/ontology/system/governance/rules.yaml").read_text(encoding="utf-8")
+                )
+                gov_links_doc = oc.parse_ontology_yaml(
+                    (extracted / ".agents/ontology/system/governance/links.yaml").read_text(encoding="utf-8")
+                )
+                factory_gov_rules = oc.parse_ontology_yaml(
+                    (ROOT / ".agents/ontology/system/governance/rules.yaml").read_text(encoding="utf-8")
+                )
+                factory_by_id = {e["id"]: e for e in factory_gov_rules["entities"]}
+                self.assertEqual(len(gov_rules_doc["entities"]), 17)
+                self.assertEqual(len(gov_rules_doc["metrics"]), 1)
+                self.assertEqual(len(gov_links_doc["links"]), 7)
+                approved_recs = [r for r in recs if r.get("review_status") == "approved"]
+                expected_charter_ids = {
+                    "sys:governance:rule:charter-file-over-app",
+                    "sys:governance:rule:charter-reasoning-over-mechanic",
+                    "sys:governance:rule:charter-creative-sovereignty",
+                }
+                self.assertEqual({r["id"] for r in approved_recs}, expected_charter_ids)
+                for pub_ent in gov_rules_doc["entities"]:
+                    if pub_ent["id"] in expected_charter_ids:
+                        self.assertEqual(pub_ent, factory_by_id[pub_ent["id"]])
+                    self.assertFalse(pub_ent["id"].startswith("sys:governance:rule:creative-law-"))
+                    self.assertNotIn("engineering", pub_ent["id"])
+                for gov_rel in (
+                    "carik-vault/.agents/ontology/system/governance/rules.yaml",
+                    "carik-vault/.agents/ontology/system/governance/links.yaml",
+                ):
+                    raw_bytes = zf.read(gov_rel)
+                    raw_lower = raw_bytes.decode("utf-8").lower()
+                    for tok in FORBIDDEN_TOKENS:
+                        self.assertNotIn(tok.lower(), raw_lower, (gov_rel, tok))
+                    for btok in FORBIDDEN_HOST_TOOL_BYTES:
+                        self.assertNotIn(btok, raw_bytes.lower(), (gov_rel, btok))
 
                 def extract_desc(path: Path) -> str:
                     text = path.read_text(encoding="utf-8")

@@ -174,6 +174,8 @@ def _build_self_contained_vault(tmp_dir: Path) -> Path:
         tmp_dir / ".agents/skills",
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
+    for root_gov in ("CARIK-CHARTER.md", "CREATIVE-LAW.md", "AGENTS.md", "WORKFLOW.md"):
+        _write(tmp_dir, root_gov, (REPO_ROOT / root_gov).read_text(encoding="utf-8"))
     _write(
         tmp_dir,
         "docs/design/2026-12-28-stage2-approval.md",
@@ -400,6 +402,9 @@ class TestStage2SkillsAcceptance(unittest.TestCase):
             next_src = base / "ab-next-src"
             for item in (
                 "CARIK-CHARTER.md",
+                "CREATIVE-LAW.md",
+                "AGENTS.md",
+                "WORKFLOW.md",
                 ".agents",
                 ".claude",
                 ".codex",

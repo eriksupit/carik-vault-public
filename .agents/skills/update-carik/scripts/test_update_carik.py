@@ -161,7 +161,7 @@ class UpdateCarikTest(unittest.TestCase):
                     if n in ('workspace', 'private', '__pycache__') or (Path(folder) / n).is_symlink()
                 ]
             shutil.copytree(ont_src, source / '.agents/ontology', ignore=ignore_ont)
-        for rel in ('.agents/hooks.json', '.claude/settings.json', 'CARIK-CHARTER.md'):
+        for rel in ('.agents/hooks.json', '.claude/settings.json', 'CARIK-CHARTER.md', 'CREATIVE-LAW.md', 'AGENTS.md', 'WORKFLOW.md'):
             shutil.copy2(root / rel, source / rel)
         write(source/'work/build/carik-manifest.json',(root/'work/build/carik-manifest.json').read_text())
         return source
@@ -2987,6 +2987,382 @@ class UpdateCarikTest(unittest.TestCase):
         )
         self.assertNotEqual(tampered_run.returncode, 0, tampered_run.stdout)
         self.assertEqual(json.loads(tampered_run.stdout)["compatibility_reason"], "same-version-conflict")
+
+    def test_stage2_l6_transition_rejects_legacy_bootstrap_at_1_0_0(self) -> None:
+        old_1_0_0 = {
+            "schema_version": 1,
+            "profile": "app-build",
+            "release_version": "1.0.0",
+            "release_digest": "a" * 64,
+        }
+        new_1_0_0 = {
+            "schema_version": 1,
+            "profile": "app-build",
+            "release_version": "1.0.0",
+            "release_digest": "b" * 64,
+        }
+        with self.assertRaises(update_carik.Rejection) as ctx:
+            update_carik.transition(
+                old_1_0_0,
+                new_1_0_0,
+                legacy_bootstrap_digests={old_1_0_0["release_digest"]},
+            )
+        self.assertEqual(str(ctx.exception), "same-version-conflict")
+
+        old_0_9_12 = dict(old_1_0_0, release_version="0.9.12")
+        new_0_9_12 = dict(new_1_0_0, release_version="0.9.12")
+        self.assertEqual(
+            update_carik.transition(
+                old_0_9_12,
+                new_0_9_12,
+                legacy_bootstrap_digests={old_0_9_12["release_digest"]},
+            ),
+            "idempotent-repair",
+        )
+
+    def _prepare_0912_candidate_and_fresh_digest(self) -> tuple[Path, str]:
+        src_0912 = self.vendor_source()
+        mpath = src_0912 / "work/build/carik-manifest.json"
+        mdata = json.loads(mpath.read_text(encoding="utf-8"))
+        mdata["release_version"] = "0.9.12"
+        mpath.write_text(json.dumps(mdata, indent=2) + "\n", encoding="utf-8")
+        fresh_0912 = self.root / "fresh-0912-ref"
+        if fresh_0912.exists():
+            shutil.rmtree(fresh_0912)
+        subprocess.run(
+            [sys.executable, "-B", str(src_0912 / "scripts/spawn_vault.py"), "--target", str(fresh_0912), "--source", str(src_0912), "--allow-external"],
+            cwd=src_0912,
+            check=True,
+            capture_output=True,
+        )
+        fresh_digest = json.loads((fresh_0912 / ".agents/carik-release.json").read_text(encoding="utf-8"))["release_digest"]
+        return src_0912, fresh_digest
+
+    def test_stage3_0911_to_0912_app_build_hop2_recovery_low_b_and_owner_divergence(self) -> None:
+        repo_root = Path(__file__).resolve().parents[4]
+        if not shutil.which("git") or subprocess.run(
+            ["git", "cat-file", "-e", "230d6c7^{commit}"], cwd=repo_root, capture_output=True
+        ).returncode:
+            self.skipTest("0.9.11 -> 0.9.12 recovery test requires commit 230d6c7")
+
+        src_0911 = self.root / "factory-0911-base"
+        archive = subprocess.check_output(["git", "archive", "--format=zip", "230d6c7"], cwd=repo_root)
+        with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+            zf.extractall(src_0911)
+
+        src_0912, fresh_digest = self._prepare_0912_candidate_and_fresh_digest()
+        child = self.root / "child-0911-to-0912"
+        subprocess.run(
+            [sys.executable, "-B", str(src_0911 / "scripts/spawn_vault.py"), "--target", str(child), "--source", str(src_0911), "--allow-external"],
+            cwd=src_0911,
+            check=True,
+            capture_output=True,
+        )
+        seeded = {
+            ".agents/ontology/workspace/custom.yaml": "schema_version: 1\ndomain: governance\nscope: ws\n",
+            ".agents/ontology/private/owner.yaml": "schema_version: 1\ndomain: owner\nscope: owner\n",
+            ".agents/harness/local.md": "# Local Harness Fit\n",
+        }
+        for rel, body in seeded.items():
+            write(child / rel, body)
+
+        child_upd = child / ".agents/skills/update-carik/scripts/update_carik.py"
+        h1_prev = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0912)],
+                cwd=child,
+                text=True,
+            )
+        )
+        self.assertEqual(h1_prev["status"], "dry-run", h1_prev)
+        self.assertEqual(h1_prev["compatibility_status"], "upgrade", h1_prev)
+        h1_app = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0912), "--apply", "--plan-digest", h1_prev["plan_digest"]],
+                cwd=child,
+                text=True,
+            )
+        )
+        self.assertEqual(h1_app["status"], "applied", h1_app)
+
+        h1_chk_proc = subprocess.run(
+            [sys.executable, "-B", str(child / "scripts/ontology_check.py"), "--vault", str(child), "--mode", "child", "--json"],
+            cwd=child,
+            capture_output=True,
+            text=True,
+        )
+        h1_chk = json.loads(h1_chk_proc.stdout)
+        self.assertEqual(h1_chk_proc.returncode, 1, h1_chk)
+        self.assertGreater(h1_chk["class_c_count"], 0, h1_chk)
+
+        h2_proc = subprocess.run(
+            [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0912)],
+            cwd=child,
+            capture_output=True,
+            text=True,
+        )
+        h2_prev = json.loads(h2_proc.stdout)
+        self.assertEqual(h2_proc.returncode, 0, h2_prev)
+        self.assertEqual(h2_prev["status"], "dry-run", h2_prev)
+        self.assertEqual(h2_prev["compatibility_status"], "idempotent-repair", h2_prev)
+        h2_app = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0912), "--apply", "--plan-digest", h2_prev["plan_digest"]],
+                cwd=child,
+                text=True,
+            )
+        )
+        self.assertEqual(h2_app["status"], "applied", h2_app)
+
+        for rel, body in seeded.items():
+            self.assertEqual((child / rel).read_text(encoding="utf-8"), body, rel)
+        self.assertEqual(
+            json.loads((child / ".agents/carik-release.json").read_text(encoding="utf-8"))["release_digest"],
+            fresh_digest,
+        )
+
+        chk = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(child / "scripts/ontology_check.py"), "--vault", str(child), "--mode", "child", "--json"],
+                cwd=child,
+                text=True,
+            )
+        )
+        self.assertEqual(len(list((child / ".agents/ontology/system").rglob("*.yaml"))), 9)
+        self.assertEqual(chk["files_checked"], 11, chk)
+        self.assertEqual(chk["class_c_count"], 0, chk)
+        self.assertEqual(chk["class_b_count"], 0, chk)
+
+        sys.path.insert(0, str(repo_root / "scripts"))
+        import ontology_check
+
+        gov_rules_doc = ontology_check.parse_ontology_yaml(
+            (child / ".agents/ontology/system/governance/rules.yaml").read_text(encoding="utf-8")
+        )
+        gov_links_doc = ontology_check.parse_ontology_yaml(
+            (child / ".agents/ontology/system/governance/links.yaml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(gov_rules_doc["entities"]), 21)
+        self.assertEqual(len(gov_rules_doc["metrics"]), 1)
+        self.assertEqual(len(gov_links_doc["links"]), 13)
+        child_entity_by_id = {e["id"]: e for e in gov_rules_doc["entities"]}
+        for interim_id in (
+            "sys:governance:rule:creative-law-product-invariants",
+            "sys:governance:rule:creative-law-reasoning-before-work",
+            "sys:governance:rule:creative-law-dialectical-circuit-breaker",
+            "sys:governance:rule:agents-monitor-first-delegation",
+        ):
+            self.assertNotIn(interim_id, child_entity_by_id, f"LOW-B interim record survived Hop 2: {interim_id}")
+        for charter_id in (
+            "sys:governance:rule:charter-file-over-app",
+            "sys:governance:rule:charter-reasoning-over-mechanic",
+            "sys:governance:rule:charter-creative-sovereignty",
+        ):
+            rec = child_entity_by_id[charter_id]
+            self.assertEqual(rec["review_status"], "approved")
+            self.assertEqual(rec["approval_evidence"], rec["anchors"])
+            self.assertEqual(rec["approval_evidence"][0]["path"], "CARIK-CHARTER.md")
+
+        h3_prev = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0912)],
+                cwd=child,
+                text=True,
+            )
+        )
+        self.assertEqual(h3_prev["compatibility_status"], "idempotent-repair", h3_prev)
+        self.assertEqual(h3_prev["added"], [], h3_prev)
+        self.assertEqual(h3_prev["updated"], [], h3_prev)
+
+        one_hop_child = self.root / "child-0911-canonical-one-hop"
+        subprocess.run(
+            [sys.executable, "-B", str(src_0911 / "scripts/spawn_vault.py"), "--target", str(one_hop_child), "--source", str(src_0911), "--allow-external"],
+            cwd=src_0911,
+            check=True,
+            capture_output=True,
+        )
+        fac_upd = src_0912 / ".agents/skills/update-carik/scripts/update_carik.py"
+        c_prev = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(fac_upd), "--target", str(one_hop_child), "--source", str(src_0912)],
+                cwd=src_0912,
+                text=True,
+            )
+        )
+        self.assertEqual(c_prev["status"], "dry-run", c_prev)
+        c_app = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(fac_upd), "--target", str(one_hop_child), "--source", str(src_0912), "--apply", "--plan-digest", c_prev["plan_digest"]],
+                cwd=src_0912,
+                text=True,
+            )
+        )
+        self.assertEqual(c_app["status"], "applied", c_app)
+        self.assertEqual(
+            json.loads((one_hop_child / ".agents/carik-release.json").read_text(encoding="utf-8"))["release_digest"],
+            fresh_digest,
+        )
+        c_chk = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(one_hop_child / "scripts/ontology_check.py"), "--vault", str(one_hop_child), "--mode", "child", "--json"],
+                cwd=one_hop_child,
+                text=True,
+            )
+        )
+        self.assertEqual(c_chk["files_checked"], 9, c_chk)
+        self.assertEqual(c_chk["class_c_count"], 0, c_chk)
+        self.assertEqual(c_chk["class_b_count"], 0, c_chk)
+
+        div_child = self.root / "child-0911-owner-diverged"
+        subprocess.run(
+            [sys.executable, "-B", str(src_0911 / "scripts/spawn_vault.py"), "--target", str(div_child), "--source", str(src_0911), "--allow-external"],
+            cwd=src_0911,
+            check=True,
+            capture_output=True,
+        )
+        agents_path = div_child / "AGENTS.md"
+        law_path = div_child / "CREATIVE-LAW.md"
+        agents_edited = agents_path.read_text(encoding="utf-8").replace(
+            "4. Intellectual Integrity, Mandatory Behavioral Governance & Anti-Sycophancy",
+            "4. Custom Team Governance",
+            1,
+        )
+        law_edited = law_path.read_text(encoding="utf-8").replace(
+            "2.4 Architectural Philosophy: Human-Sovereign, File-First, Intelligence-First Agentic Harness Architecture",
+            "2.4 Custom Project Philosophy",
+            1,
+        )
+        self.assertIn("4. Custom Team Governance", agents_edited)
+        self.assertIn("2.4 Custom Project Philosophy", law_edited)
+        agents_path.write_text(agents_edited, encoding="utf-8")
+        law_path.write_text(law_edited, encoding="utf-8")
+        agents_bytes = agents_path.read_bytes()
+        law_bytes = law_path.read_bytes()
+
+        d_prev = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(fac_upd), "--target", str(div_child), "--source", str(src_0912)],
+                cwd=src_0912,
+                text=True,
+            )
+        )
+        d_app = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(fac_upd), "--target", str(div_child), "--source", str(src_0912), "--apply", "--plan-digest", d_prev["plan_digest"]],
+                cwd=src_0912,
+                text=True,
+            )
+        )
+        self.assertEqual(d_app["status"], "applied", d_app)
+        self.assertEqual(agents_path.read_bytes(), agents_bytes)
+        self.assertEqual(law_path.read_bytes(), law_bytes)
+
+        d_chk_proc = subprocess.run(
+            [sys.executable, "-B", str(div_child / "scripts/ontology_check.py"), "--vault", str(div_child), "--mode", "child", "--json"],
+            cwd=div_child,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(d_chk_proc.returncode, 0, d_chk_proc.stdout + d_chk_proc.stderr)
+        d_chk = json.loads(d_chk_proc.stdout)
+        self.assertEqual(d_chk["class_c_count"], 0, d_chk)
+        diverged_codes = {f["code"] for f in d_chk["findings"]}
+        self.assertEqual(diverged_codes, {"OWNER_FILE_DIVERGED"}, d_chk)
+        diverged_paths = {f["anchor_path"] for f in d_chk["findings"]}
+        self.assertEqual(diverged_paths, {"AGENTS.md", "CREATIVE-LAW.md"}, d_chk)
+
+        div_ev = ontology_check.inspect_record_evidence(
+            ontology_check.load_ontology_records(div_child), div_child, mode="child"
+        )
+        div_by_id = {r["id"]: r for r in div_ev["records"]}
+        self.assertEqual(div_by_id["sys:governance:rule:agents-behavioral-governance"]["derived_status"], "unverified")
+        self.assertFalse(div_by_id["sys:governance:rule:agents-behavioral-governance"]["e3_eligible"])
+        self.assertEqual(div_by_id["sys:governance:approval_gate:goal-contract"]["derived_status"], "unverified")
+        self.assertFalse(div_by_id["sys:governance:approval_gate:goal-contract"]["e3_eligible"])
+        for charter_id in (
+            "sys:governance:rule:charter-file-over-app",
+            "sys:governance:rule:charter-reasoning-over-mechanic",
+            "sys:governance:rule:charter-creative-sovereignty",
+        ):
+            self.assertEqual(div_by_id[charter_id]["derived_status"], "verified")
+            self.assertTrue(div_by_id[charter_id]["approved_effective"])
+
+        meta_path = child / ".agents/carik-release.json"
+        tampered = json.loads(meta_path.read_text(encoding="utf-8"))
+        tampered["release_digest"] = "0" * 64
+        meta_path.write_text(json.dumps(tampered, indent=2) + "\n", encoding="utf-8")
+        tampered_run = subprocess.run(
+            [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0912)],
+            cwd=child,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(tampered_run.returncode, 0, tampered_run.stdout)
+        self.assertEqual(json.loads(tampered_run.stdout)["compatibility_reason"], "same-version-conflict")
+
+    def test_stage3_098_and_0910_to_0912_app_build_recovery(self) -> None:
+        repo_root = Path(__file__).resolve().parents[4]
+        src_0912, fresh_digest = self._prepare_0912_candidate_and_fresh_digest()
+        for label, commit_sha in (("098", "62d5f19"), ("0910", "64f5c03")):
+            if not shutil.which("git") or subprocess.run(
+                ["git", "cat-file", "-e", f"{commit_sha}^{{commit}}"], cwd=repo_root, capture_output=True
+            ).returncode:
+                self.skipTest(f"Recovery test requires commit {commit_sha}")
+            src_old = self.root / f"factory-{label}-to-0912"
+            archive = subprocess.check_output(["git", "archive", "--format=zip", commit_sha], cwd=repo_root)
+            with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+                zf.extractall(src_old)
+            child = self.root / f"child-{label}-to-0912"
+            subprocess.run(
+                [sys.executable, "-B", str(src_old / "scripts/spawn_vault.py"), "--target", str(child), "--source", str(src_old), "--allow-external"],
+                cwd=src_old,
+                check=True,
+                capture_output=True,
+            )
+            seeded = {
+                ".agents/ontology/workspace/custom.yaml": "schema_version: 1\ndomain: governance\nscope: ws\n",
+                ".agents/ontology/private/owner.yaml": "schema_version: 1\ndomain: owner\nscope: owner\n",
+                ".agents/harness/local.md": f"# Local {label}\n",
+            }
+            for rel, body in seeded.items():
+                write(child / rel, body)
+            child_upd = child / ".agents/skills/update-carik/scripts/update_carik.py"
+            for expected_compat in ("upgrade", "idempotent-repair"):
+                prev = json.loads(
+                    subprocess.check_output(
+                        [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0912)],
+                        cwd=child,
+                        text=True,
+                    )
+                )
+                self.assertEqual(prev["status"], "dry-run", (label, prev))
+                self.assertEqual(prev["compatibility_status"], expected_compat, (label, prev))
+                app = json.loads(
+                    subprocess.check_output(
+                        [sys.executable, "-B", str(child_upd), "--target", str(child), "--source", str(src_0912), "--apply", "--plan-digest", prev["plan_digest"]],
+                        cwd=child,
+                        text=True,
+                    )
+                )
+                self.assertEqual(app["status"], "applied", (label, app))
+            for rel, body in seeded.items():
+                self.assertEqual((child / rel).read_text(encoding="utf-8"), body, (label, rel))
+            self.assertEqual(
+                json.loads((child / ".agents/carik-release.json").read_text(encoding="utf-8"))["release_digest"],
+                fresh_digest,
+                label,
+            )
+            chk = json.loads(
+                subprocess.check_output(
+                    [sys.executable, "-B", str(child / "scripts/ontology_check.py"), "--vault", str(child), "--mode", "child", "--json"],
+                    cwd=child,
+                    text=True,
+                )
+            )
+            self.assertEqual(len(list((child / ".agents/ontology/system").rglob("*.yaml"))), 9, label)
+            self.assertEqual(chk["files_checked"], 11, (label, chk))
+            self.assertEqual(chk["class_c_count"], 0, (label, chk))
+            self.assertEqual(chk["class_b_count"], 0, (label, chk))
 
 
 if __name__ == "__main__":

@@ -325,6 +325,7 @@ def _populate_staging(
             shipped_rel_paths=shipped_rel_paths,
             allowed_skill_slugs=set(manifest.get("skills", [])),
             allowed_retired_slugs=allowed_retired,
+            target_anchor_root=staging_dir,
         )
         for sub_rel, projected_text in sorted(projected_ont.items()):
             dst_y = dst_ont / _assert_safe_rel(sub_rel)

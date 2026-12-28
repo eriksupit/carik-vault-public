@@ -1,0 +1,289 @@
+schema_version: 1
+domain: governance
+scope: sys
+links:
+  - id: sys:governance:link:behavioral-governance-requires-confidence
+    from: sys:governance:rule:agents-behavioral-governance
+    relation: requires
+    to: sys:skills:skill:confidence
+    profiles:
+      - factory
+      - app-build
+      - public
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "AGENTS.md"
+        heading: "2. Reasoning and safety"
+        line_hint: 49
+    approval_evidence: []
+
+  - id: sys:governance:link:behavioral-governance-requires-anti-sycophancy
+    from: sys:governance:rule:agents-behavioral-governance
+    relation: requires
+    to: sys:skills:skill:anti-sycophancy
+    profiles:
+      - factory
+      - app-build
+      - public
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "AGENTS.md"
+        heading: "2. Reasoning and safety"
+        line_hint: 49
+    approval_evidence: []
+
+  - id: sys:governance:link:behavioral-governance-requires-recommend
+    from: sys:governance:rule:agents-behavioral-governance
+    relation: requires
+    to: sys:skills:skill:recommend
+    profiles:
+      - factory
+      - app-build
+      - public
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "AGENTS.md"
+        heading: "2. Reasoning and safety"
+        line_hint: 49
+    approval_evidence: []
+
+  - id: sys:governance:link:bootstrap-reading-order-requires-orient
+    from: sys:governance:rule:agents-bootstrap-reading-order
+    relation: requires
+    to: sys:skills:skill:orient
+    profiles:
+      - factory
+      - app-build
+      - public
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "AGENTS.md"
+        heading: "1. Start here"
+        line_hint: 25
+    approval_evidence: []
+
+  - id: sys:governance:link:continuity-requires-bootstrap
+    from: sys:governance:rule:workflow-continuity-and-supersession
+    relation: requires
+    to: sys:skills:skill:bootstrap
+    profiles:
+      - factory
+      - app-build
+      - public
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "WORKFLOW.md"
+        heading: "Continuity"
+        line_hint: 45
+    approval_evidence: []
+
+  - id: sys:governance:link:continuity-requires-remember
+    from: sys:governance:rule:workflow-continuity-and-supersession
+    relation: requires
+    to: sys:skills:skill:remember
+    profiles:
+      - factory
+      - public
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "WORKFLOW.md"
+        heading: "Continuity"
+        line_hint: 45
+    approval_evidence: []
+
+  - id: sys:governance:link:continuity-requires-session-log
+    from: sys:governance:rule:workflow-continuity-and-supersession
+    relation: requires
+    to: sys:skills:skill:session-log
+    profiles:
+      - factory
+      - public
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "WORKFLOW.md"
+        heading: "Continuity"
+        line_hint: 45
+    approval_evidence: []
+
+  - id: sys:governance:link:creative-law-reasoning-requires-confidence
+    from: sys:governance:rule:creative-law-reasoning-before-work
+    relation: requires
+    to: sys:skills:skill:confidence
+    profiles:
+      - factory
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "CREATIVE-LAW.md"
+        heading: "Reasoning before work"
+        line_hint: 22
+    approval_evidence: []
+
+  - id: sys:governance:link:creative-law-reasoning-requires-recommend
+    from: sys:governance:rule:creative-law-reasoning-before-work
+    relation: requires
+    to: sys:skills:skill:recommend
+    profiles:
+      - factory
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "CREATIVE-LAW.md"
+        heading: "Reasoning before work"
+        line_hint: 22
+    approval_evidence: []
+
+  - id: sys:governance:link:circuit-breaker-requires-debate
+    from: sys:governance:rule:creative-law-dialectical-circuit-breaker
+    relation: requires
+    to: sys:skills:skill:debate
+    profiles:
+      - factory
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "CREATIVE-LAW.md"
+        heading: "Reasoning before work"
+        line_hint: 22
+    approval_evidence: []
+
+  - id: sys:governance:link:goal-contract-gate-requires-define-goal
+    from: sys:governance:approval_gate:goal-contract
+    relation: requires
+    to: sys:skills:skill:define-goal
+    profiles:
+      - factory
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "AGENTS.md"
+        heading: "1. Start here"
+        line_hint: 39
+    approval_evidence: []
+
+  - id: sys:governance:link:engineering-gates-requires-architect
+    from: sys:governance:rule:workflow-engineering-evidence-gates
+    relation: requires
+    to: sys:skills:skill:architect
+    profiles:
+      - factory
+      - app-build
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "CREATIVE-LAW.md"
+        heading: "Reasoning before work"
+        line_hint: 24
+    approval_evidence: []
+
+  - id: sys:governance:link:engineering-gates-requires-grill-with-docs
+    from: sys:governance:rule:workflow-engineering-evidence-gates
+    relation: requires
+    to: sys:skills:skill:grill-with-docs
+    profiles:
+      - factory
+      - app-build
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "CREATIVE-LAW.md"
+        heading: "Reasoning before work"
+        line_hint: 24
+    approval_evidence: []
+
+  - id: sys:governance:link:engineering-gates-requires-to-prd
+    from: sys:governance:rule:workflow-engineering-evidence-gates
+    relation: requires
+    to: sys:skills:skill:to-prd
+    profiles:
+      - factory
+      - app-build
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "CREATIVE-LAW.md"
+        heading: "Reasoning before work"
+        line_hint: 24
+    approval_evidence: []
+
+  - id: sys:governance:link:engineering-gates-constrains-browsing
+    from: sys:governance:rule:workflow-engineering-evidence-gates
+    relation: constrains
+    to: sys:skills:skill:browsing
+    profiles:
+      - factory
+      - app-build
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "CREATIVE-LAW.md"
+        heading: "Reasoning before work"
+        line_hint: 24
+    approval_evidence: []
+
+  - id: sys:governance:link:behavioral-governance-constrains-incident
+    from: sys:governance:rule:agents-behavioral-governance
+    relation: constrains
+    to: sys:skills:skill:incident
+    profiles:
+      - factory
+      - app-build
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "AGENTS.md"
+        heading: "2. Reasoning and safety"
+        line_hint: 49
+    approval_evidence: []
+
+  - id: sys:governance:link:behavioral-governance-constrains-define-goal
+    from: sys:governance:rule:agents-behavioral-governance
+    relation: constrains
+    to: sys:skills:skill:define-goal
+    profiles:
+      - factory
+      - app-build
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "AGENTS.md"
+        heading: "2. Reasoning and safety"
+        line_hint: 57
+    approval_evidence: []
+
+  - id: sys:governance:link:delegation-tier-constrains-pane-management
+    from: sys:governance:authority_scope:delegation-tier-envelope
+    relation: constrains
+    to: sys:skills:skill:pane-management
+    profiles:
+      - factory
+      - app-build
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "AGENTS.md"
+        heading: "1. Start here"
+        line_hint: 41
+    approval_evidence: []
+
+  - id: sys:governance:link:delegation-tier-constrains-subagents-management
+    from: sys:governance:authority_scope:delegation-tier-envelope
+    relation: constrains
+    to: sys:skills:skill:subagents-management
+    profiles:
+      - factory
+      - app-build
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: "AGENTS.md"
+        heading: "1. Start here"
+        line_hint: 41
+    approval_evidence: []

@@ -1215,11 +1215,12 @@ entities:
     superseded_by: null
 metrics:
   - id: sys:skills:metric:active-skills-by-category
-    name: Active factory skills grouped by category
+    name: Active skills grouped by category
     unit: unique_skill_id
-    target_relation: categorizes
+    target_relation: null
+    group_by: category
     source_kind: skill
-    target_kind: category
+    target_kind: null
     required_review_status: "proposed"
     dedupe_by: id
     provenance: agent_inference
