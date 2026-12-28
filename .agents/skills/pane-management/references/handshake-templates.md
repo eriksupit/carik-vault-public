@@ -35,7 +35,7 @@ Minimal post schema (P8):
 - **`status`** (`READY` | `DONE` | `BLOCKED` | `NEEDS_CONTEXT`): lifecycle status of the post.
 - **`body`**: English summary (multiline strings with `\n` and `\t` are allowed).
 - **`target`** (optional): `"monitor"` or a peer brain name (omit or set `"monitor"` for blind initial turns).
-- **`verdict`** (optional): `PASS` | `FAIL` (for evaluator/audit posts).
+- **`verdict`** (optional): `PASS` | `FAIL` (for evaluator/audit posts; every `HIGH`/`MED` finding must satisfy the `E3` Reproducer Gate and shared Check Matrix in [Deterministic Redteam Evaluation Baseline](redteam-baseline.md)).
 - **`position_change`** (optional boolean) and **`new_evidence`** (optional existing repo-relative path): required on direct peer challenges/replies (max 1 exchange per pair).
 - **Atomic rename with a new filename:** always write to a `.tmp` file in the same `posts/` directory and atomically rename to a fresh `<seq>-<slug>.json` filename; a rejected filename stays rejected.
 - **Unknown top-level fields:** `doorbell-broker.py` emits a non-blocking `WARNING` line naming unknown fields without rejecting the post.
