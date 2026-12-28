@@ -430,7 +430,8 @@ class TestStage2SkillsAcceptance(unittest.TestCase):
                     shutil.copy2(src_p, dst_p)
             mpath = next_src / "work/build/carik-manifest.json"
             mdata = json.loads(mpath.read_text(encoding="utf-8"))
-            mdata["release_version"] = "0.9.12"
+            major, minor, patch = (int(part) for part in str(mdata["release_version"]).split("."))
+            mdata["release_version"] = f"{major}.{minor}.{patch + 1}"
             mpath.write_text(json.dumps(mdata, indent=2) + "\n", encoding="utf-8")
 
             preview = factory_updater.run_update(child, next_src, False, None, False, None, None, False)

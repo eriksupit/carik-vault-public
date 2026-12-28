@@ -12,6 +12,11 @@ tags:
   - stage-1
   - stage-2
   - stage-3
+  - stage-4
+  - stage-5
+  - stage-6
+  - stage-7
+  - stage-8
   - plain-text
 ---
 
@@ -27,7 +32,15 @@ This directory holds plain-text UTF-8 YAML sidecar records for Carik's portable 
 | `.agents/ontology/workspace/` | User Workspace Knowledge | `ws:` | Owner-protected; never modified by `update-carik` | Vault choice; gitignored in factory |
 | `.agents/ontology/private/` | Private Owner Data (opt-in Stage 7) | `owner:` | Owner-protected; excluded from releases and exports | Mandatory `.gitignore` entry |
 
-Stage 1 (`harness` pilot) ships `.agents/ontology/system/harness/{capabilities,interfaces,links,assessments}.yaml`. Stage 2 (`skills`) adds `.agents/ontology/system/skills/{catalog,retired,links}.yaml`, projected per target profile (`factory`: 50 active skills + 6 retired; `app-build`: 44 Carik skills + 6 retired; `public`: 39 active public skills plus any retired public slugs listed in staged `.agents/skills/manifest.json`). Stage 3 (`governance`) adds `.agents/ontology/system/governance/{rules,links}.yaml`, projected per target profile (`factory`: 25 entities + 1 metric + 19 links; `app-build`: 21 entities + 1 metric + 13 links; `public`: 17 entities + 1 metric + 7 links). Local host fit links, session observations, and workspace skill or governance relationships belong only under `.agents/ontology/workspace/`.
+Stage 1 (`harness` pilot) ships `.agents/ontology/system/harness/{capabilities,interfaces,links,assessments}.yaml`. Stage 2 (`skills`) adds `.agents/ontology/system/skills/{catalog,retired,links}.yaml`, projected per target profile (`factory`: 50 active skills + 6 retired; `app-build`: 44 Carik skills + 6 retired; `public`: 39 active public skills plus any retired public slugs listed in staged `.agents/skills/manifest.json`). Stage 3 (`governance`) adds `.agents/ontology/system/governance/{rules,links}.yaml`, projected per target profile (`factory`: 25 entities + 1 metric + 19 links; `app-build`: 21 entities + 1 metric + 13 links; `public`: 17 entities + 1 metric + 7 links). Stages 4 through 8 (`memory`, `project`, `research`, `owner`, `domain`) ship zero additional files under `.agents/ontology/system/` and live strictly in user-owned workspace or private folders:
+
+- Stage 4 (`memory`, `ws:` only): `.agents/ontology/workspace/memory/`
+- Stage 5 (`project`, `ws:` only): `.agents/ontology/workspace/project/`
+- Stage 6 (`research`, `ws:` only): `.agents/ontology/workspace/research/`
+- Stage 7 (`owner`, opt-in `owner:` only): `.agents/ontology/private/owner.yaml`
+- Stage 8 (`domain`, opt-in `ws:` only): `.agents/ontology/workspace/domain/`
+
+Local host fit links, session observations, and workspace skill, governance, memory, project, research, or domain relationships belong only under `.agents/ontology/workspace/`. Private Owner preferences belong only under `.agents/ontology/private/owner.yaml`.
 
 ## YAML format and quoted scalar rules
 
@@ -52,15 +65,15 @@ Every record uses a four-segment lowercase identifier:
 
 - `<scope>`: `sys`, `ws`, or `owner`.
 - `<domain>`: `harness`, `skills`, `governance`, `memory`, `project`, `research`, `owner`, or `domain`.
-- `<kind>`: domain noun (`vendor`, `app`, `interface`, `version`, `platform`, `doc_source`, `capability`, `limitation`, `execution_mode`, `skill`, `rule`, `approval_gate`, `authority_scope`, `link`, `assessment`, `metric`, and later-stage kinds).
+- `<kind>`: domain noun (`vendor`, `app`, `interface`, `version`, `platform`, `doc_source`, `capability`, `limitation`, `execution_mode`, `skill`, `rule`, `approval_gate`, `authority_scope`, `fact`, `context_event`, `lesson`, `debt`, `design`, `task`, `project_task`, `goal`, `handoff`, `verification`, `source`, `claim`, `brief`, `evidence`, `preference`, `style_note`, `delegation_limit`, user-defined domain nouns, `link`, `assessment`, `metric`).
 - `<slug>`: `[a-z0-9-]+`, maximum 64 characters.
 
 Containment rules:
 
 - Directory scope must match record scope (`system/` -> `sys:`, `workspace/` -> `ws:`, `private/` -> `owner:`).
 - Duplicate IDs inside one scope are a Class C error (`DUPLICATE_ID`) naming both files; neither copy takes precedence.
-- `sys:` records may anchor only to tracked files shipped in every profile carrying the record. They must never anchor to `.agents/harness/`, `work/verification/`, `docs/design/` (in primary anchors), `PERSONA-PEMILIK.md`, `.agents/ontology/private/`, or `.agents/skills/subagents-management/references/`.
-- `ws:` records may reference `sys:` IDs and anchor to workspace paths, but must never anchor to `PERSONA-PEMILIK.md` or `.agents/ontology/private/`.
+- `sys:` records may anchor only to tracked files shipped in every profile carrying the record. They must never anchor to `.agents/harness/`, `work/verification/`, `docs/design/` (in primary anchors), `PERSONA-PEMILIK.md` (in any letter casing), `.agents/ontology/private/` (in any letter casing), or `.agents/skills/subagents-management/references/`.
+- `ws:` records may reference `sys:` IDs and anchor to workspace paths, but must never anchor to `PERSONA-PEMILIK.md` or `.agents/ontology/private/` (checked case-insensitively across all platforms).
 - Only `owner:` records may anchor to `PERSONA-PEMILIK.md` or `.agents/ontology/private/`.
 
 ## Disk-checkable structural anchors (D3)
@@ -190,6 +203,39 @@ Run these three procedures by reading `.agents/ontology/system/governance/*.yaml
 3. **Evaluate decision supersession and co-equal conflicts (`TC-X3` — `evaluate_decision_status`):**
    - Follow verified reciprocal supersession chains (`B.supersedes` includes `A`, `A.review_status == "superseded"`, `A.superseded_by == B`, and `B` is verified `approved`, tracked with a `visited` set): mark `B` `active` and preserve `A` as historical `superseded` with proof. Reject non-reciprocal or unapproved `supersedes` claims without promoting them.
    - Scan `conflicts_with` edges between two `approved` records that have no verified supersession chain between them: report `has_unresolved_conflicts: true`, `winner: null`, `tie_broken_by_date: false`, and `hold_for_owner: true`, presenting both conflicting records with their dates and primary anchors so the owner resolves the conflict.
+
+## Stages 4–8 Workspace and Private Ontology schemas and D6 isolation
+
+Stages 4, 5, 6, and 8 are strictly workspace domains (`ws:` under `.agents/ontology/workspace/`), and Stage 7 (`owner`) is strictly an opt-in private domain (`owner:` under `.agents/ontology/private/owner.yaml`). None of these five domains add files to `.agents/ontology/system/`, and none mutate primary Markdown files, `raw-kb/`, or `.agents/ontology/system/`:
+
+- **Stage 4 Memory (`.agents/ontology/workspace/memory/`, `ws:memory:*`):** Entities (`fact`, `context_event`, `lesson`) and links (`supersedes`, `recorded_as`, `informs`, `cites`) anchored to `.agents/Memory.md` (`heading: "Active facts"`), `.agents/memory/*.md` (`doc_root: true`), and `WORKFLOW.md` (`heading: "Continuity"`). Active vs. superseded status comes strictly from verified reciprocal `supersedes`/`superseded_by` metadata and primary anchors—never from file modification time (`mtime`).
+- **Stage 5 Project (`.agents/ontology/workspace/project/`, `ws:project:*`):** Entities (`debt`, `design`, `task`, `project_task`, `goal`, `handoff`, `verification`) and links (`references`, `requires`, `cites`, `blocked_by`) anchored to `.agents/Debt.md`, `docs/design/README.md` (`heading: "Approval"`), `docs/design/*.md` (`heading: "Update History"`), and `WORKFLOW.md`. A `draft` design document or research brief never authorizes implementation.
+- **Stage 6 Research (`.agents/ontology/workspace/research/`, `ws:research:*`):** Entities (`source`, `claim`, `brief`, `evidence`) and links (`supports`, `disputes`, `cites`, `references`) anchored to `raw-kb/SOURCES.md` (`SRC-*` headings) and registered notes under `raw-kb/user-provided/` or `raw-kb/agent-acquired/`. Queries keep supporting and disputing evidence side by side, report applicability limits and unregistered `raw-kb/` paths, and never modify `raw-kb/`.
+- **Stage 7 Owner (`.agents/ontology/private/owner.yaml`, `owner:owner:*`, opt-in):** Entities (`preference`, `style_note`, `delegation_limit`) and links (`sets_preference_for`, `cites`) anchored to `PERSONA-PEMILIK.md` or `.agents/ontology/private/`. Enforced by Gate 2 D6 four-layer isolation:
+  1. **Layer 1 (`.gitignore`):** Root `.gitignore` ignores `PERSONA-PEMILIK.md`, `/.agents/ontology/private/`, and `backup-*.zip` via non-negated entries.
+  2. **Layer 2 (`update-carik` protection):** `DEFAULT_PROTECTED_USER_PATHS` in `update-carik` and `.agents/carik-release.json` `protected_user_paths` protect `PERSONA-PEMILIK.md` and `.agents/ontology/private/` from upstream overwrite or deletion.
+  3. **Layer 3 (release/spawn exclusion + D2 containment):** Release manifests, release ZIPs, and spawned vaults exclude `PERSONA-PEMILIK.md`, `.agents/ontology/private/`, and `.agents/ontology/workspace/`; case-insensitive D2 anchor containment rejects any `sys:` or `ws:` anchor targeting `PERSONA-PEMILIK.md` or `.agents/ontology/private/`.
+  4. **Layer 4 (default-excluded retrieval & leak prevention):** Default retrieval excludes `.agents/ontology/private/` (`include_private=False` by default; explicit opt-in private loading is required to read `owner:` records). Private Owner content is never copied into `.agents/Context.md`, `.agents/Memory.md`, shareable summaries, or exports, and an Owner preference never grants execution authority (`authorized: "no"`, `authority_granted: false`).
+- **Stage 8 Domain Knowledge (`.agents/ontology/workspace/domain/`, `ws:domain:*`, opt-in):** Project-specific entities (such as `character`, `scene`, `concept`) and domain-local links (such as `appears_in`, `interacts_with`, `cites`) anchored to primary manuscript or project Markdown files (`heading` and `^block-id`). Queries stay isolated to `ws:domain:*` records without modifying `.agents/ontology/system/`.
+
+## Plain-text Stages 4–8 query procedures (100% Python-free)
+
+Run these five procedures by reading `.agents/ontology/workspace/*/*.yaml` and (only on explicit opt-in) `.agents/ontology/private/owner.yaml` directly (or via the matching pure functions in `scripts/ontology_check.py`):
+
+1. **Resolve active vs. superseded memory facts (`TC-M1` — `query_active_facts`):**
+   - Read `.agents/ontology/workspace/memory/*.yaml` and verify each `ws:memory:*` fact's primary anchor against `.agents/Memory.md` and `.agents/memory/*.md` on disk (failing closed when disk verification is unavailable).
+   - Follow reciprocal `supersedes` / `superseded_by` links cycle-safely with a `visited` set and ignore file modification times (`mtime`). Reject non-reciprocal or unapproved supersessions and report active facts, superseded history, verified `source` anchors, and effective dates.
+2. **List blocked project work items (`TC-P1` — `query_blocked_work`):**
+   - Read `.agents/ontology/workspace/project/*.yaml` and follow `references`, `requires`, `blocked_by`, and `cites` links from open `debt`, `task`, `project_task`, `goal`, or `handoff` items with a `visited` set.
+   - Flag any work item linked to an unresolved decision, an open blocking debt, or a `draft` design document lacking a Gate 2 approval entry in `## Update History`, citing `.agents/Debt.md`, `docs/design/README.md` (`Approval`), and the design anchor while keeping `implementation_authorized: false`.
+3. **Inspect research claims, disputes, and provenance (`TC-R1` — `query_research_claims`):**
+   - Read `.agents/ontology/workspace/research/*.yaml` and collect `supports`, `disputes`, `cites`, and `references` links for each `claim`.
+   - Verify primary `SRC-*` anchors in `raw-kb/SOURCES.md` and source notes without mutating `raw-kb/`, surface untested claims, disputed claims, supporting vs. disputing evidence side by side, applicability limits, and any cited `raw-kb/` path not registered in `raw-kb/SOURCES.md`.
+4. **Audit Owner D6 four-layer isolation and preference non-authority (`TC-X5` — `audit_owner_isolation`, `evaluate_owner_preference_gate`):**
+   - Verify all four D6 layers: (1) non-negated `.gitignore` entries for `PERSONA-PEMILIK.md` and `/.agents/ontology/private/`, (2) `DEFAULT_PROTECTED_USER_PATHS` protection in `update-carik`, (3) exclusion from releases/spawns plus case-insensitive D2 anchor containment rejecting `sys:`/`ws:` anchors into private paths, and (4) default-excluded retrieval (`include_private=False`, requiring explicit opt-in private loading) with zero private tokens leaked into `.agents/Context.md`, `.agents/Memory.md`, or shareable exports.
+   - Even when an `owner:owner:preference:*` record is linked via `sets_preference_for` or attempts to assert `authorized: "yes"`, reject claimed authority fail-closed (`authorized: "no"`, `authority_granted: false`, `export_allowed: false`), redact raw private preference content in shareable contexts, and require explicit session consent.
+5. **Query domain-local manuscript relations (`TC-D1` — `query_domain_relations`):**
+   - Read `.agents/ontology/workspace/domain/*.yaml`, filter strictly to `ws:domain:*` entities and links (leaving `.agents/ontology/system/` untouched), traverse links cycle-safely with a `visited` set, verify every primary manuscript `heading` and `^block-id` anchor on disk, and downgrade broken anchors to derived `unverified` (`e3_eligible: false`, `records_deleted: 0`) without deleting records.
 
 ## Optional fail-open structural checker
 

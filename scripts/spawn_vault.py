@@ -697,6 +697,8 @@ _ONT_SYS_FORBIDDEN_EXACT = frozenset({
 })
 _ONT_WS_FORBIDDEN_PREFIXES = (".agents/ontology/private/",)
 _ONT_WS_FORBIDDEN_EXACT = frozenset({"PERSONA-PEMILIK.md", ".agents/ontology/private"})
+_ONT_PRIVATE_FORBIDDEN_PREFIXES_FOLDED = (".agents/ontology/private/",)
+_ONT_PRIVATE_FORBIDDEN_EXACT_FOLDED = frozenset({"persona-pemilik.md", ".agents/ontology/private"})
 _ONT_AMBIGUOUS_WORDS = frozenset({"yes", "no", "on", "off", "y", "n"})
 _ONT_CASE_BOOL_NULL = frozenset({"true", "false", "null"})
 _ONT_INT_RE = re.compile(r"^(?:0|-?[1-9][0-9]*)$")
@@ -1442,12 +1444,17 @@ def check_anchor_containment(record_scope: str, anchor_path: str, *, mode: str) 
         return f"path traversal forbidden in '{anchor_path}'"
     if record_scope == "owner":
         return None
+    folded = anchor_path.casefold()
+    is_private = (
+        folded in _ONT_PRIVATE_FORBIDDEN_EXACT_FOLDED
+        or folded.startswith(_ONT_PRIVATE_FORBIDDEN_PREFIXES_FOLDED)
+    )
     if record_scope == "ws":
-        if anchor_path in _ONT_WS_FORBIDDEN_EXACT or anchor_path.startswith(_ONT_WS_FORBIDDEN_PREFIXES):
+        if is_private or anchor_path in _ONT_WS_FORBIDDEN_EXACT or anchor_path.startswith(_ONT_WS_FORBIDDEN_PREFIXES):
             return f"ws record cannot anchor to private path '{anchor_path}'"
         return None
     if record_scope == "sys":
-        if anchor_path in _ONT_SYS_FORBIDDEN_EXACT or anchor_path.startswith(_ONT_SYS_FORBIDDEN_PREFIXES):
+        if is_private or anchor_path in _ONT_SYS_FORBIDDEN_EXACT or anchor_path.startswith(_ONT_SYS_FORBIDDEN_PREFIXES):
             return f"sys record cannot anchor to non-system/gitignored path '{anchor_path}'"
         return None
     return f"unknown record scope '{record_scope}'"
@@ -1582,6 +1589,7 @@ def _project_sys_ontology_doc(
     filter_profiles: bool = True,
     remap_governance_anchors: bool = True,
     preserve_class_6b: bool = True,
+    refine_link_line_hints: bool = True,
 ) -> tuple[dict[str, Any] | None, list[str], set[str]]:
     if doc.get("scope") != "sys":
         raise ValueError("project_sys_ontology_yaml accepts only scope 'sys' YAML")
@@ -1659,6 +1667,7 @@ def _project_sys_ontology_doc(
                     if shipped_rel_paths is not None and anchor.path not in shipped_rel_paths:
                         omit_reason = f"{rec_id}: anchor '{anchor.path}' not shipped in {target_profile}"
                         break
+                    mapped: str | None = None
                     if remap_governance_anchors and anchor.heading:
                         mapped = _lookup_mapped_governance_heading(
                             target_profile, rec_id, anchor.path, anchor.heading
@@ -1686,14 +1695,44 @@ def _project_sys_ontology_doc(
                             )
                             break
                         lh = raw_anchor.get("line_hint")
-                        if (
-                            status != "approved"
-                            and isinstance(lh, int)
-                            and not isinstance(lh, bool)
-                            and start_line is not None
-                            and (lh < start_line or (end_line is not None and lh > end_line))
-                        ):
-                            raw_anchor["line_hint"] = start_line
+                        if status != "approved" and start_line is not None:
+                            if (
+                                refine_link_line_hints
+                                and list_key == "links"
+                                and mapped is not None
+                                and anchor.heading
+                                and end_line is not None
+                            ):
+                                target_path = (
+                                    override_file
+                                    if override_file is not None
+                                    else _ont_resolve_safe_path(anchor_check_root, anchor.path)
+                                )
+                                target_slug = _ont_skill_slug(rec_copy.get("to"))
+                                if (
+                                    target_slug is None
+                                    and isinstance(rec_copy.get("to"), str)
+                                    and ":" in rec_copy["to"]
+                                ):
+                                    target_slug = rec_copy["to"].rsplit(":", 1)[-1] or None
+                                matched_line: int | None = None
+                                if target_path is not None and target_path.is_file() and target_slug:
+                                    slug_pat = re.compile(
+                                        rf"(?<![a-z0-9-]){re.escape(target_slug)}(?![a-z0-9-])",
+                                        re.IGNORECASE,
+                                    )
+                                    file_lines = target_path.read_text(encoding="utf-8").splitlines()
+                                    for lineno in range(max(1, start_line), min(len(file_lines), end_line) + 1):
+                                        if slug_pat.search(file_lines[lineno - 1]):
+                                            matched_line = lineno
+                                            break
+                                raw_anchor["line_hint"] = matched_line if matched_line is not None else start_line
+                            elif (
+                                isinstance(lh, int)
+                                and not isinstance(lh, bool)
+                                and (lh < start_line or (end_line is not None and lh > end_line))
+                            ):
+                                raw_anchor["line_hint"] = start_line
 
             if omit_reason is not None:
                 omitted_reasons.append(omit_reason)
@@ -1800,6 +1839,7 @@ def project_sys_ontology_yaml(
     filter_profiles: bool = True,
     remap_governance_anchors: bool = True,
     preserve_class_6b: bool = True,
+    refine_link_line_hints: bool = True,
 ) -> tuple[str | None, list[str]]:
     doc = parse_ontology_yaml(raw_text)
     projected, omitted, _ = _project_sys_ontology_doc(
@@ -1816,6 +1856,7 @@ def project_sys_ontology_yaml(
         filter_profiles=filter_profiles,
         remap_governance_anchors=remap_governance_anchors,
         preserve_class_6b=preserve_class_6b,
+        refine_link_line_hints=refine_link_line_hints,
     )
     if projected is None:
         return None, omitted
@@ -1835,6 +1876,7 @@ def project_sys_ontology_tree(
     filter_profiles: bool = True,
     remap_governance_anchors: bool = True,
     preserve_class_6b: bool = True,
+    refine_link_line_hints: bool = True,
 ) -> tuple[dict[str, str], list[str]]:
     if src_dir.is_symlink():
         raise ValueError(f"Symlink ontology source directory: {src_dir}")
@@ -1864,6 +1906,7 @@ def project_sys_ontology_tree(
             filter_profiles=filter_profiles,
             remap_governance_anchors=remap_governance_anchors,
             preserve_class_6b=preserve_class_6b,
+            refine_link_line_hints=refine_link_line_hints,
         )
         tree_omitted_ids.update(omitted_ids)
 
@@ -1884,6 +1927,7 @@ def project_sys_ontology_tree(
             filter_profiles=filter_profiles,
             remap_governance_anchors=remap_governance_anchors,
             preserve_class_6b=preserve_class_6b,
+            refine_link_line_hints=refine_link_line_hints,
         )
         all_omitted.extend(omitted_reasons)
         if projected_doc is not None:
@@ -1897,7 +1941,7 @@ def legacy_app_build_release_digests(
     manifest: dict[str, Any],
     digests: dict[str, str],
 ) -> frozenset[str]:
-    """Compute legacy Hop-1 digests for 0.9.8/0.9.10/0.9.11->0.9.12 recovery strictly below 1.0.0."""
+    """Compute legacy Hop-1 digests for 0.9.8/0.9.10/0.9.11/0.9.12->0.9.13 recovery strictly below 1.0.0."""
     base_policy = dict(
         schema_version=1,
         release_version=version,
@@ -1933,6 +1977,7 @@ def legacy_app_build_release_digests(
         filter_profiles=False,
         remap_governance_anchors=False,
         preserve_class_6b=False,
+        refine_link_line_hints=False,
     )
     legacy_0_9_11_unmapped_governance = profile_release_digest(
         root,
@@ -1943,11 +1988,24 @@ def legacy_app_build_release_digests(
         filter_profiles=False,
         remap_governance_anchors=False,
         preserve_class_6b=False,
+        refine_link_line_hints=False,
+    )
+    legacy_0_9_12_coarse_line_hints = profile_release_digest(
+        root,
+        current_policy,
+        manifest,
+        runtime_scripts_override=APP_BUILD_CHILD_RUNTIME_SCRIPTS,
+        filter_sys_ontology=True,
+        filter_profiles=True,
+        remap_governance_anchors=True,
+        preserve_class_6b=True,
+        refine_link_line_hints=False,
     )
     return frozenset({
         legacy_pre_0_9_10,
         legacy_0_9_10_unfiltered,
         legacy_0_9_11_unmapped_governance,
+        legacy_0_9_12_coarse_line_hints,
     })
 
 
@@ -2003,6 +2061,7 @@ def profile_release_digest(
     filter_profiles=True,
     remap_governance_anchors=True,
     preserve_class_6b=True,
+    refine_link_line_hints=True,
 ):
     vendor = 'profiles/app-build/vendor/'
     runtime_scripts = (
@@ -2040,6 +2099,7 @@ def profile_release_digest(
             filter_profiles=filter_profiles,
             remap_governance_anchors=remap_governance_anchors,
             preserve_class_6b=preserve_class_6b,
+            refine_link_line_hints=refine_link_line_hints,
         )
     files = []
     for dest, source in sources.items():

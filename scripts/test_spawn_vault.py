@@ -1328,12 +1328,18 @@ class TestSpawnVault(unittest.TestCase):
         root_gi = (VAULT_ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertIn(".agents/ontology/private/", root_gi)
         self.assertIn(".agents/ontology/workspace/", root_gi)
+        self.assertIn("PERSONA-PEMILIK.md", root_gi)
+        self.assertIn("backup-*.zip", root_gi)
 
         app_tpl_gi = (VAULT_ROOT / "profiles/app-build/templates/.gitignore").read_text(encoding="utf-8")
         self.assertIn(".agents/ontology/private/", app_tpl_gi)
+        self.assertIn("PERSONA-PEMILIK.md", app_tpl_gi)
+        self.assertIn("backup-*.zip", app_tpl_gi)
 
         pub_gi = (VAULT_ROOT / "work/build/carik-source/.gitignore").read_text(encoding="utf-8")
         self.assertIn(".agents/ontology/private/", pub_gi)
+        self.assertIn("PERSONA-PEMILIK.md", pub_gi)
+        self.assertIn("backup-*.zip", pub_gi)
 
     def test_debt_0011_0910_spawned_child_ships_stage1_ontology(self) -> None:
         child = self.temp_dir / "child-default-0910"
