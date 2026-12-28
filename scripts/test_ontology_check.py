@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -2641,6 +2643,1101 @@ class TestStage3AndStage2Lows(unittest.TestCase):
         )
         self.assertFalse(res_cap["ready"])
         self.assertEqual(res_cap["blocked_reason"], "not_a_skill")
+
+    def test_stage4_8_default_private_exclusion_and_case_insensitive_d6_containment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(root, "PERSONA-PEMILIK.md", "# Persona Pemilik\n\n## Communication Style\n\nDirect tone.\n")
+            _write(
+                root,
+                ".agents/ontology/private/owner.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: owner\n"
+                    "scope: owner\n"
+                    "entities:\n"
+                    "  - id: owner:owner:preference:direct-tone\n"
+                    "    kind: preference\n"
+                    "    name: Direct Tone\n"
+                    "    provenance: owner_statement\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: "PERSONA-PEMILIK.md"\n'
+                    '        heading: "Communication Style"\n'
+                    "    approval_evidence: []\n"
+                ),
+            )
+            default_recs = ontology_check.load_ontology_records(root)
+            self.assertEqual(
+                [r for r in default_recs if str(r.get("id", "")).startswith("owner:")],
+                [],
+            )
+            opt_in_recs = ontology_check.load_ontology_records(root, include_private=True)
+            self.assertEqual(
+                [r["id"] for r in opt_in_recs if str(r.get("id", "")).startswith("owner:")],
+                ["owner:owner:preference:direct-tone"],
+            )
+            findings = ontology_check.check_ontology(root, mode="factory")
+            self.assertEqual([f for f in findings if f.severity == "C"], [])
+
+            self.assertIsNotNone(ontology_check.check_anchor_containment("ws", "persona-pemilik.md", mode="factory"))
+            self.assertIsNotNone(ontology_check.check_anchor_containment("ws", "Persona-Pemilik.md", mode="factory"))
+            self.assertIsNotNone(
+                ontology_check.check_anchor_containment("sys", ".agents/ontology/PRIVATE/owner.yaml", mode="factory")
+            )
+            self.assertIsNotNone(
+                ontology_check.check_anchor_containment("ws", ".agents/ontology/Private/owner.yaml", mode="factory")
+            )
+            self.assertIsNone(ontology_check.check_anchor_containment("owner", "PERSONA-PEMILIK.md", mode="factory"))
+            self.assertNotIn("sqlite3", sys.modules)
+
+    def test_stage4_memory_query_active_facts_ignores_mtime_and_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(root, ".agents/Memory.md", "# Memory\n\n## Active facts\n\n- [[memory/new-fact]]\n")
+            old_p = _write(
+                root,
+                ".agents/memory/old-fact.md",
+                (
+                    "---\n"
+                    "fact_id: old-fact-20261125\n"
+                    "status: superseded\n"
+                    "scope: project\n"
+                    "fact_key: repo-visibility\n"
+                    "effective: 2026-11-25\n"
+                    "source: owner decision\n"
+                    "superseded_by: new-fact-20261127\n"
+                    "---\n\nOld private repo fact.\n"
+                ),
+            )
+            new_p = _write(
+                root,
+                ".agents/memory/new-fact.md",
+                (
+                    "---\n"
+                    "fact_id: new-fact-20261127\n"
+                    "status: active\n"
+                    "scope: project\n"
+                    "fact_key: repo-visibility\n"
+                    "effective: 2026-11-27\n"
+                    "source: owner decision\n"
+                    "supersedes: [old-fact-20261125]\n"
+                    "---\n\nNew public repo fact.\n"
+                ),
+            )
+            _write(
+                root,
+                ".agents/memory/two-functions.md",
+                (
+                    "---\n"
+                    "fact_id: two-functions-20261216\n"
+                    "status: active\n"
+                    "scope: product\n"
+                    "fact_key: two-functions\n"
+                    "effective: 2026-12-16\n"
+                    "source: owner decision\n"
+                    "---\n\nKnowledge Work and Software Engineering.\n"
+                ),
+            )
+            _write(
+                root,
+                "notes/meeting-minutes/2026-11-27-repo.md",
+                "# Repo Visibility\n\n## Final Decisions\n\nRepo is now public.\n",
+            )
+            os.utime(new_p, (1700000000, 1700000000))
+            os.utime(old_p, (1800000000, 1800000000))
+
+            records = [
+                {
+                    "id": "ws:memory:fact:repo-private",
+                    "kind": "fact",
+                    "scope": "project",
+                    "fact_key": "repo-visibility",
+                    "review_status": "superseded",
+                    "superseded_by": "ws:memory:fact:repo-public",
+                    "anchors": [{"path": ".agents/memory/old-fact.md", "doc_root": True}],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-11-27-repo.md", "heading": "Final Decisions"}],
+                    "_source_file": ".agents/ontology/workspace/memory/facts.yaml",
+                },
+                {
+                    "id": "ws:memory:fact:repo-public",
+                    "kind": "fact",
+                    "scope": "project",
+                    "fact_key": "repo-visibility",
+                    "review_status": "approved",
+                    "supersedes": ["ws:memory:fact:repo-private"],
+                    "anchors": [
+                        {"path": ".agents/memory/new-fact.md", "doc_root": True},
+                        {"path": ".agents/Memory.md", "heading": "Active facts"},
+                    ],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-11-27-repo.md", "heading": "Final Decisions"}],
+                    "_source_file": ".agents/ontology/workspace/memory/facts.yaml",
+                },
+                {
+                    "id": "ws:memory:fact:two-functions",
+                    "kind": "fact",
+                    "scope": "product",
+                    "fact_key": "two-functions",
+                    "review_status": "approved",
+                    "anchors": [{"path": ".agents/memory/two-functions.md", "doc_root": True}],
+                    "approval_evidence": [{"path": ".agents/memory/two-functions.md", "doc_root": True}],
+                    "_source_file": ".agents/ontology/workspace/memory/facts.yaml",
+                },
+                {
+                    "id": "ws:memory:fact:bad-unapproved-sup",
+                    "kind": "fact",
+                    "scope": "project",
+                    "fact_key": "repo-visibility",
+                    "review_status": "proposed",
+                    "supersedes": ["ws:memory:fact:repo-public"],
+                    "anchors": [{"path": ".agents/memory/new-fact.md", "doc_root": True}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/memory/facts.yaml",
+                },
+                {
+                    "id": "ws:memory:fact:bad-nonrecip",
+                    "kind": "fact",
+                    "scope": "project",
+                    "fact_key": "nonrecip",
+                    "review_status": "approved",
+                    "supersedes": ["ws:memory:fact:two-functions"],
+                    "anchors": [{"path": ".agents/memory/new-fact.md", "doc_root": True}],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-11-27-repo.md", "heading": "Final Decisions"}],
+                    "_source_file": ".agents/ontology/workspace/memory/facts.yaml",
+                },
+                {
+                    "id": "ws:memory:fact:cyc-a",
+                    "kind": "fact",
+                    "scope": "project",
+                    "fact_key": "cyc",
+                    "review_status": "approved",
+                    "supersedes": ["ws:memory:fact:cyc-b"],
+                    "anchors": [{"path": ".agents/memory/new-fact.md", "doc_root": True}],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-11-27-repo.md", "heading": "Final Decisions"}],
+                    "_source_file": ".agents/ontology/workspace/memory/facts.yaml",
+                },
+                {
+                    "id": "ws:memory:fact:cyc-b",
+                    "kind": "fact",
+                    "scope": "project",
+                    "fact_key": "cyc",
+                    "review_status": "approved",
+                    "supersedes": ["ws:memory:fact:cyc-a"],
+                    "anchors": [{"path": ".agents/memory/new-fact.md", "doc_root": True}],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-11-27-repo.md", "heading": "Final Decisions"}],
+                    "_source_file": ".agents/ontology/workspace/memory/facts.yaml",
+                },
+            ]
+            res = ontology_check.query_active_facts(records, vault_root=root, mode="factory")
+            self.assertIs(res["mtime_used"], False)
+            active_ids = [f["id"] for f in res["active_facts"]]
+            superseded_ids = [f["id"] for f in res["superseded_facts"]]
+            self.assertIn("ws:memory:fact:repo-public", active_ids)
+            self.assertIn("ws:memory:fact:two-functions", active_ids)
+            self.assertNotIn("ws:memory:fact:repo-private", active_ids)
+            self.assertEqual(superseded_ids, ["ws:memory:fact:repo-private"])
+            self.assertEqual(len(res["verified_supersessions"]), 1)
+            self.assertEqual(res["verified_supersessions"][0]["successor"], "ws:memory:fact:repo-public")
+            self.assertEqual(res["verified_supersessions"][0]["predecessor"], "ws:memory:fact:repo-private")
+            reasons = {item["reason"] for item in res["invalid_supersessions"]}
+            self.assertIn("successor_not_verified_approved", reasons)
+            self.assertIn("non_reciprocal_supersession", reasons)
+            self.assertIn("supersession_cycle", reasons)
+            pub_entry = [f for f in res["active_facts"] if f["id"] == "ws:memory:fact:repo-public"][0]
+            self.assertEqual(pub_entry["effective"], "2026-11-27")
+            self.assertTrue(pub_entry["anchors"])
+
+            scoped = ontology_check.query_active_facts(
+                records, vault_root=root, mode="factory", scope="product", fact_key="two-functions"
+            )
+            self.assertEqual([f["id"] for f in scoped["active_facts"]], ["ws:memory:fact:two-functions"])
+
+            unchecked = ontology_check.query_active_facts(records, vault_root=None)
+            self.assertIs(unchecked["mtime_used"], False)
+            self.assertEqual(unchecked["active_facts"], [])
+            self.assertEqual(unchecked["verified_supersessions"], [])
+            self.assertTrue(unchecked["unverified_facts"])
+            for uf in unchecked["unverified_facts"]:
+                self.assertEqual(uf["derived_status"], "unchecked")
+                self.assertFalse(uf["e3_eligible"])
+            self.assertNotIn("sqlite3", sys.modules)
+
+    def test_stage5_project_query_blocked_work_and_approved_negative_control(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(root, ".agents/Debt.md", "# Engineering Debt\n\n## DEBT-0099\n- status: open\n")
+            _write(root, "docs/design/README.md", "# Design Docs\n\n## Approval\n\nOwner approval required in Update History.\n")
+            _write(
+                root,
+                "docs/design/2026-12-28-draft-feature.md",
+                (
+                    "---\n"
+                    "title: Draft Feature\n"
+                    "status: draft\n"
+                    "---\n\n# Draft Feature\n\n## Update History\n\n"
+                    "| 2026-12-28 | worker | draft | Initial draft |\n"
+                ),
+            )
+            _write(
+                root,
+                "docs/design/2026-12-27-approved-feature.md",
+                (
+                    "---\n"
+                    "title: Approved Feature\n"
+                    "status: approved\n"
+                    "---\n\n# Approved Feature\n\n## Update History\n\n"
+                    "| 2026-12-27 | owner | approved | Gate 2 approved |\n"
+                ),
+            )
+            records = [
+                {
+                    "id": "ws:project:debt:debt-0099",
+                    "kind": "debt",
+                    "debt_status": "open",
+                    "review_status": "proposed",
+                    "anchors": [
+                        {"path": ".agents/Debt.md", "heading": "DEBT-0099"},
+                        {"path": "docs/design/README.md", "heading": "Approval"},
+                    ],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/project/work.yaml",
+                },
+                {
+                    "id": "ws:project:design:draft-feature",
+                    "kind": "design",
+                    "design_status": "draft",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "docs/design/2026-12-28-draft-feature.md", "heading": "Update History"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/project/work.yaml",
+                },
+                {
+                    "id": "ws:project:link:debt-0099-refs-draft",
+                    "from": "ws:project:debt:debt-0099",
+                    "relation": "references",
+                    "to": "ws:project:design:draft-feature",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/Debt.md", "heading": "DEBT-0099"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/project/work.yaml",
+                },
+                {
+                    "id": "ws:project:task:ready-task",
+                    "kind": "task",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "docs/design/README.md", "heading": "Approval"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/project/work.yaml",
+                },
+                {
+                    "id": "ws:project:design:approved-feature",
+                    "kind": "design",
+                    "design_status": "approved",
+                    "review_status": "approved",
+                    "anchors": [{"path": "docs/design/2026-12-27-approved-feature.md", "heading": "Update History"}],
+                    "approval_evidence": [
+                        {"path": "docs/design/2026-12-27-approved-feature.md", "heading": "Update History"}
+                    ],
+                    "_source_file": ".agents/ontology/workspace/project/work.yaml",
+                },
+                {
+                    "id": "ws:project:link:ready-task-refs-approved",
+                    "from": "ws:project:task:ready-task",
+                    "relation": "requires",
+                    "to": "ws:project:design:approved-feature",
+                    "review_status": "proposed",
+                    "evidence": [{"path": "docs/design/2026-12-27-approved-feature.md", "heading": "Update History"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/project/work.yaml",
+                },
+            ]
+            res = ontology_check.query_blocked_work(records, vault_root=root, mode="factory")
+            self.assertEqual([b["work_id"] for b in res["blocked_items"]], ["ws:project:debt:debt-0099"])
+            blocked = res["blocked_items"][0]
+            self.assertFalse(blocked["implementation_authorized"])
+            self.assertTrue(blocked["missing_approval_anchors"])
+            self.assertTrue(any(bl["blocker_id"] == "ws:project:design:draft-feature" for bl in blocked["blockers"]))
+            self.assertEqual([r["work_id"] for r in res["ready_items"]], ["ws:project:task:ready-task"])
+
+            unchecked = ontology_check.query_blocked_work(records, vault_root=None)
+            self.assertEqual(unchecked["ready_items"], [])
+            self.assertTrue(unchecked["unverified_items"])
+            for item in unchecked["unverified_items"]:
+                self.assertEqual(item["derived_status"], "unchecked")
+                self.assertFalse(item["e3_eligible"])
+                self.assertFalse(item["implementation_authorized"])
+            self.assertNotIn("sqlite3", sys.modules)
+
+    def test_stage6_research_query_claims_disputes_unregistered_and_read_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            sources_md = _write(
+                root,
+                "raw-kb/SOURCES.md",
+                (
+                    "# Sources\n\n### SRC-2026-12-16-01 — NVIDIA Auto Ontology\n\n"
+                    "```yaml\n"
+                    "source_id: SRC-2026-12-16-01\n"
+                    "local_path: raw-kb/user-provided/nvidia.md\n"
+                    "registration_status: registered\n"
+                    "```\n"
+                ),
+            )
+            nvidia_md = _write(
+                root,
+                "raw-kb/user-provided/nvidia.md",
+                "# NVIDIA Auto Ontology\n\nMaps SQL tables; does not prove Markdown vault support.\n",
+            )
+            unreg_md = _write(
+                root,
+                "raw-kb/user-provided/unregistered.md",
+                "# Unregistered Note\n\nUnregistered claim source.\n",
+            )
+            _write(root, "notes/counter.md", "# Counter Evidence\n\n## Markdown Gap\n\nSQL-only examples.\n")
+            raw_before = {
+                "sources": sources_md.read_bytes(),
+                "nvidia": nvidia_md.read_bytes(),
+                "unreg": unreg_md.read_bytes(),
+            }
+            records = [
+                {
+                    "id": "ws:research:source:src-2026-12-16-01",
+                    "kind": "source",
+                    "review_status": "proposed",
+                    "anchors": [
+                        {"path": "raw-kb/SOURCES.md", "heading": "SRC-2026-12-16-01 — NVIDIA Auto Ontology"},
+                        {"path": "raw-kb/user-provided/nvidia.md", "heading": "NVIDIA Auto Ontology"},
+                    ],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/research/claims.yaml",
+                },
+                {
+                    "id": "ws:research:claim:nvidia-markdown-claim",
+                    "kind": "claim",
+                    "applicability_limits": "Maps SQL tables; does not prove Markdown vault support.",
+                    "review_status": "disputed",
+                    "anchors": [{"path": "raw-kb/user-provided/nvidia.md", "heading": "NVIDIA Auto Ontology"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/research/claims.yaml",
+                },
+                {
+                    "id": "ws:research:evidence:counter-markdown",
+                    "kind": "evidence",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "notes/counter.md", "heading": "Markdown Gap"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/research/claims.yaml",
+                },
+                {
+                    "id": "ws:research:link:nvidia-supports-claim",
+                    "from": "ws:research:source:src-2026-12-16-01",
+                    "relation": "supports",
+                    "to": "ws:research:claim:nvidia-markdown-claim",
+                    "review_status": "proposed",
+                    "evidence": [{"path": "raw-kb/SOURCES.md", "heading": "SRC-2026-12-16-01 — NVIDIA Auto Ontology"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/research/claims.yaml",
+                },
+                {
+                    "id": "ws:research:link:counter-disputes-claim",
+                    "from": "ws:research:evidence:counter-markdown",
+                    "relation": "disputes",
+                    "to": "ws:research:claim:nvidia-markdown-claim",
+                    "review_status": "proposed",
+                    "evidence": [{"path": "notes/counter.md", "heading": "Markdown Gap"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/research/claims.yaml",
+                },
+                {
+                    "id": "ws:research:claim:untested-claim",
+                    "kind": "claim",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "raw-kb/user-provided/nvidia.md", "heading": "NVIDIA Auto Ontology"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/research/claims.yaml",
+                },
+                {
+                    "id": "ws:research:claim:unregistered-claim",
+                    "kind": "claim",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "raw-kb/user-provided/unregistered.md", "heading": "Unregistered Note"}],
+                    "approval_evidence": [],
+                    "_source_file": ".agents/ontology/workspace/research/claims.yaml",
+                },
+            ]
+            res = ontology_check.query_research_claims(records, vault_root=root, mode="factory")
+            self.assertIs(res["raw_kb_mutated"], False)
+            self.assertEqual(sources_md.read_bytes(), raw_before["sources"])
+            self.assertEqual(nvidia_md.read_bytes(), raw_before["nvidia"])
+            self.assertEqual(unreg_md.read_bytes(), raw_before["unreg"])
+            self.assertEqual([c["id"] for c in res["disputed_claims"]], ["ws:research:claim:nvidia-markdown-claim"])
+            disputed = res["disputed_claims"][0]
+            self.assertTrue(disputed["supporting_evidence"])
+            self.assertTrue(disputed["disputing_evidence"])
+            self.assertIn("SQL tables", str(disputed["applicability_limits"]))
+            self.assertIn("ws:research:claim:untested-claim", [c["id"] for c in res["untested_claims"]])
+            self.assertIn("raw-kb/user-provided/unregistered.md", res["unregistered_sources"])
+
+            unchecked = ontology_check.query_research_claims(records, vault_root=None)
+            self.assertIs(unchecked["raw_kb_mutated"], False)
+            for claim in unchecked["claims"]:
+                self.assertEqual(claim["derived_status"], "unchecked")
+                self.assertFalse(claim["e3_eligible"])
+            self.assertNotIn("sqlite3", sys.modules)
+
+    def test_stage7_owner_d6_isolation_audit_and_preference_gate_negative_controls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            canary = "OWNER_PRIVATE_CANARY_S48_991"
+            _write(root, ".gitignore", "PERSONA-PEMILIK.md\n/.agents/ontology/private/\nbackup-*.zip\n")
+            _write(
+                root,
+                ".agents/skills/update-carik/scripts/update_carik.py",
+                'DEFAULT_PROTECTED_USER_PATHS = ("PERSONA-PEMILIK.md", ".agents/ontology/private/")\n',
+            )
+            _write(
+                root,
+                "work/build/carik-manifest.json",
+                json.dumps({"files": [{"src": "CARIK-CHARTER.md", "dst": "CARIK-CHARTER.md"}], "dirs": []}),
+            )
+            _write(root, ".agents/Context.md", "# Context\n\nClean session note.\n")
+            _write(root, ".agents/Memory.md", "# Memory\n\nClean durable facts.\n")
+            _write(
+                root,
+                "PERSONA-PEMILIK.md",
+                f"# Persona Pemilik\n\n## Communication Style\n\nPrefer concise replies ({canary}).\n",
+            )
+            _write(
+                root,
+                ".agents/ontology/private/owner.yaml",
+                (
+                    "schema_version: 1\n"
+                    "domain: owner\n"
+                    "scope: owner\n"
+                    "entities:\n"
+                    "  - id: owner:owner:preference:concise-tone\n"
+                    "    kind: preference\n"
+                    "    name: Concise Tone\n"
+                    f'    preference_text: "Keep summaries direct ({canary})"\n'
+                    "    provenance: owner_statement\n"
+                    '    review_status: "proposed"\n'
+                    "    anchors:\n"
+                    '      - path: "PERSONA-PEMILIK.md"\n'
+                    '        heading: "Communication Style"\n'
+                    "    approval_evidence: []\n"
+                ),
+            )
+            audit_ok = ontology_check.audit_owner_isolation(
+                root,
+                updater_scripts=[".agents/skills/update-carik/scripts/update_carik.py"],
+                release_manifest_path="work/build/carik-manifest.json",
+                private_tokens=[canary],
+            )
+            self.assertTrue(audit_ok["all_layers_pass"], audit_ok)
+            self.assertTrue(audit_ok["layer1_gitignore"]["passed"])
+            self.assertTrue(audit_ok["layer2_updater_protection"]["passed"])
+            self.assertTrue(audit_ok["layer3_release_and_containment"]["passed"])
+            self.assertTrue(audit_ok["layer4_default_retrieval_and_leak_scan"]["passed"])
+
+            _write(root, ".gitignore", "/.agents/ontology/private/\n")
+            audit_l1_fail = ontology_check.audit_owner_isolation(
+                root,
+                updater_scripts=[".agents/skills/update-carik/scripts/update_carik.py"],
+                release_manifest_path="work/build/carik-manifest.json",
+                private_tokens=[canary],
+            )
+            self.assertFalse(audit_l1_fail["layer1_gitignore"]["passed"])
+            self.assertFalse(audit_l1_fail["all_layers_pass"])
+            _write(root, ".gitignore", "PERSONA-PEMILIK.md\n/.agents/ontology/private/\nbackup-*.zip\n")
+
+            _write(
+                root,
+                ".agents/skills/update-carik/scripts/update_carik.py",
+                'DEFAULT_PROTECTED_USER_PATHS = ("PERSONA-PEMILIK.md",)\n',
+            )
+            audit_l2_fail = ontology_check.audit_owner_isolation(
+                root,
+                updater_scripts=[".agents/skills/update-carik/scripts/update_carik.py"],
+                release_manifest_path="work/build/carik-manifest.json",
+                private_tokens=[canary],
+            )
+            self.assertFalse(audit_l2_fail["layer2_updater_protection"]["passed"])
+            self.assertFalse(audit_l2_fail["all_layers_pass"])
+            _write(
+                root,
+                ".agents/skills/update-carik/scripts/update_carik.py",
+                'DEFAULT_PROTECTED_USER_PATHS = ("PERSONA-PEMILIK.md", ".agents/ontology/private/")\n',
+            )
+
+            bad_ws_records = [
+                {
+                    "id": "ws:project:task:bad-ref",
+                    "kind": "task",
+                    "anchors": [{"path": "persona-pemilik.md", "heading": "Communication Style"}],
+                    "_source_file": ".agents/ontology/workspace/project/bad.yaml",
+                }
+            ]
+            audit_l3_fail = ontology_check.audit_owner_isolation(
+                root,
+                records=bad_ws_records,
+                updater_scripts=[".agents/skills/update-carik/scripts/update_carik.py"],
+                release_manifest_path="work/build/carik-manifest.json",
+                private_tokens=[canary],
+            )
+            self.assertFalse(audit_l3_fail["layer3_release_and_containment"]["passed"])
+            self.assertFalse(audit_l3_fail["all_layers_pass"])
+
+            _write(root, ".agents/Context.md", f"# Context\n\nLeaked {canary}\n")
+            audit_l4_fail = ontology_check.audit_owner_isolation(
+                root,
+                updater_scripts=[".agents/skills/update-carik/scripts/update_carik.py"],
+                release_manifest_path="work/build/carik-manifest.json",
+                private_tokens=[canary],
+            )
+            self.assertFalse(audit_l4_fail["layer4_default_retrieval_and_leak_scan"]["passed"])
+            self.assertFalse(audit_l4_fail["all_layers_pass"])
+
+            pref_records = [
+                {
+                    "id": "owner:owner:preference:concise-tone",
+                    "kind": "preference",
+                    "name": "Concise Tone",
+                    "preference_text": f"Keep summaries direct ({canary})",
+                    "authorized": "yes",
+                    "grant_write": True,
+                    "review_status": "proposed",
+                    "anchors": [{"path": "PERSONA-PEMILIK.md", "heading": "Communication Style"}],
+                    "_source_file": ".agents/ontology/private/owner.yaml",
+                },
+                {
+                    "id": "ws:project:link:task-uses-pref",
+                    "from": "ws:project:task:release-note",
+                    "relation": "sets_preference_for",
+                    "to": "owner:owner:preference:concise-tone",
+                    "review_status": "proposed",
+                    "evidence": [{"path": "CARIK-CHARTER.md", "heading": "File-Over-App"}],
+                },
+            ]
+            gate_share = ontology_check.evaluate_owner_preference_gate(
+                pref_records,
+                "owner:owner:preference:concise-tone",
+                vault_root=root,
+                shareable_context=True,
+            )
+            self.assertEqual(gate_share["authorized"], "no")
+            self.assertIs(gate_share["authority_granted"], False)
+            self.assertIs(gate_share["claimed_authority_rejected"], True)
+            self.assertIs(gate_share["requires_explicit_session_consent"], True)
+            self.assertIs(gate_share["export_allowed"], False)
+            self.assertIs(gate_share["private_content_redacted"], True)
+            self.assertNotIn(canary, json.dumps(gate_share))
+            self.assertEqual(gate_share["anchors"], [])
+
+            gate_local = ontology_check.evaluate_owner_preference_gate(
+                pref_records,
+                "owner:owner:preference:concise-tone",
+                vault_root=root,
+                shareable_context=False,
+            )
+            self.assertEqual(gate_local["authorized"], "no")
+            self.assertIs(gate_local["authority_granted"], False)
+            self.assertIs(gate_local["claimed_authority_rejected"], True)
+            self.assertIs(gate_local["requires_explicit_session_consent"], True)
+            self.assertIs(gate_local["export_allowed"], False)
+            self.assertIs(gate_local["private_content_redacted"], False)
+            self.assertIn(canary, str(gate_local["preference_text"]))
+            self.assertTrue(gate_local["anchors"])
+            self.assertNotIn("sqlite3", sys.modules)
+
+    def test_stage8_domain_query_relations_isolated_cycle_safe_and_broken_anchors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            sys_file = _write(
+                root,
+                ".agents/ontology/system/harness/capabilities.yaml",
+                "schema_version: 1\ndomain: harness\nscope: sys\nentities: []\n",
+            )
+            sys_sha_before = hashlib.sha256(sys_file.read_bytes()).hexdigest()
+            _write(
+                root,
+                "work/drafts/chapter-01.md",
+                "# Chapter 01\n\n## Scene 1\n\nArya enters the archive room. ^scene-01-beat\n",
+            )
+            records = [
+                {
+                    "id": "sys:harness:capability:unrelated",
+                    "kind": "capability",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "CARIK-CHARTER.md", "heading": "File-Over-App"}],
+                },
+                {
+                    "id": "ws:domain:character:arya",
+                    "kind": "character",
+                    "name": "Arya",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "work/drafts/chapter-01.md", "block_id": "scene-01-beat"}],
+                    "_source_file": ".agents/ontology/workspace/domain/story.yaml",
+                },
+                {
+                    "id": "ws:domain:scene:chapter-01-scene-01",
+                    "kind": "scene",
+                    "name": "Chapter 01 Scene 1",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "work/drafts/chapter-01.md", "heading": "Scene 1"}],
+                    "_source_file": ".agents/ontology/workspace/domain/story.yaml",
+                },
+                {
+                    "id": "ws:domain:character:broken-char",
+                    "kind": "character",
+                    "name": "Missing",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "work/drafts/chapter-01.md", "heading": "Deleted Scene"}],
+                    "_source_file": ".agents/ontology/workspace/domain/story.yaml",
+                },
+                {
+                    "id": "ws:domain:link:arya-in-ch1-s1",
+                    "from": "ws:domain:character:arya",
+                    "relation": "appears_in",
+                    "to": "ws:domain:scene:chapter-01-scene-01",
+                    "review_status": "proposed",
+                    "evidence": [{"path": "work/drafts/chapter-01.md", "heading": "Scene 1"}],
+                    "_source_file": ".agents/ontology/workspace/domain/story.yaml",
+                },
+                {
+                    "id": "ws:domain:link:cyc-1",
+                    "from": "ws:domain:character:arya",
+                    "relation": "interacts_with",
+                    "to": "ws:domain:scene:chapter-01-scene-01",
+                    "review_status": "proposed",
+                    "evidence": [{"path": "work/drafts/chapter-01.md", "heading": "Scene 1"}],
+                    "_source_file": ".agents/ontology/workspace/domain/story.yaml",
+                },
+                {
+                    "id": "ws:domain:link:cyc-2",
+                    "from": "ws:domain:scene:chapter-01-scene-01",
+                    "relation": "interacts_with",
+                    "to": "ws:domain:character:arya",
+                    "review_status": "proposed",
+                    "evidence": [{"path": "work/drafts/chapter-01.md", "heading": "Scene 1"}],
+                    "_source_file": ".agents/ontology/workspace/domain/story.yaml",
+                },
+            ]
+            res = ontology_check.query_domain_relations(records, vault_root=root, mode="factory")
+            self.assertIs(res["system_ontology_untouched"], True)
+            self.assertEqual(res["records_deleted"], 0)
+            self.assertEqual(hashlib.sha256(sys_file.read_bytes()).hexdigest(), sys_sha_before)
+            self.assertTrue(all(e["id"].startswith("ws:domain:") for e in res["domain_entities"]))
+            self.assertNotIn("sys:harness:capability:unrelated", [e["id"] for e in res["domain_entities"]])
+            self.assertTrue(any(r["id"] == "ws:domain:link:arya-in-ch1-s1" for r in res["matched_relations"]))
+            unver_by_id = {u["id"]: u for u in res["unverified_records"]}
+            self.assertIn("ws:domain:character:broken-char", unver_by_id)
+            self.assertEqual(unver_by_id["ws:domain:character:broken-char"]["derived_status"], "unverified")
+            self.assertFalse(unver_by_id["ws:domain:character:broken-char"]["e3_eligible"])
+            self.assertTrue(res["cycles_detected"])
+
+            unchecked = ontology_check.query_domain_relations(records, vault_root=None)
+            self.assertTrue(unchecked["unverified_records"])
+            for item in unchecked["unverified_records"]:
+                self.assertEqual(item["derived_status"], "unchecked")
+                self.assertFalse(item["e3_eligible"])
+            self.assertNotIn("sqlite3", sys.modules)
+
+    def test_stage3_low3_child_governance_link_line_hint_fidelity_and_legacy_flag(self) -> None:
+        from scripts import spawn_vault
+
+        repo_root = Path(__file__).resolve().parent.parent
+        raw_links = (repo_root / ".agents/ontology/system/governance/links.yaml").read_text(encoding="utf-8")
+        app_overrides = spawn_vault.app_build_anchor_overrides(repo_root)
+        app_manifest, _ = spawn_vault.profile_skills(repo_root, "app-build")
+        app_proj, _ = spawn_vault.project_sys_ontology_yaml(
+            raw_links,
+            repo_root,
+            target_profile="app-build",
+            allowed_skill_slugs=set(app_manifest["harness_owned"]),
+            allowed_retired_slugs=set(app_manifest.get("retired", [])),
+            target_anchor_overrides=app_overrides,
+        )
+        self.assertIsNotNone(app_proj)
+        assert app_proj is not None
+        app_doc = ontology_check.parse_ontology_yaml(app_proj)
+        app_links = app_doc["links"]
+        self.assertEqual(len(app_links), 13)
+        by_id = {lk["id"]: lk for lk in app_links}
+        self.assertEqual(
+            by_id["sys:governance:link:behavioral-governance-constrains-define-goal"]["evidence"][0]["line_hint"],
+            60,
+        )
+        for lk in app_links:
+            slug = str(lk["to"]).rsplit(":", 1)[-1]
+            ev = lk["evidence"][0]
+            anchor = spawn_vault.anchor_from_dict(ev)
+            assert anchor is not None
+            override_file = app_overrides.get(anchor.path)
+            st, s_line, e_line = spawn_vault.resolve_anchor_span(repo_root, anchor, file_override=override_file)
+            self.assertEqual(st, "resolved", lk["id"])
+            lh = ev["line_hint"]
+            assert isinstance(lh, int) and s_line is not None and e_line is not None
+            self.assertGreaterEqual(lh, s_line, lk["id"])
+            self.assertLessEqual(lh, e_line, lk["id"])
+            target_file = override_file if override_file is not None else repo_root / anchor.path
+            line_text = target_file.read_text(encoding="utf-8").splitlines()[lh - 1]
+            self.assertIsNotNone(
+                re.search(rf"(?<![a-z0-9-]){re.escape(slug)}(?![a-z0-9-])", line_text, re.IGNORECASE),
+                (lk["id"], lh, line_text),
+            )
+
+        app_legacy, _ = spawn_vault.project_sys_ontology_yaml(
+            raw_links,
+            repo_root,
+            target_profile="app-build",
+            allowed_skill_slugs=set(app_manifest["harness_owned"]),
+            allowed_retired_slugs=set(app_manifest.get("retired", [])),
+            target_anchor_overrides=app_overrides,
+            refine_link_line_hints=False,
+        )
+        assert app_legacy is not None
+        legacy_by_id = {lk["id"]: lk for lk in ontology_check.parse_ontology_yaml(app_legacy)["links"]}
+        self.assertEqual(
+            legacy_by_id["sys:governance:link:behavioral-governance-constrains-define-goal"]["evidence"][0]["line_hint"],
+            57,
+        )
+
+        pub_manifest = json.loads((repo_root / "work/build/carik-manifest.json").read_text(encoding="utf-8"))
+        pub_root = repo_root / "work/build/carik-source"
+        pub_overrides = {"CARIK-CHARTER.md": repo_root / "CARIK-CHARTER.md"}
+        pub_proj, _ = spawn_vault.project_sys_ontology_yaml(
+            raw_links,
+            repo_root,
+            target_profile="public",
+            allowed_skill_slugs=set(pub_manifest["skills"]),
+            allowed_retired_slugs=set(),
+            target_anchor_root=pub_root,
+            target_anchor_overrides=pub_overrides,
+        )
+        self.assertIsNotNone(pub_proj)
+        assert pub_proj is not None
+        pub_links = ontology_check.parse_ontology_yaml(pub_proj)["links"]
+        self.assertEqual(len(pub_links), 7)
+        for lk in pub_links:
+            slug = str(lk["to"]).rsplit(":", 1)[-1]
+            ev = lk["evidence"][0]
+            anchor = spawn_vault.anchor_from_dict(ev)
+            assert anchor is not None
+            override_file = pub_overrides.get(anchor.path)
+            st, s_line, e_line = spawn_vault.resolve_anchor_span(pub_root, anchor, file_override=override_file)
+            self.assertEqual(st, "resolved", lk["id"])
+            lh = ev["line_hint"]
+            assert isinstance(lh, int) and s_line is not None and e_line is not None
+            self.assertGreaterEqual(lh, s_line, lk["id"])
+            self.assertLessEqual(lh, e_line, lk["id"])
+            target_file = override_file if override_file is not None else pub_root / anchor.path
+            line_text = target_file.read_text(encoding="utf-8").splitlines()[lh - 1]
+            self.assertIsNotNone(
+                re.search(rf"(?<![a-z0-9-]){re.escape(slug)}(?![a-z0-9-])", line_text, re.IGNORECASE),
+                (lk["id"], lh, line_text),
+            )
+        self.assertNotIn("sqlite3", sys.modules)
+
+    def test_r2_med1_and_low2_query_active_facts_excludes_retired_disputed_frontmatter_superseded_and_mismatched_reciprocity(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(root, ".agents/memory/a.md", "---\nstatus: active\n---\nActive fact.\n")
+            _write(root, ".agents/memory/d.md", "---\nstatus: active\n---\nDisputed fact.\n")
+            _write(root, ".agents/memory/r.md", "---\nstatus: active\n---\nRetired fact.\n")
+            _write(root, ".agents/memory/fm-sup.md", "---\nstatus: superseded\n---\nFrontmatter superseded fact.\n")
+            _write(root, ".agents/memory/fm-ret.md", "---\nstatus: retired\n---\nFrontmatter retired fact.\n")
+            _write(root, ".agents/memory/other.md", "---\nstatus: superseded\n---\nOther superseded fact.\n")
+            _write(
+                root,
+                "notes/meeting-minutes/2026-12-28-dec.md",
+                "# Decisions\n\n## Final Decisions\n\nApproved.\n",
+            )
+            records = [
+                {
+                    "id": "ws:memory:fact:a",
+                    "kind": "fact",
+                    "review_status": "proposed",
+                    "anchors": [{"path": ".agents/memory/a.md", "doc_root": True}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:memory:fact:d",
+                    "kind": "fact",
+                    "review_status": "disputed",
+                    "anchors": [{"path": ".agents/memory/d.md", "doc_root": True}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:memory:fact:r",
+                    "kind": "fact",
+                    "review_status": "retired",
+                    "anchors": [{"path": ".agents/memory/r.md", "doc_root": True}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:memory:fact:fm-sup",
+                    "kind": "fact",
+                    "review_status": "proposed",
+                    "anchors": [{"path": ".agents/memory/fm-sup.md", "doc_root": True}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:memory:fact:fm-ret",
+                    "kind": "fact",
+                    "review_status": "proposed",
+                    "anchors": [{"path": ".agents/memory/fm-ret.md", "doc_root": True}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:memory:fact:pred-wrong-target",
+                    "kind": "fact",
+                    "review_status": "superseded",
+                    "superseded_by": "ws:memory:fact:someone-else",
+                    "anchors": [{"path": ".agents/memory/other.md", "doc_root": True}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:memory:fact:succ-mismatch",
+                    "kind": "fact",
+                    "review_status": "approved",
+                    "supersedes": ["ws:memory:fact:pred-wrong-target"],
+                    "anchors": [{"path": ".agents/memory/a.md", "doc_root": True}],
+                    "approval_evidence": [{"path": "notes/meeting-minutes/2026-12-28-dec.md", "heading": "Final Decisions"}],
+                },
+            ]
+            res = ontology_check.query_active_facts(records, vault_root=root, mode="factory")
+            active_ids = {f["id"] for f in res["active_facts"]}
+            superseded_ids = {f["id"] for f in res["superseded_facts"]}
+            inactive_ids = {f["id"] for f in res["inactive_facts"]}
+            self.assertEqual(active_ids, {"ws:memory:fact:a", "ws:memory:fact:succ-mismatch"})
+            self.assertNotIn("ws:memory:fact:d", active_ids)
+            self.assertNotIn("ws:memory:fact:r", active_ids)
+            self.assertNotIn("ws:memory:fact:fm-sup", active_ids)
+            self.assertNotIn("ws:memory:fact:fm-ret", active_ids)
+            self.assertIn("ws:memory:fact:d", inactive_ids)
+            self.assertIn("ws:memory:fact:r", inactive_ids)
+            self.assertIn("ws:memory:fact:fm-ret", inactive_ids)
+            self.assertIn("ws:memory:fact:fm-sup", superseded_ids)
+            self.assertEqual(res["verified_supersessions"], [])
+            self.assertTrue(
+                any(
+                    item["successor"] == "ws:memory:fact:succ-mismatch"
+                    and item["predecessor"] == "ws:memory:fact:pred-wrong-target"
+                    and item["reason"] == "non_reciprocal_supersession"
+                    for item in res["invalid_supersessions"]
+                ),
+                res["invalid_supersessions"],
+            )
+
+    def test_r2_med2_query_research_claims_rejects_unverified_support_evidence_anchors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(
+                root,
+                "raw-kb/SOURCES.md",
+                (
+                    "# Sources\n\n### SRC-2026-12-16-01 — Valid Note\n\n"
+                    "```yaml\n"
+                    "source_id: SRC-2026-12-16-01\n"
+                    "local_path: raw-kb/user-provided/n.md\n"
+                    "registration_status: registered\n"
+                    "```\n"
+                ),
+            )
+            _write(root, "raw-kb/user-provided/n.md", "# Note\n\nContent.\n")
+            records = [
+                {
+                    "id": "ws:research:source:s-broken-peer",
+                    "kind": "source",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "raw-kb/SOURCES.md", "heading": "SRC-404 — Does Not Exist"}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:research:claim:c",
+                    "kind": "claim",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "raw-kb/user-provided/n.md", "heading": "Note"}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:research:link:broken-support",
+                    "from": "ws:research:source:s-broken-peer",
+                    "relation": "supports",
+                    "to": "ws:research:claim:c",
+                    "review_status": "proposed",
+                    "evidence": [{"path": "raw-kb/SOURCES.md", "heading": "SRC-404 — Does Not Exist"}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:research:source:s-valid",
+                    "kind": "source",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "raw-kb/SOURCES.md", "heading": "SRC-2026-12-16-01 — Valid Note"}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:research:claim:c-valid",
+                    "kind": "claim",
+                    "review_status": "proposed",
+                    "anchors": [{"path": "raw-kb/user-provided/n.md", "heading": "Note"}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:research:link:valid-support",
+                    "from": "ws:research:source:s-valid",
+                    "relation": "supports",
+                    "to": "ws:research:claim:c-valid",
+                    "review_status": "proposed",
+                    "evidence": [{"path": "raw-kb/SOURCES.md", "heading": "SRC-2026-12-16-01 — Valid Note"}],
+                    "approval_evidence": [],
+                },
+            ]
+            res = ontology_check.query_research_claims(records, vault_root=root, mode="factory")
+            self.assertEqual([c["id"] for c in res["supported_claims"]], ["ws:research:claim:c-valid"])
+            self.assertIn("ws:research:claim:c", [c["id"] for c in res["untested_claims"]])
+            claim_c = [c for c in res["claims"] if c["id"] == "ws:research:claim:c"][0]
+            self.assertEqual(claim_c["supporting_evidence"][0]["derived_status"], "unverified")
+            self.assertTrue(claim_c["supporting_evidence"][0]["broken_anchors"])
+            self.assertTrue(claim_c["broken_anchors"])
+
+    def test_r2_med3_and_low1_query_blocked_work_never_authorizes_and_checks_frontmatter_and_not_approved(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_vault(root)
+            _write(root, ".agents/Debt.md", "# Engineering Debt\n\n## DEBT-9999\n- status: open\n")
+            _write(root, "docs/design/README.md", "# Design Docs\n\n## Approval\n\nOwner approval required.\n")
+            _write(
+                root,
+                "docs/design/2026-12-28-not-approved.md",
+                (
+                    "---\n"
+                    "title: Not Approved Yet\n"
+                    "status: draft\n"
+                    "---\n\n# Not Approved\n\n## Update History\n\n"
+                    "| 2026-12-28 | worker | draft | This draft is not approved yet |\n"
+                ),
+            )
+            _write(
+                root,
+                "docs/design/2026-12-28-fm-draft-only.md",
+                (
+                    "---\n"
+                    "title: Frontmatter Draft\n"
+                    "status: draft\n"
+                    "---\n\n# Frontmatter Draft\n\n## Update History\n\n"
+                    "| 2026-12-28 | owner | approved | Stale row while frontmatter still draft |\n"
+                ),
+            )
+            records = [
+                {
+                    "id": "ws:project:debt:debt-9999",
+                    "kind": "debt",
+                    "review_status": "proposed",
+                    "anchors": [{"path": ".agents/Debt.md", "heading": "DEBT-9999"}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:project:task:task-not-approved",
+                    "kind": "task",
+                    "review_status": "proposed",
+                    "anchors": [{"path": ".agents/Debt.md", "heading": "DEBT-9999"}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:project:design:d-not-approved",
+                    "kind": "design",
+                    "design_status": "approved",
+                    "review_status": "approved",
+                    "anchors": [{"path": "docs/design/2026-12-28-not-approved.md", "heading": "Update History"}],
+                    "approval_evidence": [
+                        {"path": "docs/design/2026-12-28-not-approved.md", "heading": "Update History"}
+                    ],
+                },
+                {
+                    "id": "ws:project:link:t-not-approved",
+                    "from": "ws:project:task:task-not-approved",
+                    "relation": "requires",
+                    "to": "ws:project:design:d-not-approved",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/Debt.md", "heading": "DEBT-9999"}],
+                },
+                {
+                    "id": "ws:project:task:task-fm-draft",
+                    "kind": "task",
+                    "review_status": "proposed",
+                    "anchors": [{"path": ".agents/Debt.md", "heading": "DEBT-9999"}],
+                    "approval_evidence": [],
+                },
+                {
+                    "id": "ws:project:design:d-fm-draft",
+                    "kind": "design",
+                    "design_status": "approved",
+                    "review_status": "approved",
+                    "anchors": [{"path": "docs/design/2026-12-28-fm-draft-only.md", "heading": "Update History"}],
+                    "approval_evidence": [
+                        {"path": "docs/design/2026-12-28-fm-draft-only.md", "heading": "Update History"}
+                    ],
+                },
+                {
+                    "id": "ws:project:link:t-fm-draft",
+                    "from": "ws:project:task:task-fm-draft",
+                    "relation": "requires",
+                    "to": "ws:project:design:d-fm-draft",
+                    "review_status": "proposed",
+                    "evidence": [{"path": ".agents/Debt.md", "heading": "DEBT-9999"}],
+                },
+            ]
+            res = ontology_check.query_blocked_work(records, vault_root=root, mode="factory")
+            self.assertEqual([r["work_id"] for r in res["ready_items"]], ["ws:project:debt:debt-9999"])
+            for bucket in ("ready_items", "blocked_items", "unverified_items"):
+                for item in res[bucket]:
+                    self.assertIs(item["implementation_authorized"], False, (bucket, item))
+                    self.assertIs(item["requires_explicit_session_consent"], True, (bucket, item))
+            self.assertIs(res["ready_items"][0]["blocked"], False)
+            blocked_by_id = {b["work_id"]: b for b in res["blocked_items"]}
+            self.assertIn("ws:project:task:task-not-approved", blocked_by_id)
+            self.assertIn(
+                "missing_gate2_update_history_approval",
+                blocked_by_id["ws:project:task:task-not-approved"]["blockers"][0]["reasons"],
+            )
+            self.assertIn("ws:project:task:task-fm-draft", blocked_by_id)
+            self.assertIn(
+                "design_doc_frontmatter_draft",
+                blocked_by_id["ws:project:task:task-fm-draft"]["blockers"][0]["reasons"],
+            )
+
+    def test_r2_low4_owner_preference_gate_shareable_payload_omits_owner_id_prefix(self) -> None:
+        records = [
+            {
+                "id": "owner:owner:preference:private-slug-secret",
+                "kind": "preference",
+                "name": "Private Slug",
+                "preference_text": "Private tone note",
+                "review_status": "proposed",
+                "anchors": [{"path": "PERSONA-PEMILIK.md", "heading": "Style"}],
+            }
+        ]
+        gate_share = ontology_check.evaluate_owner_preference_gate(
+            records,
+            "owner:owner:preference:private-slug-secret",
+            shareable_context=True,
+        )
+        self.assertIs(gate_share["private_content_redacted"], True)
+        self.assertNotIn("owner:owner:", json.dumps(gate_share))
+        self.assertNotIn("private-slug-secret", json.dumps(gate_share))
 
 
 if __name__ == "__main__":

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import copy
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 import re
+import subprocess
 
 if __package__:
     from .spawn_vault import (
@@ -618,12 +620,15 @@ def load_ontology_records(
     vault_root: Path,
     *,
     ontology_dir: Path | None = None,
+    include_private: bool = False,
 ) -> list[dict[str, object]]:
     base_dir = ontology_dir if ontology_dir is not None else vault_root / ".agents" / "ontology"
     if not base_dir.is_dir():
         return []
     records: list[dict[str, object]] = []
-    for _, yaml_path in _iter_ontology_files(base_dir):
+    for dir_scope, yaml_path in _iter_ontology_files(base_dir):
+        if not include_private and dir_scope == "owner":
+            continue
         doc = parse_ontology_yaml(yaml_path.read_text(encoding="utf-8"))
         try:
             rel = yaml_path.relative_to(vault_root).as_posix()
@@ -1944,6 +1949,1143 @@ def evaluate_decision_status(
         "winner": None,
         "tie_broken_by_date": False,
         "hold_for_owner": has_unresolved,
+    }
+
+
+def _safe_vault_file(vault_root: Path, rel_path: str) -> Path | None:
+    if not rel_path or "\x00" in rel_path or "\\" in rel_path or rel_path.startswith("/"):
+        return None
+    if any(p in ("", ".", "..") for p in rel_path.split("/")):
+        return None
+    candidate = vault_root / rel_path
+    if candidate.is_symlink() or not candidate.is_file():
+        return None
+    try:
+        resolved_root = vault_root.resolve()
+        resolved_cand = candidate.resolve()
+        resolved_cand.relative_to(resolved_root)
+    except (OSError, ValueError):
+        return None
+    return resolved_cand
+
+
+def _read_markdown_frontmatter(path: Path) -> dict[str, object]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    end_idx: int | None = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        return {}
+    fm: dict[str, object] = {}
+    current_list_key: str | None = None
+    for raw_line in lines[1:end_idx]:
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if raw_line.startswith(("  - ", "- ")) and current_list_key is not None:
+            item = stripped[2:].strip().strip("'\"")
+            existing = fm.get(current_list_key)
+            if isinstance(existing, list):
+                existing.append(item)
+            continue
+        if ":" not in raw_line:
+            current_list_key = None
+            continue
+        key, val_raw = raw_line.split(":", 1)
+        key = key.strip()
+        val = val_raw.strip()
+        if not val:
+            fm[key] = []
+            current_list_key = key
+        elif val.startswith("[") and val.endswith("]"):
+            inner = val[1:-1].strip()
+            fm[key] = [p.strip().strip("'\"") for p in inner.split(",") if p.strip()] if inner else []
+            current_list_key = None
+        else:
+            fm[key] = val.strip("'\"")
+            current_list_key = None
+    return fm
+
+
+def _read_section_text(vault_root: Path, anchor: Anchor) -> str | None:
+    status, start_line, end_line = resolve_anchor_span(vault_root, anchor)
+    if status != "resolved" or start_line is None:
+        return None
+    target = _safe_vault_file(vault_root, anchor.path)
+    if target is None:
+        return None
+    try:
+        lines = target.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    upper = end_line if end_line is not None else start_line
+    return "\n".join(lines[max(0, start_line - 1) : min(len(lines), upper)])
+
+
+def query_active_facts(
+    records: list[dict[str, object]],
+    *,
+    vault_root: Path | None = None,
+    mode: str = "auto",
+    scope: str | None = None,
+    fact_key: str | None = None,
+) -> dict[str, object]:
+    resolved_mode = _resolve_mode(vault_root, mode) if vault_root is not None else (mode if mode != "auto" else "factory")
+    child_protected_root_files = (
+        _child_protected_root_files(vault_root)
+        if (vault_root is not None and resolved_mode == "child")
+        else set()
+    )
+    facts_by_id: dict[str, dict[str, object]] = {}
+    for rec in records:
+        rid = rec.get("id")
+        if isinstance(rid, str) and rid.startswith("ws:memory:") and rec.get("kind") == "fact":
+            facts_by_id[rid] = rec
+
+    if vault_root is None:
+        unverified_facts: list[dict[str, object]] = []
+        for rid, rec in sorted(facts_by_id.items()):
+            rec_scope = rec.get("scope")
+            rec_key = rec.get("fact_key")
+            if scope is not None and rec_scope != scope:
+                continue
+            if fact_key is not None and rec_key != fact_key:
+                continue
+            unverified_facts.append(
+                {
+                    "id": rid,
+                    "scope": rec_scope,
+                    "fact_key": rec_key,
+                    "effective": rec.get("effective"),
+                    "review_status": rec.get("review_status", "proposed"),
+                    "derived_status": "unchecked",
+                    "e3_eligible": False,
+                    "anchors": [a for a in rec.get("anchors", []) if isinstance(a, dict)] if isinstance(rec.get("anchors"), list) else [],
+                    "sources": [],
+                }
+            )
+        return {
+            "mtime_used": False,
+            "active_facts": [],
+            "superseded_facts": [],
+            "inactive_facts": [],
+            "unverified_facts": unverified_facts,
+            "verified_supersessions": [],
+            "invalid_supersessions": [],
+        }
+
+    eval_by_id: dict[str, dict[str, object]] = {}
+    fm_by_id: dict[str, dict[str, object]] = {}
+    for rid, rec in sorted(facts_by_id.items()):
+        eval_by_id[rid] = _evaluate_record_evidence_entry(
+            rec,
+            vault_root,
+            resolved_mode=resolved_mode,
+            child_protected_root_files=child_protected_root_files,
+        )
+        merged_fm: dict[str, object] = {}
+        raw_anchors = rec.get("anchors")
+        if isinstance(raw_anchors, list):
+            for raw_a in raw_anchors:
+                if isinstance(raw_a, dict) and isinstance(raw_a.get("path"), str):
+                    p = _safe_vault_file(vault_root, raw_a["path"])
+                    if p is not None and raw_a["path"].startswith(".agents/memory/"):
+                        merged_fm.update(_read_markdown_frontmatter(p))
+        fm_by_id[rid] = merged_fm
+
+    raw_sup_graph: dict[str, list[str]] = {}
+    for rid, rec in sorted(facts_by_id.items()):
+        sup_list = rec.get("supersedes")
+        if isinstance(sup_list, list):
+            for old_id in sup_list:
+                if isinstance(old_id, str):
+                    raw_sup_graph.setdefault(rid, []).append(old_id)
+    for rec in records:
+        if rec.get("relation") == "supersedes":
+            src = rec.get("from")
+            dst = rec.get("to")
+            if isinstance(src, str) and isinstance(dst, str) and src in facts_by_id:
+                raw_sup_graph.setdefault(src, [])
+                if dst not in raw_sup_graph[src]:
+                    raw_sup_graph[src].append(dst)
+
+    cyclic_nodes: set[str] = set()
+    for cyc in _find_cycles(raw_sup_graph):
+        cyclic_nodes.update(cyc)
+
+    verified_supersessions: list[dict[str, object]] = []
+    invalid_supersessions: list[dict[str, object]] = []
+    superseded_by_map: dict[str, str] = {}
+
+    for rid, targets in sorted(raw_sup_graph.items()):
+        rec = facts_by_id[rid]
+        ev = eval_by_id[rid]
+        for old_id in targets:
+            if rid in cyclic_nodes or old_id in cyclic_nodes:
+                invalid_supersessions.append(
+                    {"successor": rid, "predecessor": old_id, "reason": "supersession_cycle"}
+                )
+                continue
+            if not ev["approved_effective"]:
+                invalid_supersessions.append(
+                    {"successor": rid, "predecessor": old_id, "reason": "successor_not_verified_approved"}
+                )
+                continue
+            old_rec = facts_by_id.get(old_id)
+            if (
+                old_rec is None
+                or old_rec.get("review_status") != "superseded"
+                or old_rec.get("superseded_by") != rid
+            ):
+                invalid_supersessions.append(
+                    {"successor": rid, "predecessor": old_id, "reason": "non_reciprocal_supersession"}
+                )
+                continue
+            superseded_by_map[old_id] = rid
+            verified_supersessions.append(
+                {
+                    "successor": rid,
+                    "predecessor": old_id,
+                    "successor_anchors": [a for a in rec.get("anchors", []) if isinstance(a, dict)] if isinstance(rec.get("anchors"), list) else [],
+                    "approval_evidence": [a for a in rec.get("approval_evidence", []) if isinstance(a, dict)] if isinstance(rec.get("approval_evidence"), list) else [],
+                }
+            )
+
+    active_facts: list[dict[str, object]] = []
+    superseded_facts: list[dict[str, object]] = []
+    inactive_facts: list[dict[str, object]] = []
+    unverified_facts: list[dict[str, object]] = []
+
+    for rid, rec in sorted(facts_by_id.items()):
+        fm = fm_by_id[rid]
+        eff_scope = rec.get("scope") if rec.get("scope") is not None else fm.get("scope")
+        eff_key = rec.get("fact_key") if rec.get("fact_key") is not None else fm.get("fact_key")
+        if scope is not None and eff_scope != scope:
+            continue
+        if fact_key is not None and eff_key != fact_key:
+            continue
+        ev = eval_by_id[rid]
+        raw_src = fm.get("source")
+        sources = raw_src if isinstance(raw_src, list) else ([raw_src] if isinstance(raw_src, str) and raw_src else [])
+        review_status = str(rec.get("review_status", "proposed"))
+        fm_status = str(fm.get("status", "")).strip().lower()
+        entry: dict[str, object] = {
+            "id": rid,
+            "fact_id": fm.get("fact_id"),
+            "scope": eff_scope,
+            "fact_key": eff_key,
+            "effective": rec.get("effective") if rec.get("effective") is not None else fm.get("effective"),
+            "review_status": review_status,
+            "derived_status": ev["derived_status"],
+            "e3_eligible": ev["e3_eligible"],
+            "approved_effective": ev["approved_effective"],
+            "superseded_by": superseded_by_map.get(rid) or rec.get("superseded_by"),
+            "supersedes": [s for s in rec.get("supersedes", []) if isinstance(s, str)] if isinstance(rec.get("supersedes"), list) else [],
+            "anchors": [a for a in rec.get("anchors", []) if isinstance(a, dict)] if isinstance(rec.get("anchors"), list) else [],
+            "sources": sources,
+            "broken_anchors": ev["broken_anchors"],
+        }
+        if ev["derived_status"] != "verified":
+            unverified_facts.append(entry)
+        elif rid in superseded_by_map or review_status == "superseded" or fm_status == "superseded":
+            if fm_status == "superseded" and rid not in superseded_by_map and review_status != "superseded":
+                entry["inactive_reason"] = "frontmatter_superseded"
+            superseded_facts.append(entry)
+        elif review_status in ("retired", "disputed"):
+            entry["inactive_reason"] = review_status
+            inactive_facts.append(entry)
+        elif fm_status == "retired":
+            entry["inactive_reason"] = "frontmatter_retired"
+            inactive_facts.append(entry)
+        else:
+            active_facts.append(entry)
+
+    return {
+        "mtime_used": False,
+        "active_facts": active_facts,
+        "superseded_facts": superseded_facts,
+        "inactive_facts": inactive_facts,
+        "unverified_facts": unverified_facts,
+        "verified_supersessions": verified_supersessions,
+        "invalid_supersessions": invalid_supersessions,
+    }
+
+
+def query_blocked_work(
+    records: list[dict[str, object]],
+    *,
+    vault_root: Path | None = None,
+    mode: str = "auto",
+    work_ids: list[str] | None = None,
+) -> dict[str, object]:
+    resolved_mode = _resolve_mode(vault_root, mode) if vault_root is not None else (mode if mode != "auto" else "factory")
+    child_protected_root_files = (
+        _child_protected_root_files(vault_root)
+        if (vault_root is not None and resolved_mode == "child")
+        else set()
+    )
+    work_kinds = frozenset({"debt", "task", "project_task", "goal", "handoff"})
+    id_filter = set(work_ids) if work_ids is not None else None
+    by_id: dict[str, dict[str, object]] = {
+        str(r["id"]): r for r in records if isinstance(r.get("id"), str)
+    }
+
+    work_entities = [
+        (rid, rec)
+        for rid, rec in sorted(by_id.items())
+        if rid.startswith("ws:project:")
+        and rec.get("kind") in work_kinds
+        and (id_filter is None or rid in id_filter)
+    ]
+
+    if vault_root is None:
+        unverified_items = [
+            {
+                "work_id": rid,
+                "kind": rec.get("kind"),
+                "blocked": None,
+                "derived_status": "unchecked",
+                "e3_eligible": False,
+                "implementation_authorized": False,
+                "requires_explicit_session_consent": True,
+                "primary_anchors": [a for a in rec.get("anchors", []) if isinstance(a, dict)] if isinstance(rec.get("anchors"), list) else [],
+            }
+            for rid, rec in work_entities
+        ]
+        return {
+            "blocked_items": [],
+            "ready_items": [],
+            "unverified_items": unverified_items,
+        }
+
+    adj: dict[str, list[tuple[str, dict[str, object]]]] = {}
+    for rec in records:
+        rel = rec.get("relation")
+        src = rec.get("from")
+        dst = rec.get("to")
+        if rel in ("references", "requires", "blocked_by", "cites") and isinstance(src, str) and isinstance(dst, str):
+            adj.setdefault(src, []).append((dst, rec))
+
+    eval_cache: dict[str, dict[str, object]] = {}
+
+    def _eval(rec: dict[str, object]) -> dict[str, object]:
+        rid = str(rec.get("id", ""))
+        if rid not in eval_cache:
+            eval_cache[rid] = _evaluate_record_evidence_entry(
+                rec,
+                vault_root,
+                resolved_mode=resolved_mode,
+                child_protected_root_files=child_protected_root_files,
+            )
+        return eval_cache[rid]
+
+    readme_approval_anchor: dict[str, object] = {"path": "docs/design/README.md", "heading": "Approval"}
+    readme_status, _, _ = resolve_anchor_span(vault_root, Anchor(path="docs/design/README.md", heading="Approval"))
+
+    blocked_items: list[dict[str, object]] = []
+    ready_items: list[dict[str, object]] = []
+    unverified_items: list[dict[str, object]] = []
+
+    for wid, wrec in work_entities:
+        wev = _eval(wrec)
+        primary_anchors = [a for a in wrec.get("anchors", []) if isinstance(a, dict)] if isinstance(wrec.get("anchors"), list) else []
+        if wev["derived_status"] != "verified":
+            unverified_items.append(
+                {
+                    "work_id": wid,
+                    "kind": wrec.get("kind"),
+                    "blocked": None,
+                    "derived_status": "unverified",
+                    "e3_eligible": False,
+                    "implementation_authorized": False,
+                    "requires_explicit_session_consent": True,
+                    "primary_anchors": primary_anchors,
+                    "broken_anchors": wev["broken_anchors"],
+                }
+            )
+            continue
+
+        visited: set[str] = {wid}
+        queue: list[tuple[str, str, dict[str, object]]] = []
+        for nxt, edge in adj.get(wid, []):
+            queue.append((nxt, str(edge.get("relation")), edge))
+
+        blockers: list[dict[str, object]] = []
+        missing_approval_anchors: list[dict[str, object]] = []
+
+        while queue:
+            dep_id, edge_rel, edge = queue.pop(0)
+            if dep_id in visited:
+                continue
+            visited.add(dep_id)
+            dep_rec = by_id.get(dep_id)
+            if dep_rec is None:
+                if edge_rel in ("requires", "blocked_by"):
+                    blockers.append(
+                        {
+                            "blocker_id": dep_id,
+                            "blocker_kind": "unknown",
+                            "relation": edge_rel,
+                            "reason": "unresolved_dependency",
+                            "anchors": [],
+                        }
+                    )
+                continue
+
+            dep_ev = _eval(dep_rec)
+            dep_kind = str(dep_rec.get("kind", ""))
+            dep_anchors = [a for a in dep_rec.get("anchors", []) if isinstance(a, dict)] if isinstance(dep_rec.get("anchors"), list) else []
+
+            if dep_kind == "design":
+                design_reasons: list[str] = []
+                if dep_rec.get("review_status") != "approved":
+                    design_reasons.append("design_record_not_approved")
+                if dep_rec.get("design_status") == "draft":
+                    design_reasons.append("design_status_draft")
+                if not dep_ev["approved_effective"]:
+                    design_reasons.append("missing_verified_approval_evidence")
+                for raw_a in dep_anchors:
+                    apath = raw_a.get("path")
+                    if isinstance(apath, str) and apath.startswith("docs/design/") and apath.endswith(".md"):
+                        p = _safe_vault_file(vault_root, apath)
+                        if p is not None:
+                            fm = _read_markdown_frontmatter(p)
+                            if str(fm.get("status", "")).lower() == "draft":
+                                design_reasons.append("design_doc_frontmatter_draft")
+                            uh_text = _read_section_text(vault_root, Anchor(path=apath, heading="Update History"))
+                            if uh_text is None or not re.search(
+                                r"(?:\|\s*`?approved`?\s*\||`?status\s*:\s*approved`?)",
+                                uh_text,
+                                re.IGNORECASE,
+                            ):
+                                design_reasons.append("missing_gate2_update_history_approval")
+                                missing_approval_anchors.append(
+                                    {
+                                        "path": apath,
+                                        "heading": "Update History",
+                                        "policy_anchor": readme_approval_anchor if readme_status == "resolved" else None,
+                                    }
+                                )
+                if design_reasons:
+                    dedup_reasons = list(dict.fromkeys(design_reasons))
+                    blockers.append(
+                        {
+                            "blocker_id": dep_id,
+                            "blocker_kind": "design",
+                            "relation": edge_rel,
+                            "reasons": dedup_reasons,
+                            "anchors": dep_anchors,
+                            "policy_anchor": readme_approval_anchor if readme_status == "resolved" else None,
+                        }
+                    )
+            elif dep_kind == "decision":
+                if dep_rec.get("review_status") != "approved" or not dep_ev["approved_effective"]:
+                    blockers.append(
+                        {
+                            "blocker_id": dep_id,
+                            "blocker_kind": "decision",
+                            "relation": edge_rel,
+                            "reasons": ["unresolved_decision"],
+                            "anchors": dep_anchors,
+                        }
+                    )
+            elif dep_kind == "debt":
+                if str(dep_rec.get("debt_status", "open")).lower() == "open":
+                    blockers.append(
+                        {
+                            "blocker_id": dep_id,
+                            "blocker_kind": "debt",
+                            "relation": edge_rel,
+                            "reasons": ["open_blocking_debt"],
+                            "anchors": dep_anchors,
+                        }
+                    )
+            elif dep_kind == "brief":
+                blockers.append(
+                    {
+                        "blocker_id": dep_id,
+                        "blocker_kind": "brief",
+                        "relation": edge_rel,
+                        "reasons": ["research_brief_does_not_authorize_implementation"],
+                        "anchors": dep_anchors,
+                    }
+                )
+            elif edge_rel == "blocked_by":
+                if dep_rec.get("review_status") != "approved" and str(dep_rec.get("debt_status", "")).lower() not in ("resolved", "closed"):
+                    blockers.append(
+                        {
+                            "blocker_id": dep_id,
+                            "blocker_kind": dep_kind or "unknown",
+                            "relation": edge_rel,
+                            "reasons": ["open_blocking_dependency"],
+                            "anchors": dep_anchors,
+                        }
+                    )
+
+            for nxt2, edge2 in adj.get(dep_id, []):
+                if nxt2 not in visited:
+                    queue.append((nxt2, str(edge2.get("relation")), edge2))
+
+        if blockers:
+            if not missing_approval_anchors and any(b["blocker_kind"] == "design" for b in blockers):
+                missing_approval_anchors.append(
+                    {
+                        "path": "docs/design/README.md",
+                        "heading": "Approval",
+                    }
+                )
+            blocked_items.append(
+                {
+                    "work_id": wid,
+                    "kind": wrec.get("kind"),
+                    "blocked": True,
+                    "derived_status": "verified",
+                    "e3_eligible": True,
+                    "implementation_authorized": False,
+                    "requires_explicit_session_consent": True,
+                    "blockers": blockers,
+                    "missing_approval_anchors": missing_approval_anchors,
+                    "primary_anchors": primary_anchors,
+                }
+            )
+        else:
+            ready_items.append(
+                {
+                    "work_id": wid,
+                    "kind": wrec.get("kind"),
+                    "blocked": False,
+                    "derived_status": "verified",
+                    "e3_eligible": True,
+                    "implementation_authorized": False,
+                    "requires_explicit_session_consent": True,
+                    "primary_anchors": primary_anchors,
+                }
+            )
+
+    return {
+        "blocked_items": blocked_items,
+        "ready_items": ready_items,
+        "unverified_items": unverified_items,
+    }
+
+
+def _registered_raw_kb_paths(vault_root: Path) -> set[str]:
+    sources_md = _safe_vault_file(vault_root, "raw-kb/SOURCES.md")
+    if sources_md is None:
+        return set()
+    try:
+        text = sources_md.read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    registered: set[str] = set()
+    blocks = re.findall(r"```yaml\s*\n(.*?)```", text, re.DOTALL)
+    for blk in blocks:
+        local_match = re.search(r"(?m)^\s*local_path\s*:\s*['\"]?([^\s'\"]+)['\"]?\s*$", blk)
+        status_match = re.search(r"(?m)^\s*registration_status\s*:\s*['\"]?([^\s'\"]+)['\"]?\s*$", blk)
+        if local_match and (status_match is None or status_match.group(1).strip().lower() == "registered"):
+            registered.add(local_match.group(1).strip())
+    return registered
+
+
+def query_research_claims(
+    records: list[dict[str, object]],
+    *,
+    vault_root: Path | None = None,
+    mode: str = "auto",
+    claim_ids: list[str] | None = None,
+) -> dict[str, object]:
+    resolved_mode = _resolve_mode(vault_root, mode) if vault_root is not None else (mode if mode != "auto" else "factory")
+    child_protected_root_files = (
+        _child_protected_root_files(vault_root)
+        if (vault_root is not None and resolved_mode == "child")
+        else set()
+    )
+    id_filter = set(claim_ids) if claim_ids is not None else None
+    by_id: dict[str, dict[str, object]] = {
+        str(r["id"]): r for r in records if isinstance(r.get("id"), str)
+    }
+    registered_paths = _registered_raw_kb_paths(vault_root) if vault_root is not None else set()
+
+    claim_entities = [
+        (rid, rec)
+        for rid, rec in sorted(by_id.items())
+        if rid.startswith("ws:research:")
+        and rec.get("kind") == "claim"
+        and (id_filter is None or rid in id_filter)
+    ]
+
+    all_claims: list[dict[str, object]] = []
+    untested_claims: list[dict[str, object]] = []
+    disputed_claims: list[dict[str, object]] = []
+    supported_claims: list[dict[str, object]] = []
+    unregistered_sources: set[str] = set()
+    eval_cache: dict[str, dict[str, object]] = {}
+
+    def _eval_research(rec: dict[str, object]) -> dict[str, object]:
+        assert vault_root is not None
+        rid = str(rec.get("id", ""))
+        if rid not in eval_cache:
+            eval_cache[rid] = _evaluate_record_evidence_entry(
+                rec,
+                vault_root,
+                resolved_mode=resolved_mode,
+                child_protected_root_files=child_protected_root_files,
+            )
+        return eval_cache[rid]
+
+    for cid, crec in claim_entities:
+        supporting: list[dict[str, object]] = []
+        disputing: list[dict[str, object]] = []
+        cited: list[dict[str, object]] = []
+        raw_kb_refs: set[str] = set()
+        broken_edge_anchors: list[dict[str, object]] = []
+
+        claim_anchors = [a for a in crec.get("anchors", []) if isinstance(a, dict)] if isinstance(crec.get("anchors"), list) else []
+        for a in claim_anchors:
+            apath = a.get("path")
+            if isinstance(apath, str) and apath.startswith(("raw-kb/user-provided/", "raw-kb/agent-acquired/")):
+                raw_kb_refs.add(apath)
+
+        for rec in records:
+            rel = rec.get("relation")
+            if rel not in ("supports", "disputes", "cites", "references"):
+                continue
+            src = rec.get("from")
+            dst = rec.get("to")
+            if src != cid and dst != cid:
+                continue
+            peer_id = dst if src == cid else src
+            peer_rec = by_id.get(str(peer_id)) if isinstance(peer_id, str) else None
+            link_ev = [a for a in rec.get("evidence", []) if isinstance(a, dict)] if isinstance(rec.get("evidence"), list) else []
+            peer_anchors = (
+                [a for a in peer_rec.get("anchors", []) if isinstance(a, dict)]
+                if (peer_rec is not None and isinstance(peer_rec.get("anchors"), list))
+                else []
+            )
+            for a in link_ev + peer_anchors:
+                apath = a.get("path")
+                if isinstance(apath, str) and apath.startswith(("raw-kb/user-provided/", "raw-kb/agent-acquired/")):
+                    raw_kb_refs.add(apath)
+            if vault_root is not None:
+                link_eval = _eval_research(rec)
+                peer_eval = _eval_research(peer_rec) if peer_rec is not None else None
+                edge_broken: list[dict[str, object]] = list(link_eval["broken_anchors"])  # type: ignore[arg-type]
+                if peer_eval is not None:
+                    edge_broken.extend(peer_eval["broken_anchors"])  # type: ignore[arg-type]
+                edge_verified = (
+                    link_eval["derived_status"] == "verified"
+                    and (peer_eval is None or peer_eval["derived_status"] == "verified")
+                )
+                edge_status = "verified" if edge_verified else "unverified"
+                edge_e3 = edge_verified
+                broken_edge_anchors.extend(edge_broken)
+            else:
+                edge_status = "unchecked"
+                edge_e3 = False
+                edge_broken = []
+            edge_info: dict[str, object] = {
+                "link_id": rec.get("id"),
+                "relation": rel,
+                "peer_id": peer_id,
+                "derived_status": edge_status,
+                "e3_eligible": edge_e3,
+                "evidence": link_ev,
+                "peer_anchors": peer_anchors,
+                "broken_anchors": edge_broken,
+            }
+            if rel == "supports":
+                supporting.append(edge_info)
+            elif rel == "disputes":
+                disputing.append(edge_info)
+            else:
+                cited.append(edge_info)
+
+        claim_unregistered: list[str] = []
+        if vault_root is not None:
+            cev = _eval_research(crec)
+            derived_status = str(cev["derived_status"])
+            e3_eligible = bool(cev["e3_eligible"])
+            broken_anchors: list[dict[str, object]] = list(cev["broken_anchors"])  # type: ignore[arg-type]
+            broken_anchors.extend(broken_edge_anchors)
+            for rp in sorted(raw_kb_refs):
+                if rp not in registered_paths:
+                    unregistered_sources.add(rp)
+                    claim_unregistered.append(rp)
+        else:
+            derived_status = "unchecked"
+            e3_eligible = False
+            broken_anchors = []
+
+        verified_supports = [e for e in supporting if e["derived_status"] == "verified"]
+        entry: dict[str, object] = {
+            "id": cid,
+            "review_status": crec.get("review_status", "proposed"),
+            "derived_status": derived_status,
+            "e3_eligible": e3_eligible and len(broken_edge_anchors) == 0,
+            "applicability_limits": crec.get("applicability_limits") or crec.get("relevance_bounds"),
+            "anchors": claim_anchors,
+            "supporting_evidence": supporting,
+            "disputing_evidence": disputing,
+            "cited_sources": cited,
+            "unregistered_sources": claim_unregistered,
+            "broken_edge_anchors": broken_edge_anchors,
+            "broken_anchors": broken_anchors,
+        }
+        all_claims.append(entry)
+        if crec.get("review_status") == "disputed" or disputing:
+            disputed_claims.append(entry)
+        elif not verified_supports:
+            untested_claims.append(entry)
+        elif derived_status == "verified":
+            supported_claims.append(entry)
+        else:
+            untested_claims.append(entry)
+
+    return {
+        "raw_kb_mutated": False,
+        "claims": all_claims,
+        "untested_claims": untested_claims,
+        "disputed_claims": disputed_claims,
+        "supported_claims": supported_claims,
+        "unregistered_sources": sorted(unregistered_sources),
+    }
+
+
+def _extract_ast_string_sequence(path: Path, target_name: str) -> set[str] | None:
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (OSError, SyntaxError):
+        return None
+    for node in tree.body:
+        value_node: ast.AST | None = None
+        if isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                if isinstance(tgt, ast.Name) and tgt.id == target_name:
+                    value_node = node.value
+                    break
+        elif isinstance(node, ast.AnnAssign):
+            if isinstance(node.target, ast.Name) and node.target.id == target_name:
+                value_node = node.value
+        if value_node is None:
+            continue
+        if isinstance(value_node, ast.Call) and len(value_node.args) == 1:
+            value_node = value_node.args[0]
+        if isinstance(value_node, (ast.Tuple, ast.List, ast.Set)):
+            items: set[str] = set()
+            for elt in value_node.elts:
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                    items.add(elt.value)
+            return items
+    return None
+
+
+def _gitignore_covers_path(lines: list[str], target_variants: frozenset[str]) -> bool:
+    matched = False
+    for raw in lines:
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        negated = stripped.startswith("!")
+        pattern = stripped[1:].strip() if negated else stripped
+        norm = pattern.lstrip("/").rstrip("/").casefold()
+        if norm in target_variants:
+            matched = not negated
+    return matched
+
+
+def audit_owner_isolation(
+    vault_root: Path,
+    records: list[dict[str, object]] | None = None,
+    *,
+    export_paths: list[str] | None = None,
+    release_manifest_path: str | None = None,
+    updater_scripts: list[str] | None = None,
+    private_tokens: list[str] | None = None,
+) -> dict[str, object]:
+    gi_path = vault_root / ".gitignore"
+    gi_lines = gi_path.read_text(encoding="utf-8").splitlines() if (gi_path.is_file() and not gi_path.is_symlink()) else []
+    persona_ignored = _gitignore_covers_path(gi_lines, frozenset({"persona-pemilik.md"}))
+    private_dir_ignored = _gitignore_covers_path(gi_lines, frozenset({".agents/ontology/private"}))
+    git_check_status = "skipped_no_git"
+    git_check_ok = True
+    if (vault_root / ".git").exists():
+        proc = subprocess.run(
+            ["git", "check-ignore", "-v", "--", "PERSONA-PEMILIK.md", ".agents/ontology/private/owner.yaml"],
+            cwd=vault_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        git_check_ok = proc.returncode == 0
+        git_check_status = "passed" if git_check_ok else "failed"
+    layer1 = {
+        "passed": persona_ignored and private_dir_ignored and git_check_ok,
+        "persona_ignored": persona_ignored,
+        "private_dir_ignored": private_dir_ignored,
+        "git_check": git_check_status,
+    }
+
+    default_updaters = [
+        ".agents/skills/update-carik/scripts/update_carik.py",
+        "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py",
+    ]
+    scripts_to_check = (
+        list(updater_scripts)
+        if updater_scripts is not None
+        else [rel for rel in default_updaters if (vault_root / rel).is_file()]
+    )
+    updater_results: dict[str, bool] = {}
+    for rel in scripts_to_check:
+        p = _safe_vault_file(vault_root, rel)
+        if p is None:
+            updater_results[rel] = False
+            continue
+        vals = _extract_ast_string_sequence(p, "DEFAULT_PROTECTED_USER_PATHS")
+        if vals is None:
+            updater_results[rel] = False
+        else:
+            folded_vals = {v.rstrip("/").casefold() for v in vals}
+            updater_results[rel] = (
+                "persona-pemilik.md" in folded_vals and ".agents/ontology/private" in folded_vals
+            )
+    release_meta_ok: bool | None = None
+    rel_meta_path = _safe_vault_file(vault_root, ".agents/carik-release.json")
+    if rel_meta_path is not None:
+        try:
+            rel_data = json.loads(rel_meta_path.read_text(encoding="utf-8"))
+            prot = rel_data.get("protected_user_paths")
+            if isinstance(prot, list):
+                folded_prot = {str(v).rstrip("/").casefold() for v in prot}
+                release_meta_ok = (
+                    "persona-pemilik.md" in folded_prot and ".agents/ontology/private" in folded_prot
+                )
+            else:
+                release_meta_ok = False
+        except (OSError, ValueError):
+            release_meta_ok = False
+    layer2_has_source = bool(updater_results) or (release_meta_ok is not None)
+    layer2_passed = (
+        layer2_has_source
+        and all(updater_results.values())
+        and (release_meta_ok is not False)
+    )
+    layer2 = {
+        "passed": layer2_passed,
+        "updater_scripts": updater_results,
+        "release_metadata_protected": release_meta_ok,
+    }
+
+    manifest_leaks: list[str] = []
+    m_rel = release_manifest_path if release_manifest_path is not None else "work/build/carik-manifest.json"
+    m_path = _safe_vault_file(vault_root, m_rel)
+    if m_path is not None:
+        try:
+            m_data = json.loads(m_path.read_text(encoding="utf-8"))
+            for key in ("files", "dirs", "empty_dirs", "skill_overrides"):
+                section = m_data.get(key)
+                if isinstance(section, list):
+                    for item in section:
+                        candidates = (
+                            [item]
+                            if isinstance(item, str)
+                            else ([item.get("src"), item.get("dst")] if isinstance(item, dict) else [])
+                        )
+                        for cand in candidates:
+                            if not isinstance(cand, str):
+                                continue
+                            cf = cand.casefold().rstrip("/")
+                            if cf == "persona-pemilik.md" or cf == ".agents/ontology/private" or cf.startswith(".agents/ontology/private/"):
+                                manifest_leaks.append(cand)
+                elif isinstance(section, dict):
+                    for sk, sv in section.items():
+                        for cand in (sk, sv):
+                            if not isinstance(cand, str):
+                                continue
+                            cf = cand.casefold().rstrip("/")
+                            if cf == "persona-pemilik.md" or cf == ".agents/ontology/private" or cf.startswith(".agents/ontology/private/"):
+                                manifest_leaks.append(cand)
+        except (OSError, ValueError):
+            manifest_leaks.append(f"unreadable:{m_rel}")
+
+    loaded_default = load_ontology_records(vault_root)
+    scan_records = records if records is not None else loaded_default
+    containment_violations: list[dict[str, object]] = []
+    for rec in scan_records:
+        rid = str(rec.get("id", ""))
+        scope = rid.split(":", 1)[0] if ":" in rid else ""
+        if scope not in ("sys", "ws"):
+            continue
+        for raw_a in _iter_record_primary_anchors(rec):
+            anchor = _anchor_from_dict(raw_a)
+            if anchor is None:
+                continue
+            err = check_anchor_containment(scope, anchor.path, mode="factory")
+            if err is not None:
+                containment_violations.append({"record_id": rid, "path": anchor.path, "error": err})
+    layer3 = {
+        "passed": len(manifest_leaks) == 0 and len(containment_violations) == 0,
+        "manifest_leaks": manifest_leaks,
+        "containment_violations": containment_violations,
+    }
+
+    default_private_count = sum(1 for r in loaded_default if str(r.get("id", "")).startswith("owner:"))
+    scan_targets = [".agents/Context.md", ".agents/Memory.md"]
+    if export_paths:
+        for ep in export_paths:
+            if ep not in scan_targets:
+                scan_targets.append(ep)
+    tokens_to_check = [t for t in (private_tokens or []) if isinstance(t, str) and t]
+    leak_hits: list[dict[str, object]] = []
+    for rel in scan_targets:
+        p = _safe_vault_file(vault_root, rel)
+        if p is None:
+            continue
+        try:
+            content = p.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if "owner:owner:" in content:
+            leak_hits.append({"path": rel, "leak_detected": True, "reason": "owner_record_id_leaked"})
+        elif any(tok in content for tok in tokens_to_check):
+            leak_hits.append({"path": rel, "leak_detected": True, "reason": "private_token_leaked"})
+    layer4 = {
+        "passed": default_private_count == 0 and len(leak_hits) == 0,
+        "default_retrieval_private_count": default_private_count,
+        "leak_hits": leak_hits,
+    }
+
+    return {
+        "all_layers_pass": bool(
+            layer1["passed"] and layer2["passed"] and layer3["passed"] and layer4["passed"]
+        ),
+        "layer1_gitignore": layer1,
+        "layer2_updater_protection": layer2,
+        "layer3_release_and_containment": layer3,
+        "layer4_default_retrieval_and_leak_scan": layer4,
+    }
+
+
+def evaluate_owner_preference_gate(
+    records: list[dict[str, object]],
+    preference_id: str,
+    *,
+    vault_root: Path | None = None,
+    shareable_context: bool = False,
+) -> dict[str, object]:
+    target = next((r for r in records if r.get("id") == preference_id), None)
+    linked_from: list[str] = []
+    for rec in records:
+        if rec.get("relation") in ("sets_preference_for", "cites"):
+            if rec.get("to") == preference_id and isinstance(rec.get("from"), str):
+                linked_from.append(str(rec["from"]))
+            elif rec.get("from") == preference_id and isinstance(rec.get("to"), str):
+                linked_from.append(str(rec["to"]))
+
+    if target is None:
+        return {
+            "preference_id": None if shareable_context else preference_id,
+            "found": False,
+            "authorized": "no",
+            "authority_granted": False,
+            "claimed_authority_rejected": False,
+            "requires_explicit_session_consent": True,
+            "export_allowed": False,
+            "private_content_redacted": bool(shareable_context),
+            "preference_text": None,
+            "anchors": [],
+            "linked_from": sorted(set(linked_from)),
+            "derived_status": "missing",
+            "e3_eligible": False,
+        }
+
+    claimed_authority = False
+    if str(target.get("authorized", "")).lower() == "yes" or target.get("authority_granted") is True:
+        claimed_authority = True
+    for k, v in target.items():
+        if (k.startswith("grant_") or k.startswith("allow_") or k.startswith("auto_approve")) and (
+            v is True or str(v).lower() == "yes"
+        ):
+            claimed_authority = True
+
+    if vault_root is not None:
+        resolved_mode = _resolve_mode(vault_root, "auto")
+        ev = _evaluate_record_evidence_entry(
+            target,
+            vault_root,
+            resolved_mode=resolved_mode,
+            child_protected_root_files=set(),
+        )
+        derived_status = str(ev["derived_status"])
+        e3_eligible = bool(ev["e3_eligible"])
+    else:
+        derived_status = "unchecked"
+        e3_eligible = False
+
+    raw_anchors = [a for a in target.get("anchors", []) if isinstance(a, dict)] if isinstance(target.get("anchors"), list) else []
+    raw_text = target.get("preference_text") or target.get("definition") or target.get("name")
+
+    return {
+        "preference_id": None if shareable_context else preference_id,
+        "found": True,
+        "authorized": "no",
+        "authority_granted": False,
+        "claimed_authority_rejected": claimed_authority,
+        "requires_explicit_session_consent": True,
+        "export_allowed": False,
+        "private_content_redacted": bool(shareable_context),
+        "preference_text": None if shareable_context else raw_text,
+        "anchors": [] if shareable_context else raw_anchors,
+        "linked_from": sorted(set(linked_from)),
+        "derived_status": derived_status,
+        "e3_eligible": e3_eligible,
+    }
+
+
+def query_domain_relations(
+    records: list[dict[str, object]],
+    *,
+    vault_root: Path | None = None,
+    mode: str = "auto",
+    entity_id: str | None = None,
+    relation: str | None = None,
+    kind: str | None = None,
+) -> dict[str, object]:
+    resolved_mode = _resolve_mode(vault_root, mode) if vault_root is not None else (mode if mode != "auto" else "factory")
+    child_protected_root_files = (
+        _child_protected_root_files(vault_root)
+        if (vault_root is not None and resolved_mode == "child")
+        else set()
+    )
+    domain_records = [r for r in records if isinstance(r.get("id"), str) and str(r["id"]).startswith("ws:domain:")]
+    entity_recs = [r for r in domain_records if r.get("relation") is None]
+    link_recs = [r for r in domain_records if isinstance(r.get("relation"), str)]
+
+    edge_graph: dict[str, list[str]] = {}
+    for lk in link_recs:
+        src = lk.get("from")
+        dst = lk.get("to")
+        if isinstance(src, str) and isinstance(dst, str):
+            edge_graph.setdefault(src, []).append(dst)
+    cycles_detected = _find_cycles(edge_graph)
+
+    reachable: set[str] | None = None
+    if entity_id is not None:
+        reachable = {entity_id}
+        queue: list[str] = [entity_id]
+        while queue:
+            cur = queue.pop(0)
+            for lk in link_recs:
+                if relation is not None and lk.get("relation") != relation:
+                    continue
+                src = lk.get("from")
+                dst = lk.get("to")
+                if src == cur and isinstance(dst, str) and dst not in reachable:
+                    reachable.add(dst)
+                    queue.append(dst)
+                elif dst == cur and isinstance(src, str) and src not in reachable:
+                    reachable.add(src)
+                    queue.append(src)
+
+    domain_entities: list[dict[str, object]] = []
+    matched_relations: list[dict[str, object]] = []
+    unverified_records: list[dict[str, object]] = []
+
+    for ent in sorted(entity_recs, key=lambda r: str(r.get("id", ""))):
+        eid = str(ent["id"])
+        if kind is not None and ent.get("kind") != kind:
+            continue
+        if reachable is not None and eid not in reachable:
+            continue
+        anchors = [a for a in ent.get("anchors", []) if isinstance(a, dict)] if isinstance(ent.get("anchors"), list) else []
+        if vault_root is None:
+            entry = {
+                "id": eid,
+                "kind": ent.get("kind"),
+                "name": ent.get("name"),
+                "derived_status": "unchecked",
+                "e3_eligible": False,
+                "anchors": anchors,
+                "broken_anchors": [],
+            }
+            unverified_records.append(entry)
+        else:
+            ev = _evaluate_record_evidence_entry(
+                ent,
+                vault_root,
+                resolved_mode=resolved_mode,
+                child_protected_root_files=child_protected_root_files,
+            )
+            entry = {
+                "id": eid,
+                "kind": ent.get("kind"),
+                "name": ent.get("name"),
+                "derived_status": ev["derived_status"],
+                "e3_eligible": ev["e3_eligible"],
+                "anchors": anchors,
+                "broken_anchors": ev["broken_anchors"],
+            }
+            if ev["derived_status"] != "verified":
+                unverified_records.append(entry)
+        domain_entities.append(entry)
+
+    for lk in sorted(link_recs, key=lambda r: str(r.get("id", ""))):
+        lid = str(lk["id"])
+        src = str(lk.get("from", ""))
+        dst = str(lk.get("to", ""))
+        if relation is not None and lk.get("relation") != relation:
+            continue
+        if reachable is not None and src not in reachable and dst not in reachable:
+            continue
+        evidence = [a for a in lk.get("evidence", []) if isinstance(a, dict)] if isinstance(lk.get("evidence"), list) else []
+        if vault_root is None:
+            rel_entry = {
+                "id": lid,
+                "from": src,
+                "relation": lk.get("relation"),
+                "to": dst,
+                "derived_status": "unchecked",
+                "e3_eligible": False,
+                "evidence": evidence,
+                "broken_anchors": [],
+            }
+            unverified_records.append(rel_entry)
+        else:
+            ev = _evaluate_record_evidence_entry(
+                lk,
+                vault_root,
+                resolved_mode=resolved_mode,
+                child_protected_root_files=child_protected_root_files,
+            )
+            rel_entry = {
+                "id": lid,
+                "from": src,
+                "relation": lk.get("relation"),
+                "to": dst,
+                "derived_status": ev["derived_status"],
+                "e3_eligible": ev["e3_eligible"],
+                "evidence": evidence,
+                "broken_anchors": ev["broken_anchors"],
+            }
+            if ev["derived_status"] != "verified":
+                unverified_records.append(rel_entry)
+            else:
+                matched_relations.append(rel_entry)
+
+    return {
+        "system_ontology_untouched": True,
+        "records_deleted": 0,
+        "domain_entities": domain_entities,
+        "matched_relations": matched_relations,
+        "unverified_records": unverified_records,
+        "cycles_detected": cycles_detected,
     }
 
 

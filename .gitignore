@@ -49,8 +49,10 @@ work/build/carik-claude-plugin.zip
 .agents/sessions/workers/
 .agents/sessions/runs/
 /.agents/harness/
+PERSONA-PEMILIK.md
 /.agents/ontology/private/
 /.agents/ontology/workspace/
+backup-*.zip
 /.claude/skills/
 .pi/
 

@@ -1292,6 +1292,7 @@ class TestAssembleCarik(unittest.TestCase):
                 for gov_rel in (
                     "carik-vault/.agents/ontology/system/governance/rules.yaml",
                     "carik-vault/.agents/ontology/system/governance/links.yaml",
+                    "carik-vault/.agents/ontology/README.md",
                 ):
                     raw_bytes = zf.read(gov_rel)
                     raw_lower = raw_bytes.decode("utf-8").lower()
@@ -1299,6 +1300,41 @@ class TestAssembleCarik(unittest.TestCase):
                         self.assertNotIn(tok.lower(), raw_lower, (gov_rel, tok))
                     for btok in FORBIDDEN_HOST_TOOL_BYTES:
                         self.assertNotIn(btok, raw_bytes.lower(), (gov_rel, btok))
+
+                shipped_readme = zf.read("carik-vault/.agents/ontology/README.md").decode("utf-8")
+                for required_tok in (
+                    "TC-M1",
+                    "TC-P1",
+                    "TC-R1",
+                    "TC-X5",
+                    "TC-D1",
+                    ".gitignore",
+                    "DEFAULT_PROTECTED_USER_PATHS",
+                    "D2 anchor containment",
+                    "include_private=False",
+                    ".agents/ontology/workspace/memory/",
+                    ".agents/ontology/workspace/project/",
+                    ".agents/ontology/workspace/research/",
+                    ".agents/ontology/workspace/domain/",
+                    ".agents/ontology/private/owner.yaml",
+                ):
+                    self.assertIn(required_tok, shipped_readme, required_tok)
+                for forbidden_ref in ("scripts/ontology_check.py", "app-build"):
+                    self.assertNotIn(forbidden_ref, shipped_readme.lower(), forbidden_ref)
+
+                expected_pub_line_hints = {
+                    "sys:governance:link:behavioral-governance-requires-confidence": 81,
+                    "sys:governance:link:behavioral-governance-requires-anti-sycophancy": 81,
+                    "sys:governance:link:behavioral-governance-requires-recommend": 81,
+                    "sys:governance:link:bootstrap-reading-order-requires-orient": 50,
+                    "sys:governance:link:continuity-requires-bootstrap": 43,
+                    "sys:governance:link:continuity-requires-remember": 41,
+                    "sys:governance:link:continuity-requires-session-log": 42,
+                }
+                actual_pub_line_hints = {
+                    lk["id"]: lk["evidence"][0]["line_hint"] for lk in gov_links_doc["links"]
+                }
+                self.assertEqual(actual_pub_line_hints, expected_pub_line_hints)
 
                 def extract_desc(path: Path) -> str:
                     text = path.read_text(encoding="utf-8")
