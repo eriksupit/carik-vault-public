@@ -65,6 +65,7 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/ontology/private/",
     ".agents/harness/",
     ".obsidian/",
+    ".agents/index/",
 )
 
 WAVE2_CLAUDE_AGENT_PATHS = (
@@ -166,6 +167,7 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     ".agents/ontology/workspace/",
     ".agents/ontology/private/",
     ".agents/harness/",
+    ".agents/index/",
     ".obsidian/",
 )
 

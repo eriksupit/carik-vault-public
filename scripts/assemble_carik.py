@@ -156,6 +156,8 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
                 raise ValueError(f"Ontology private data leaked into public release ZIP: {name}")
             if "/.agents/ontology/workspace/" in f"/{normalized}/":
                 raise ValueError(f"Ontology workspace data leaked into public release ZIP: {name}")
+            if "/.agents/index/" in f"/{normalized}/":
+                raise ValueError(f"Local index cache leaked into public release ZIP: {name}")
         actual = {name for name in zf.namelist() if not name.endswith("/")}
         private = sorted(name for name in actual if _is_private_owner_file(name.rsplit("/", 1)[-1]))
         if private:
@@ -392,6 +394,7 @@ def _populate_staging(
             ".agents/ontology/private/",
             ".agents/harness/",
             ".obsidian/",
+            ".agents/index/",
         ],
     }
     release_meta['seed_files'] = ['SCOPE.md', '.agents/Memory.md', '.agents/Context.md',

@@ -39,7 +39,8 @@ def setUpModule():
     clean_export(VAULT_ROOT, source)
     for rel in ('work/build/carik-manifest.json', 'scripts/spawn_vault.py', 'scripts/sync-skills.py',
                 'scripts/release_preflight.py', 'scripts/run_lane_a.py', 'scripts/test_spawn_vault.py',
-                'scripts/ontology_check.py', 'profiles/app-build/templates/.gitignore',
+                'scripts/ontology_check.py', '.gitignore', 'profiles/app-build/templates/.gitignore',
+                'work/build/carik-source/.gitignore',
                 '.agents/skills/update-carik/scripts/update_carik.py', '.agents/skills/update-carik/SKILL.md'):
         if (VAULT_ROOT / rel).is_file():
             (source / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -1381,6 +1382,34 @@ class TestSpawnVault(unittest.TestCase):
         self.assertEqual(overrides["WORKFLOW.md"], VAULT_ROOT / "profiles/app-build/WORKFLOW.md")
         self.assertEqual(overrides["AGENTS.md"], VAULT_ROOT / "profiles/app-build/templates/AGENTS.md")
         self.assertEqual(overrides["CREATIVE-LAW.md"], VAULT_ROOT / "profiles/app-build/templates/CREATIVE-LAW.md")
+
+    def test_debt_0012_index_hygiene_and_spawn_exclusion(self) -> None:
+        for rel in (".gitignore", "profiles/app-build/templates/.gitignore", "work/build/carik-source/.gitignore"):
+            lines = (VAULT_ROOT / rel).read_text(encoding="utf-8").splitlines()
+            self.assertIn("/.agents/index/", lines, f"Missing /.agents/index/ in {rel}")
+            self.assertNotIn("!/.agents/index/", lines, f"Negated /.agents/index/ in {rel}")
+
+        _, prot_post, scripts_post = spawn_vault._app_build_policy_lists()
+        self.assertIn(".agents/index/", prot_post)
+        self.assertEqual(len(scripts_post), 8)
+        self.assertNotIn("fts5_index.py", scripts_post)
+
+        src = self._source_with_cache_litter()
+        idx_dir = src / ".agents/index"
+        idx_dir.mkdir(parents=True, exist_ok=True)
+        (idx_dir / "vault-fts5.sqlite").write_bytes(b"SQLite format 3\x00dummy")
+        (idx_dir / "owner-private-fts5.sqlite").write_bytes(b"SQLite format 3\x00priv")
+        (idx_dir / "owner-private-paths.json").write_text("[]\n", encoding="utf-8")
+
+        child = self.temp_dir / "child-no-index-leak"
+        ok, msg = spawn_vault.spawn_vault(child, "child-no-index-leak", vault_source=src, today="2026-12-29")
+        self.assertTrue(ok, msg)
+        self.assertFalse((child / ".agents/index").exists(), ".agents/index must never be copied into spawned child")
+        self.assertEqual([], list(child.rglob("*.sqlite*")))
+        self.assertFalse((child / "scripts/fts5_index.py").exists())
+        meta = json.loads((child / ".agents/carik-release.json").read_text(encoding="utf-8"))
+        self.assertIn(".agents/index/", meta["protected_user_paths"])
+        self.assertIn("/.agents/index/", (child / ".gitignore").read_text(encoding="utf-8").splitlines())
 
 
 if __name__ == "__main__":

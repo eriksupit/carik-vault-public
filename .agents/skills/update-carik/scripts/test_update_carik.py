@@ -100,8 +100,8 @@ class UpdateCarikTest(unittest.TestCase):
         installed = target / update_carik.META
         legacy_target(target)
         previous = json.loads(installed.read_bytes())
-        patch = int(previous.get('release_version', '0.9.0').split('.')[-1]) + 1
-        incoming = f'0.9.{patch}'
+        major, minor, patch = (int(x) for x in previous.get("release_version", "0.9.0").split("."))
+        incoming = f"{major}.{minor}.{patch + 1}"
         identity = (source,target)
         if not hasattr(self,'releases'):
             self.releases={}
@@ -3610,6 +3610,188 @@ class UpdateCarikTest(unittest.TestCase):
             self.assertEqual(chk["files_checked"], 11, (label, chk))
             self.assertEqual(chk["class_c_count"], 0, (label, chk))
             self.assertEqual(chk["class_b_count"], 0, (label, chk))
+
+    def test_debt_0012_index_protected_user_paths_and_preservation(self) -> None:
+        sterile_path = Path(__file__).resolve().parents[4] / "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py"
+        spec = importlib.util.spec_from_file_location("sterile_update_carik_d12", sterile_path)
+        sterile = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sterile)
+
+        self.assertIn(".agents/index/", update_carik.DEFAULT_PROTECTED_USER_PATHS)
+        self.assertIn(".agents/index/", update_carik.APP_BUILD_PROTECTED_USER_PATHS)
+        self.assertIn(".agents/index/", sterile.DEFAULT_PROTECTED_USER_PATHS)
+
+        for name, module in (("factory", update_carik), ("sterile", sterile)):
+            with self.subTest(updater=name), mock.patch.object(update_carik, "run_update", module.run_update):
+                target = self.root / f"idx-preserve-{name}"
+                write(target / "AGENTS.md", "AGENTS v1\n")
+                write(target / update_carik.META, json.dumps(dict(
+                    schema_version=1,
+                    profile="public",
+                    upstream_skills=["alpha"],
+                    upstream_owned_paths=["AGENTS.md", "scripts/", update_carik.META, ".agents/index/"],
+                )))
+                idx_bytes = b"SQLite format 3\x00owner-index-bytes"
+                (target / ".agents/index").mkdir(parents=True, exist_ok=True)
+                (target / ".agents/index/vault-fts5.sqlite").write_bytes(idx_bytes)
+                rel1 = self.make_release(f"idx-{name}-1", "AGENTS v2\n", owned_extra=[".agents/index/"], ship_extra=False)
+                r1 = self.checked_update(target, rel1, False, None, True)
+                self.assertEqual(r1["status"], "applied", r1)
+                rel2 = self.make_release(f"idx-{name}-2", "AGENTS v3\n", owned_extra=[".agents/index/"], ship_extra=False)
+                write(rel2 / ".agents/index/vault-fts5.sqlite", "overwritten-by-upstream")
+                meta = json.loads((rel2 / update_carik.META).read_text(encoding="utf-8"))
+                write(rel2 / update_carik.META, json.dumps(dict(meta, protected_user_paths=[])))
+                r2 = self.checked_update(target, rel2, False, None, True)
+                self.assertEqual(r2["status"], "applied", r2)
+                self.assertEqual((target / ".agents/index/vault-fts5.sqlite").read_bytes(), idx_bytes)
+
+    def test_debt_0012_0913_to_1_0_0_public_and_app_build_upgrade_parity(self) -> None:
+        repo_root = Path(__file__).resolve().parents[4]
+        if not shutil.which("git") or subprocess.run(
+            ["git", "cat-file", "-e", "e383647^{commit}"], cwd=repo_root, capture_output=True
+        ).returncode:
+            self.skipTest("0.9.13 -> 1.0.0 parity test requires commit e383647")
+
+        seeded_text = {
+            ".agents/ontology/workspace/memory/local.yaml": "schema_version: 1\ndomain: memory\nscope: ws\nentities: []\n",
+            ".agents/ontology/private/owner.yaml": "schema_version: 1\ndomain: owner\nscope: owner\nentities: []\n",
+            "PERSONA-PEMILIK.md": "# Persona Pemilik 1.0.0\n",
+            ".agents/harness/local.md": "# Local Harness 1.0.0\n",
+        }
+        seeded_idx_bytes = b"SQLite format 3\x00owner-local-index-bytes"
+
+        # 1. Public 0.9.13 (immutable e383647 ZIP) -> 1.0.0 (rebuilt ZIP) single-hop upgrade
+        pub_0913_zip = subprocess.check_output(
+            ["git", "show", "e383647:work/build/carik-vault-release.zip"], cwd=repo_root
+        )
+        pub_child = self.root / "pub-0913-to-100"
+        with zipfile.ZipFile(io.BytesIO(pub_0913_zip)) as zf:
+            zf.extractall(pub_child)
+        pub_vault = pub_child / "carik-vault"
+        for rel, body in seeded_text.items():
+            write(pub_vault / rel, body)
+        (pub_vault / ".agents/index").mkdir(parents=True, exist_ok=True)
+        (pub_vault / ".agents/index/vault-fts5.sqlite").write_bytes(seeded_idx_bytes)
+
+        rel_100_zip = repo_root / "work/build/carik-vault-release.zip"
+        pub_upd = pub_vault / ".agents/skills/update-carik/scripts/update_carik.py"
+        p_prev = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(pub_upd), "--target", str(pub_vault), "--source", str(rel_100_zip)],
+                cwd=pub_vault,
+                text=True,
+            )
+        )
+        self.assertEqual(p_prev["status"], "dry-run", p_prev)
+        self.assertEqual(p_prev["compatibility_status"], "upgrade", p_prev)
+        p_app = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(pub_upd), "--target", str(pub_vault), "--source", str(rel_100_zip), "--apply", "--plan-digest", p_prev["plan_digest"]],
+                cwd=pub_vault,
+                text=True,
+            )
+        )
+        self.assertEqual(p_app["status"], "applied", p_app)
+        self.assertEqual(p_app["post_version"], "1.0.0", p_app)
+        pub_meta = json.loads((pub_vault / ".agents/carik-release.json").read_text(encoding="utf-8"))
+        self.assertIn(".agents/index/", pub_meta["protected_user_paths"])
+        self.assertIn(".agents/index/", (pub_vault / ".agents/skills/backup-drive/SKILL.md").read_text(encoding="utf-8"))
+        self.assertIn("owner-private-fts5.sqlite*", (pub_vault / ".agents/ontology/README.md").read_text(encoding="utf-8"))
+        for rel, body in seeded_text.items():
+            self.assertEqual((pub_vault / rel).read_text(encoding="utf-8"), body, rel)
+        self.assertEqual((pub_vault / ".agents/index/vault-fts5.sqlite").read_bytes(), seeded_idx_bytes)
+        p_chk = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(repo_root / "scripts/ontology_check.py"), "--vault", str(pub_vault), "--mode", "child", "--json"],
+                cwd=pub_vault,
+                text=True,
+            )
+        )
+        self.assertEqual(p_chk["class_c_count"], 0, p_chk)
+        self.assertEqual(p_chk["class_b_count"], 0, p_chk)
+        p_rep = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(pub_upd), "--target", str(pub_vault), "--source", str(rel_100_zip)],
+                cwd=pub_vault,
+                text=True,
+            )
+        )
+        self.assertEqual(p_rep["compatibility_status"], "idempotent-repair", p_rep)
+        self.assertEqual(p_rep["added"], [], p_rep)
+        self.assertEqual(p_rep["updated"], [], p_rep)
+
+        # 2. app-build 0.9.13 (git archive e383647) -> 1.0.0 canonical Step-1 clean factory export
+        src_0913 = self.root / "factory-0913-base"
+        archive_0913 = subprocess.check_output(["git", "archive", "--format=zip", "e383647"], cwd=repo_root)
+        with zipfile.ZipFile(io.BytesIO(archive_0913)) as zf:
+            zf.extractall(src_0913)
+        app_child = self.root / "app-0913-to-100"
+        subprocess.run(
+            [sys.executable, "-B", str(src_0913 / "scripts/spawn_vault.py"), "--target", str(app_child), "--source", str(src_0913), "--allow-external"],
+            cwd=src_0913,
+            check=True,
+            capture_output=True,
+        )
+        for rel, body in seeded_text.items():
+            write(app_child / rel, body)
+        (app_child / ".agents/index").mkdir(parents=True, exist_ok=True)
+        (app_child / ".agents/index/vault-fts5.sqlite").write_bytes(seeded_idx_bytes)
+
+        src_100 = self.vendor_source()
+        fresh_100 = self.root / "fresh-100-ref"
+        subprocess.run(
+            [sys.executable, "-B", str(src_100 / "scripts/spawn_vault.py"), "--target", str(fresh_100), "--source", str(src_100), "--allow-external"],
+            cwd=src_100,
+            check=True,
+            capture_output=True,
+        )
+        fresh_100_digest = json.loads((fresh_100 / ".agents/carik-release.json").read_text(encoding="utf-8"))["release_digest"]
+
+        fac_upd = src_100 / ".agents/skills/update-carik/scripts/update_carik.py"
+        a_prev = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(fac_upd), "--target", str(app_child), "--source", str(src_100)],
+                cwd=src_100,
+                text=True,
+            )
+        )
+        self.assertEqual(a_prev["status"], "dry-run", a_prev)
+        self.assertEqual(a_prev["compatibility_status"], "upgrade", a_prev)
+        a_app = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(fac_upd), "--target", str(app_child), "--source", str(src_100), "--apply", "--plan-digest", a_prev["plan_digest"]],
+                cwd=src_100,
+                text=True,
+            )
+        )
+        self.assertEqual(a_app["status"], "applied", a_app)
+        self.assertEqual(a_app["post_version"], "1.0.0", a_app)
+        app_meta = json.loads((app_child / ".agents/carik-release.json").read_text(encoding="utf-8"))
+        self.assertEqual(app_meta["release_digest"], fresh_100_digest)
+        self.assertIn(".agents/index/", app_meta["protected_user_paths"])
+        self.assertFalse((app_child / "scripts/fts5_index.py").exists())
+        for rel, body in seeded_text.items():
+            self.assertEqual((app_child / rel).read_text(encoding="utf-8"), body, rel)
+        self.assertEqual((app_child / ".agents/index/vault-fts5.sqlite").read_bytes(), seeded_idx_bytes)
+        a_chk = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(app_child / "scripts/ontology_check.py"), "--vault", str(app_child), "--mode", "child", "--json"],
+                cwd=app_child,
+                text=True,
+            )
+        )
+        self.assertEqual(a_chk["class_c_count"], 0, a_chk)
+        self.assertEqual(a_chk["class_b_count"], 0, a_chk)
+        a_rep = json.loads(
+            subprocess.check_output(
+                [sys.executable, "-B", str(fac_upd), "--target", str(app_child), "--source", str(src_100)],
+                cwd=src_100,
+                text=True,
+            )
+        )
+        self.assertEqual(a_rep["compatibility_status"], "idempotent-repair", a_rep)
+        self.assertEqual(a_rep["added"], [], a_rep)
+        self.assertEqual(a_rep["updated"], [], a_rep)
 
 
 if __name__ == "__main__":
