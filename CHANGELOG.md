@@ -18,6 +18,20 @@ This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored 
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-29
+
+- **Baseline:** `main` @ `8593381` (`1.0.0`, Wave C milestone).
+- **Affected profiles:** `app-build`, `public`.
+- **Changes:**
+  - Enabled on-request availability of `restate-goal` in Software Engineering (`app-build`) alongside Knowledge Work (`public`) under Gate 2 Option A (`DEBT-0023`):
+    - Added `"app-build"` profile membership to `harness_owned.restate-goal.profiles` in `.agents/skills/manifest.json` (`["carik", "app-build"]`) and `sys:skills:skill:restate-goal.profiles` in `.agents/ontology/system/skills/catalog.yaml` (`[factory, app-build, public]`), keeping `.agents/skills/restate-goal/SKILL.md` verbatim untouched (166-char `description`, explicit non-execution guard, 100% Python-free) and `profiles/app-build/vendor/` (`in-your-own-words`, `interrogate`, `manifest.json`) untouched.
+    - Updated two-track skill counts (`44 -> 45` Carik skills; `107 -> 108` total `app-build` skills) and on-request coexistence documentation in `AGENTS.md`, `profiles/app-build/templates/AGENTS.md`, and `.agents/ontology/README.md` with zero always-on activation hooks or mandatory governance inclusion.
+    - Added deterministic Layer A 34-pair offline acceptance suite (`scripts/test_debt_0023_restate_goal_acceptance.py`) covering all `2 profiles × 17 ontology interfaces`, `public` ZIP and Cowork plugin 11-token sterility, `app-build` 108-skill spawn/clean-room 8-gram/upgrade parity, Claude `.claude/skills/` automated and `unverified-manual` projection, negative no-always-on structural guards with seeded control, and 100% Python-free proof, paired with the Layer B live host probe checklist (uninstalled hosts stay honestly `verified: "unknown"`).
+    - Rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `1.0.1` with identical `ZIP_SHA256` across Python `3.14.4` and `/usr/bin/python3` `3.9.6` so the projected `public` `skills/catalog.yaml` reflects `profiles: [factory, app-build, public]`.
+- **Compatibility / Migration:**
+  - **Existing `1.0.0` `public` child vaults:** Upgrade cleanly to `1.0.1` in one single hop via `update_carik.py`, updating `.agents/ontology/system/skills/catalog.yaml` without `same-version-conflict` while preserving owner files, `.agents/index/`, and workspace/private ontology records.
+  - **Existing `1.0.0` `app-build` child vaults:** Upgrade cleanly to `1.0.1` in one single hop via `update_carik.py`, adding `.agents/skills/restate-goal/SKILL.md` (unless listed in `.agents/update-protect.txt`), updating `.agents/ontology/README.md` and `.agents/ontology/system/skills/catalog.yaml`, and keeping vendored `in-your-own-words` intact.
+
 ## [1.0.0] - 2026-12-29
 
 - **Baseline:** `main` @ `e383647` (`0.9.13`, `DEBT-0011` Stages 4–8 Workspace and Private Ontology).

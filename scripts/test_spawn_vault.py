@@ -84,7 +84,8 @@ class TestSpawnVault(unittest.TestCase):
             self.assertEqual(meta['release_version'], json.loads(
                 (source / 'work/build/carik-manifest.json').read_bytes())['release_version'])
             self.assertRegex(meta['release_digest'], '^[a-f0-9]{64}$')
-            self.assertEqual(len(meta['upstream_skills']), 107)
+            self.assertEqual(len(meta['upstream_skills']), 108)
+            self.assertIn('restate-goal', meta['upstream_skills'])
             self.assertEqual(len(meta['vendor_skill_digests']), 63)
             self.assertNotIn('release_zip_url', meta)
             records.append(meta['release_digest'])
@@ -437,12 +438,13 @@ class TestSpawnVault(unittest.TestCase):
         policy_data = json.loads((target / ".agents" / "policy.json").read_text(encoding="utf-8"))
         self.assertEqual(policy_data.get("evidence_bearing"), [])
 
-        # 4. AGENTS.md is self-contained with 107 local skills and 5 operational invariants
+        # 4. AGENTS.md is self-contained with 108 local skills and 5 operational invariants
         agents_text = (target / "AGENTS.md").read_text(encoding="utf-8")
         for leaked in ("CORE_GOVERNANCE", "hatta", "vault-orientation", "summary-first-gate.py", "skill-gate.py"):
             self.assertNotIn(leaked.lower(), agents_text.lower(), f"AGENTS.md leaked forbidden string: {leaked}")
         child_skills = {p.parent.name for p in (target / ".agents" / "skills").glob("*/SKILL.md")}
-        self.assertEqual(107, len(child_skills))
+        self.assertEqual(108, len(child_skills))
+        self.assertIn("restate-goal", child_skills)
         self.assertIn("skill-eval", child_skills)
         self.assertTrue((target / ".agents" / "skills" / "skill-eval" / "SKILL.md").is_file())
         self.assertIn("subagents-management", child_skills)
@@ -563,12 +565,13 @@ class TestSpawnVault(unittest.TestCase):
             p.parent.name
             for p in (target / ".agents" / "skills").glob("*/SKILL.md")
         }
-        self.assertEqual(len(spawned_skills), 107)
+        self.assertEqual(len(spawned_skills), 108)
 
         self.assertEqual(actual_skills - spawned_skills, set(
-            'plain-language restate-goal catch-up reframe-problem sharpen-brief test-premise'.split()))
+            'plain-language catch-up reframe-problem sharpen-brief test-premise'.split()))
         self.assertFalse((target / 'profiles/app-build/vendor').exists())
         self.assertIn('carik-guided-goal', spawned_skills)
+        self.assertIn('restate-goal', spawned_skills)
         manifests = (
             ("source manifest.json", VAULT_ROOT / ".agents" / "skills" / "manifest.json", actual_skills),
             ("spawned manifest.json", target / ".agents" / "skills" / "manifest.json", spawned_skills),
@@ -642,8 +645,9 @@ class TestSpawnVault(unittest.TestCase):
 
         root_skills = canonical_skills(VAULT_ROOT)
         child_skills = {p.parent.name for p in (target / ".agents/skills").glob("*/SKILL.md")}
-        self.assertEqual(107, len(child_skills))
-        self.assertEqual(len(root_skills & child_skills), 44)
+        self.assertEqual(108, len(child_skills))
+        self.assertEqual(len(root_skills & child_skills), 45)
+        self.assertIn("restate-goal", child_skills)
 
         litter = [str(p.relative_to(target)) for p in target.rglob("*") if p.name in ("__pycache__", ".DS_Store") or p.suffix == ".pyc"]
         self.assertEqual([], litter)
@@ -691,7 +695,7 @@ class TestSpawnVault(unittest.TestCase):
                 self.assertEqual({p.name for p in (child / 'scripts').iterdir()},
                                  set(spawn_vault.APP_BUILD_CHILD_RUNTIME_SCRIPTS))
                 self.assertEqual([], [str(p) for p in child.rglob('*') if p.is_symlink()])
-                self.assertEqual(107, len(canonical_skills(child)))
+                self.assertEqual(108, len(canonical_skills(child)))
                 self.assertEqual(meta['release_digest'], prior['release_digest'],
                                  'factory-only checks and scripts must not change the child release identity')
         for rule in ('.agents/hooks/checks/', '.agents/approvals/', 'writing-style/'):
@@ -765,7 +769,8 @@ class TestSpawnVault(unittest.TestCase):
         self.assertTrue(rel_meta_path.is_file())
         rel_meta = json.loads(rel_meta_path.read_text(encoding="utf-8"))
         self.assertEqual(rel_meta["profile"], "app-build")
-        self.assertEqual(len(rel_meta["upstream_skills"]), 107)
+        self.assertEqual(len(rel_meta["upstream_skills"]), 108)
+        self.assertIn("restate-goal", rel_meta["upstream_skills"])
         self.assertIn("skill-eval", rel_meta["upstream_skills"])
         self.assertIn("owner-persona", rel_meta["upstream_skills"])
         self.assertIn("debt", rel_meta["upstream_skills"])

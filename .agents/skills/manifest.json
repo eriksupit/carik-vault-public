@@ -87,7 +87,10 @@
       "category": "knowledge-work",
       "generated": "profile",
       "live_data": [],
-      "profiles": ["carik"],
+      "profiles": [
+        "carik",
+        "app-build"
+      ],
       "publish_user": false
     },
     "sharpen-brief": {

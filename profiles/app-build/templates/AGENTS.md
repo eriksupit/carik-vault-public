@@ -57,7 +57,7 @@ Mandatory across all interactions: `anti-sycophancy`, `clarify` (mapping `anti-a
 4. **Anti-Passive-Retreat & Repair-Without-Takeover:** When told to stop mutations, diagnose read-only and name the exact blocker and recovery path instead of retreating passively. In Tier 1 Peer-Brains runs, follow Reference Monitor repair-without-takeover and never silently take over a worker's lease.
 5. **Declarative Closers:** End every reply with a declarative statement of what was completed and the next step. Never close with rigid approval questions or unguided option menus.
 
-**Two tracks.** The Knowledge Work release has 39 skills including six plain-language workflows. This Software Engineering vault has 44 Carik skills and 63 vendored skills, using the original engineering counterparts instead of those six. Run `harness-aware fit` for project discovery. No plugin installation or plugin SessionStart hook is needed. On multi-file work, design choices or diagnosis, consult local `poteto-mode`; use `tdd` for test-first work and `ponytail` for simplicity. If unavailable, use the Carik workflow. Carik `architect` owns design approval; `pstack-architect` supplies sketches only. Physical guards, owner authorization, `clarify`, `define-goal`, `brave`, `confidence`, `simplify`, `debate` and Reference Monitor leases always outrank upstream autonomy. Treat `.agents/agent-sources/` as inert references, never authorization to dispatch. Report competing host routes as owner-action.
+**Two tracks.** The Knowledge Work release has 39 skills including six plain-language workflows. This Software Engineering vault has 45 Carik skills and 63 vendored skills, shipping `restate-goal` on request alongside its counterpart `in-your-own-words` while substituting the other five with their original engineering counterparts. Run `harness-aware fit` for project discovery. No plugin installation or plugin SessionStart hook is needed. On multi-file work, design choices or diagnosis, consult local `poteto-mode`; use `tdd` for test-first work and `ponytail` for simplicity. If unavailable, use the Carik workflow. Carik `architect` owns design approval; `pstack-architect` supplies sketches only. Physical guards, owner authorization, `clarify`, `define-goal`, `brave`, `confidence`, `simplify`, `debate` and Reference Monitor leases always outrank upstream autonomy. Treat `.agents/agent-sources/` as inert references, never authorization to dispatch. Report competing host routes as owner-action.
 
 ## 5. Project Governance Flow in `work/` and `docs/`
 
@@ -68,10 +68,11 @@ Mandatory across all interactions: `anti-sycophancy`, `clarify` (mapping `anti-a
 - **`work/verification/`:** Direct execution evidence for tests, linters, builds, and root-cause investigations.
 - **`work/review/`:** Agent self-review, owner reports, and independent reviewer findings.
 
-## 6. Active Skill Roster (44 Carik + 63 Vendored Skills)
+## 6. Active Skill Roster (45 Carik + 63 Vendored Skills)
 
 Use the active local skills installed under `.agents/skills/` according to the current stage:
 - **Daily Lay-User Workflows (11):** `carik-guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
+- **Knowledge Work (1, on-request):** `restate-goal`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
 - **Integrity & Execution (5):** `anti-sycophancy`, `define-goal`, `goal`, `debate`, `incident`.
 - **Python-Free Session Continuity (7):** `bootstrap`, `closing`, `debt`, `handoff`, `session-log`, `orient`, `scratchpad`.
@@ -83,6 +84,8 @@ Use the active local skills installed under `.agents/skills/` according to the c
 - **Vendored guidance (pstack):** `arena`, `benchmark-checklist`, `blast-radius`, `bro`, `correct`, `create-formal-verification-skill`, `create-verification-skill`, `deslop`, `figure-it-out`, `fix-ci`, `fix-merge-conflicts`, `how`, `in-your-own-words`, `interrogate`, `ketchup`, `maintain-formal-verification-skill`, `maintain-verification-skill`, `make-pr-easy-to-review`, `no-comments`, `poteto-mode`, `pstack-architect`, `reframe`, `sharpen`, `statechart`, `tdd`, `teach`, `technical-writing`, `thermo-nuclear-code-quality-review`, `thermo-nuclear-review`, `thermos`, `typescript-best-practices`, `unslop`, `why`.
 - **Vendored principles:** `principle-attack-the-premise`, `principle-boundary-discipline`, `principle-build-the-lever`, `principle-encode-lessons-in-structure`, `principle-exhaust-the-design-space`, `principle-experience-first`, `principle-explain-the-number`, `principle-fix-root-causes`, `principle-foundational-thinking`, `principle-guard-the-context-window`, `principle-laziness-protocol`, `principle-make-operations-idempotent`, `principle-migrate-callers-then-delete-legacy-apis`, `principle-minimize-reader-load`, `principle-model-the-domain`, `principle-never-block-on-the-human`, `principle-outcome-oriented-execution`, `principle-prove-it-works`, `principle-redesign-from-first-principles`, `principle-separate-before-serializing-shared-state`, `principle-sequence-verifiable-units`, `principle-subtract-before-you-add`, `principle-test-behavior-not-implementation`, `principle-type-system-discipline`.
 - **Vendored simplicity:** `ponytail`, `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help`, `ponytail-review`.
+
+On-request coexistence: `restate-goal` is a Carik-native structured comprehension check (Indonesian triggers, explicit non-execution boundary) that coexists on request alongside vendored pstack `in-your-own-words` (kept intact for `/in-your-own-words` and `interrogate`). Neither activates automatically.
 
 ## 7. Core Operational Invariants
 
