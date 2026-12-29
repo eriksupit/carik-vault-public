@@ -49,6 +49,7 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/ontology/private/",
     ".agents/harness/",
     ".obsidian/",
+    ".agents/index/",
 )
 
 SEED_IF_MISSING = ("SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md", ".agents/SOUL.md")

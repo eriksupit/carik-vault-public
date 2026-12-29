@@ -52,6 +52,7 @@ work/build/carik-claude-plugin.zip
 PERSONA-PEMILIK.md
 /.agents/ontology/private/
 /.agents/ontology/workspace/
+/.agents/index/
 backup-*.zip
 /.claude/skills/
 .pi/

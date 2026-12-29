@@ -20,6 +20,7 @@ Create a single clean `.zip` backup of the vault excluding Git history, secrets,
        -x '.git/*' '*/.git/*' '.env*' '*/.env*' \
           '*.pem' '*.key' '*.p12' '*id_rsa*' '*credential*' '*secret*' '*token*' \
           '.agents/allow-external' '.agents/sessions/runs/*' \
+          '.agents/index/*' '*/.agents/index/*' \
           'generated_images/*' '*/generated_images/*' \
           '*/__pycache__/*' '__pycache__/*' '*/node_modules/*' 'node_modules/*' \
           '*/.venv/*' '.venv/*' '*.pyc' '*.DS_Store' \
@@ -30,7 +31,7 @@ Create a single clean `.zip` backup of the vault excluding Git history, secrets,
      tar.exe -a -cf "work/archive/<archive>.zip" --exclude=.git --exclude=".env*" `
        --exclude="*.pem" --exclude="*.key" --exclude="*.p12" --exclude="*id_rsa*" `
        --exclude="*credential*" --exclude="*secret*" --exclude="*token*" `
-       --exclude=".agents/allow-external" --exclude=".agents/sessions/runs" --exclude="generated_images" --exclude=__pycache__ --exclude=node_modules `
+       --exclude=".agents/allow-external" --exclude=".agents/sessions/runs" --exclude=".agents/index" --exclude="generated_images" --exclude=__pycache__ --exclude=node_modules `
        --exclude=.venv --exclude="*.pyc" --exclude=".DS_Store" --exclude="work/archive" .
      ```
    - *Slug exclusion caveat:* Because `*token*`, `*secret*`, and `*credential*` globs exclude matching filenames, verify that no intended retained media file under `generated-media/` was silently skipped.
@@ -56,7 +57,7 @@ Create a single clean `.zip` backup of the vault excluding Git history, secrets,
    ```
 2. Zero forbidden files inside the archive (must produce empty output):
    ```bash
-   unzip -Z1 "work/archive/<archive>.zip" | grep -nE '(^|/)\.git/|(^|/)\.env|\.pem$|\.key$|\.p12$|id_rsa|credential|secret|token|allow-external|\.agents/sessions/runs/|(^|/)generated_images/|__pycache__/|node_modules/|\.venv/'
+   unzip -Z1 "work/archive/<archive>.zip" | grep -nE '(^|/)\.git/|(^|/)\.env|\.pem$|\.key$|\.p12$|id_rsa|credential|secret|token|allow-external|\.agents/sessions/runs/|\.agents/index/|(^|/)generated_images/|__pycache__/|node_modules/|\.venv/'
    ```
    On Windows, replace `unzip -Z1` with `tar.exe -tf`. Also compare `generated-media/` file counts against `unzip -Z1 "work/archive/<archive>.zip" | grep 'generated-media/'` to confirm no intended media file was silently dropped.
 3. Path A: `ls -l "<drive-folder>/<archive>.zip"` matches the vault archive size.

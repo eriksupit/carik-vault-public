@@ -420,7 +420,7 @@ class TestAssembleCarik(unittest.TestCase):
         ignored = (TARGET / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn(".agents/sessions/workers/", ignored)
         self.assertIn(".DS_Store", ignored)
-        for rule in (".agents/approvals/", ".agents/.update.lock", ".agents/.update-in-progress.json", "/.agents/ontology/private/"):
+        for rule in (".agents/approvals/", ".agents/.update.lock", ".agents/.update-in-progress.json", "/.agents/ontology/private/", "/.agents/index/"):
             self.assertIn(rule, ignored)
 
         law = (TARGET / "CREATIVE-LAW.md").read_text(encoding="utf-8")
@@ -449,6 +449,7 @@ class TestAssembleCarik(unittest.TestCase):
             ".agents/ontology/workspace/",
             ".agents/ontology/private/",
             ".agents/harness/",
+            ".agents/index/",
         ):
             self.assertIn(rule, meta["protected_user_paths"])
         self.assertTrue((TARGET / ".agents" / "SOUL.md").is_file(), "Missing assembled .agents/SOUL.md")
@@ -889,6 +890,7 @@ class TestAssembleCarik(unittest.TestCase):
                     '.agents/ontology/workspace/',
                     '.agents/ontology/private/',
                     '.agents/harness/',
+                    '.agents/index/',
                 )
             ]
             meta['upstream_owned_paths'] = [
@@ -1070,6 +1072,19 @@ class TestAssembleCarik(unittest.TestCase):
                 self.assertIn(name, members)
                 self.assertEqual(zf.read('carik-vault/' + name), (ROOT / src_rel).read_bytes(), name)
                 members[name] = pre_change_digest
+            # Wave C DEBT-0012 (release 1.0.0) adds defensive .agents/index/ backup exclusions to
+            # sterile backup-drive/SKILL.md. Restore its immutable 0.9.13 pre-change digest so the
+            # full-archive pin still proves zero unexpected drift across all other members.
+            debt_0012_index_hygiene = {
+                '.agents/skills/backup-drive/SKILL.md': (
+                    'work/build/carik-source/.agents/skills/backup-drive/SKILL.md',
+                    'da6dfbf378e8ad26a36565783cff6049dbce2298e37ff177e9572e684435052e',
+                ),
+            }
+            for name, (src_rel, pre_change_digest) in debt_0012_index_hygiene.items():
+                self.assertIn(name, members)
+                self.assertEqual(zf.read('carik-vault/' + name), (ROOT / src_rel).read_bytes(), name)
+                members[name] = pre_change_digest
             self.assertEqual(['.agents/hooks/checks/'], [n for n in members if n.startswith('.agents/hooks/checks')],
                              'factory incident checks never ship; only the empty owner check store does')
             self.assertEqual(members.pop('.agents/hooks/checks/'), hashlib.sha256(b'').hexdigest())
@@ -1236,13 +1251,18 @@ class TestAssembleCarik(unittest.TestCase):
                 (ROOT / "work/build/carik-source/.agents/ontology/README.md").read_bytes(),
             )
             self.assertNotIn("carik-vault/.agents/ontology/system/skills/retired.yaml", names)
-            for bad_prefix in ("carik-vault/.agents/ontology/private/", "carik-vault/.agents/ontology/workspace/"):
+            for bad_prefix in (
+                "carik-vault/.agents/ontology/private/",
+                "carik-vault/.agents/ontology/workspace/",
+                "carik-vault/.agents/index/",
+            ):
                 self.assertEqual([], [n for n in names if n.casefold().startswith(bad_prefix)])
+            self.assertEqual([], [n for n in names if ".sqlite" in n.casefold() or "fts5_index" in n.casefold()])
 
             meta = json.loads(zf.read("carik-vault/.agents/carik-release.json").decode("utf-8"))
             self.assertIn(".agents/ontology/README.md", meta["upstream_owned_paths"])
             self.assertIn(".agents/ontology/system/", meta["upstream_owned_paths"])
-            for prot in (".agents/ontology/workspace/", ".agents/ontology/private/", ".agents/harness/"):
+            for prot in (".agents/ontology/workspace/", ".agents/ontology/private/", ".agents/harness/", ".agents/index/"):
                 self.assertIn(prot, meta["protected_user_paths"])
 
             with tempfile.TemporaryDirectory() as tmp:
@@ -1363,6 +1383,26 @@ class TestAssembleCarik(unittest.TestCase):
                     for trig in rec.get("triggers", []):
                         self.assertIn(trig, shipped_desc, f"Shipped trigger mismatch for {slug}: {trig!r}")
                         self.assertIn(trig, factory_desc, f"Factory trigger mismatch for {slug}: {trig!r}")
+
+    def test_verify_zip_rejects_index_cache_leak(self) -> None:
+        ac = self._import_assembler()
+        for seeded_rel in (
+            ".agents/index/vault-fts5.sqlite",
+            ".agents/index/owner-private-fts5.sqlite",
+            ".agents/Index/owner-private-paths.json",
+        ):
+            with self.subTest(seeded=seeded_rel):
+                with tempfile.TemporaryDirectory() as tmp:
+                    tmp_p = Path(tmp)
+                    stage = tmp_p / "stage"
+                    stage.mkdir()
+                    seeded = stage / seeded_rel
+                    seeded.parent.mkdir(parents=True, exist_ok=True)
+                    seeded.write_bytes(b"SQLite format 3\x00leak")
+                    zip_p = tmp_p / "leak.zip"
+                    ac._build_deterministic_zip(stage, zip_p, "carik-vault", (2026, 12, 2, 0, 0, 0))
+                    with self.assertRaisesRegex(ValueError, "index"):
+                        ac._verify_zip(zip_p, stage, "carik-vault")
 
 
 class TestSpawnVaultPersonaProtection(unittest.TestCase):

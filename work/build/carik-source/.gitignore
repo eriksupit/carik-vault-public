@@ -6,6 +6,7 @@
 .agents/sessions/workers/
 PERSONA-PEMILIK.md
 /.agents/ontology/private/
+/.agents/index/
 backup-*.zip
 
 # Runtime generated-media cache and retained media binaries (keep .md provenance notes tracked)

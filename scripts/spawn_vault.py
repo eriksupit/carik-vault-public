@@ -37,11 +37,17 @@ _BASE_COPY_IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", 
 
 
 def COPY_IGNORE(directory: str, names: list[str]) -> set[str]:
-    """Ignore caches, OS metadata, private backups, and PERSONA-PEMILIK.md (any casing)."""
+    """Ignore caches, OS metadata, private backups, local index caches, and PERSONA-PEMILIK.md (any casing)."""
     ignored = set(_BASE_COPY_IGNORE(directory, names))
+    parent_is_agents = Path(directory).name.casefold() == ".agents"
     for name in names:
         lower = name.lower()
-        if lower == "persona-pemilik.md" or (lower.startswith("backup-") and lower.endswith(".zip")):
+        if (
+            lower == "persona-pemilik.md"
+            or (lower.startswith("backup-") and lower.endswith(".zip"))
+            or (parent_is_agents and lower == "index")
+            or lower.startswith(("vault-fts5.sqlite", "owner-private-fts5.sqlite", "owner-private-paths.json"))
+        ):
             ignored.add(name)
     return ignored
 
@@ -676,6 +682,7 @@ def _app_build_policy_lists() -> tuple[list[str], list[str], tuple[str, ...]]:
         ".agents/ontology/workspace/",
         ".agents/ontology/private/",
         ".agents/harness/",
+        ".agents/index/",
     ]
     return upstream, protected, APP_BUILD_CHILD_RUNTIME_SCRIPTS
 
@@ -1963,10 +1970,11 @@ def legacy_app_build_release_digests(
         runtime_scripts_override=LEGACY_PRE_0_9_10_RUNTIME_SCRIPTS,
     )
     current_upstream, current_protected, _ = _app_build_policy_lists()
+    pre_1_0_0_protected = [p for p in current_protected if p != ".agents/index/"]
     current_policy = dict(
         base_policy,
         upstream_owned_paths=current_upstream,
-        protected_user_paths=current_protected,
+        protected_user_paths=pre_1_0_0_protected,
     )
     legacy_0_9_10_unfiltered = profile_release_digest(
         root,
@@ -2039,7 +2047,7 @@ def profile_release_metadata(root, profile, manifest, digests, built_date):
             'raw-kb/', 'handoff/', 'docs/', '.agents/Memory.md', '.agents/memory/',
             '.agents/Context.md', '.agents/Lessons.md', '.agents/SOUL.md', '.agents/update-protect.txt',
             '.agents/Incidents.md', '.agents/archive/', '.agents/previews/', '.agents/sessions/',
-            '.agents/incidents/', '.agents/hooks/checks/', '.agents/approvals/', '.obsidian/']
+            '.agents/incidents/', '.agents/hooks/checks/', '.agents/approvals/', '.agents/index/', '.obsidian/']
     policy = dict(schema_version=1, release_version=version, profile=profile,
                   upstream_skills=sorted(manifest['harness_owned']), vendor_skill_digests=digests,
                   retired_skills=sorted(manifest.get('retired', [])),
@@ -2115,7 +2123,7 @@ def profile_release_digest(
         for path in base.rglob('*') if source.endswith('/') else [base]:
             rel = dest + path.relative_to(base).as_posix() if path != base else dest
             folded = rel.casefold()
-            if rel.startswith(vendor) or folded.startswith(('.agents/hooks/checks/', '.agents/approvals/')) or (
+            if rel.startswith(vendor) or folded.startswith(('.agents/hooks/checks/', '.agents/approvals/', '.agents/index/')) or (
                     rel.startswith('scripts/') and rel[len('scripts/'):] not in runtime_scripts):
                 continue
             if any(COPY_IGNORE('', [part]) or part in ('.git', 'openai.yaml') or part.endswith('.test.ts')
