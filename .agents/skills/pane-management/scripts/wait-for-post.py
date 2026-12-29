@@ -24,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from typing import Any, Callable
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
@@ -58,6 +59,21 @@ class ConfigError(ValueError):
 
 class OperationalError(RuntimeError):
     """Directory open/watch/read/topology failure (exit code 1)."""
+
+
+class _TerminatedBySignal(BaseException):
+    """Raised on SIGTERM so finally blocks run child and fd cleanup before exit 143."""
+
+
+def _sanitize_detail(exc: BaseException, max_len: int = 240) -> str:
+    raw = f"{type(exc).__name__}:{exc}"
+    cleaned = "".join(
+        " " if ch in ("\r", "\n", "\t")
+        else "" if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        else ch
+        for ch in raw
+    )
+    return " ".join(cleaned.split())[:max_len]
 
 
 class _SingleOptionAction(argparse.Action):
@@ -156,7 +172,6 @@ def _candidate_names(
     *,
     after_files: frozenset[str] | None,
     after_seq: int | None,
-    rejected: set[str],
 ) -> list[str]:
     """List eligible candidate `.json` basenames in deterministic order."""
     try:
@@ -167,7 +182,7 @@ def _candidate_names(
     if after_seq is not None:
         numbered: list[tuple[int, str]] = []
         for name in entries:
-            if name in rejected or name.startswith(".") or not DB.safe_token(name) or not name.endswith(".json"):
+            if name.startswith(".") or not DB.safe_token(name) or not name.endswith(".json"):
                 continue
             m = SEQ_FILENAME_RE.fullmatch(name)
             if not m:
@@ -183,7 +198,6 @@ def _candidate_names(
         name
         for name in entries
         if name not in after_files
-        and name not in rejected
         and not name.startswith(".")
         and DB.safe_token(name)
         and name.endswith(".json")
@@ -199,23 +213,62 @@ def _scan_posts(
     brain: str,
     after_files: frozenset[str] | None,
     after_seq: int | None,
-    rejected: set[str],
-) -> dict[str, Any] | None:
-    """Scan pinned posts_fd and return the first valid matching post event, or None."""
-    for name in _candidate_names(posts_fd, after_files=after_files, after_seq=after_seq, rejected=rejected):
+    pending_rejected: dict[str, float],
+    now: float,
+    reconcile_interval: float,
+) -> tuple[int, dict[str, Any]] | None:
+    """Scan pinned posts_fd and return the first valid post (0) or matured rejection (5)."""
+    candidates = _candidate_names(posts_fd, after_files=after_files, after_seq=after_seq)
+    candidate_set = set(candidates)
+    for stale in [k for k in pending_rejected if k not in candidate_set]:
+        del pending_rejected[stale]
+
+    matured_rejection: tuple[str, str, str] | None = None
+    for name in candidates:
+        failure_exc: BaseException | None = None
+        reason = ""
         try:
             post, digest = DB.read_post(posts_fd, name)
-            validate_post_shape(post)
-        except (OSError, ValueError, RecursionError):
-            rejected.add(name)
+        except FileNotFoundError:
+            pending_rejected.pop(name, None)
             continue
-        rel_path = (DB.RUNS / run_id / brain / "posts" / name).as_posix()
-        return {
-            "event": "post",
+        except (OSError, ValueError, RecursionError) as exc:
+            reason = "unreadable"
+            failure_exc = exc
+        else:
+            try:
+                validate_post_shape(post)
+            except (ValueError, RecursionError) as exc:
+                reason = "invalid_shape"
+                failure_exc = exc
+
+        if failure_exc is None:
+            pending_rejected.pop(name, None)
+            rel_path = (DB.RUNS / run_id / brain / "posts" / name).as_posix()
+            return 0, {
+                "event": "post",
+                "run": run_id,
+                "brain": brain,
+                "path": rel_path,
+                "sha256": digest,
+            }
+
+        first_failed = pending_rejected.get(name)
+        if first_failed is None:
+            pending_rejected[name] = now
+        elif (now - first_failed) >= reconcile_interval and matured_rejection is None:
+            matured_rejection = (name, reason, _sanitize_detail(failure_exc))
+
+    if matured_rejection is not None:
+        rej_name, rej_reason, rej_detail = matured_rejection
+        rel_path = (DB.RUNS / run_id / brain / "posts" / rej_name).as_posix()
+        return 5, {
+            "event": "post_rejected",
             "run": run_id,
             "brain": brain,
             "path": rel_path,
-            "sha256": digest,
+            "reason": rej_reason,
+            "detail": rej_detail,
         }
     return None
 
@@ -513,7 +566,7 @@ def wait_for_post(
     posts_fd, expected_dir_id = _open_posts_dir_fd(root, run_id, brain)
     kq = None
     idle_ctrl: _IdleProbeController | None = None
-    rejected: set[str] = set()
+    pending_rejected: dict[str, float] = {}
 
     try:
         # Register kernel vnode watcher BEFORE initial reconciliation to close subscription races.
@@ -544,16 +597,18 @@ def wait_for_post(
                 kq = None
 
         # Initial reconciliation catches posts written before waiter startup or kqueue registration.
-        hit = _scan_posts(
+        outcome = _scan_posts(
             posts_fd,
             run_id=run_id,
             brain=brain,
             after_files=after_files,
             after_seq=after_seq,
-            rejected=rejected,
+            pending_rejected=pending_rejected,
+            now=clock_fn(),
+            reconcile_interval=reconcile_interval,
         )
-        if hit is not None:
-            return 0, hit
+        if outcome is not None:
+            return outcome
 
         if detect_idle:
             idle_ctrl = _IdleProbeController(
@@ -575,11 +630,19 @@ def wait_for_post(
         )
 
         while True:
-            remaining = deadline - clock_fn()
+            now = clock_fn()
+            remaining = deadline - now
             if remaining <= 0:
                 break
 
             wait_s = min(reconcile_interval, remaining)
+            if pending_rejected:
+                next_grace = min(
+                    max(0.0, (first_ts + reconcile_interval) - now)
+                    for first_ts in pending_rejected.values()
+                )
+                wait_s = min(wait_s, next_grace)
+
             if kq is not None:
                 try:
                     events = kq.control(None, 8, wait_s)
@@ -592,30 +655,33 @@ def wait_for_post(
                 time.sleep(wait_s)
 
             _verify_posts_dir_identity(root, run_id, brain, posts_fd, expected_dir_id)
-            hit = _scan_posts(
+            outcome = _scan_posts(
                 posts_fd,
                 run_id=run_id,
                 brain=brain,
                 after_files=after_files,
                 after_seq=after_seq,
-                rejected=rejected,
+                pending_rejected=pending_rejected,
+                now=clock_fn(),
+                reconcile_interval=reconcile_interval,
             )
-            if hit is not None:
-                return 0, hit
+            if outcome is not None:
+                return outcome
 
             if idle_ctrl is not None and idle_ctrl.idle_triggered:
-                # Final post scan immediately before reporting idle; post wins if raced.
                 _verify_posts_dir_identity(root, run_id, brain, posts_fd, expected_dir_id)
-                hit = _scan_posts(
+                outcome = _scan_posts(
                     posts_fd,
                     run_id=run_id,
                     brain=brain,
                     after_files=after_files,
                     after_seq=after_seq,
-                    rejected=rejected,
+                    pending_rejected=pending_rejected,
+                    now=clock_fn(),
+                    reconcile_interval=reconcile_interval,
                 )
-                if hit is not None:
-                    return 0, hit
+                if outcome is not None:
+                    return outcome
                 return 3, {
                     "event": "idle_without_post",
                     "run": run_id,
@@ -623,18 +689,19 @@ def wait_for_post(
                     "pane_id": idle_ctrl.pane_id,
                 }
 
-        # Final reconciliation scan at timeout edge.
         _verify_posts_dir_identity(root, run_id, brain, posts_fd, expected_dir_id)
-        hit = _scan_posts(
+        outcome = _scan_posts(
             posts_fd,
             run_id=run_id,
             brain=brain,
             after_files=after_files,
             after_seq=after_seq,
-            rejected=rejected,
+            pending_rejected=pending_rejected,
+            now=clock_fn(),
+            reconcile_interval=reconcile_interval,
         )
-        if hit is not None:
-            return 0, hit
+        if outcome is not None:
+            return outcome
         return 4, {"event": "timeout", "run": run_id, "brain": brain}
     finally:
         if idle_ctrl is not None:
@@ -739,8 +806,13 @@ def main(argv: list[str] | None = None) -> int:
     def _handle_sigint(_signum, _frame):
         raise KeyboardInterrupt
 
-    prev_handler = signal.getsignal(signal.SIGINT)
+    def _handle_sigterm(_signum, _frame):
+        raise _TerminatedBySignal
+
+    prev_sigint = signal.getsignal(signal.SIGINT)
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
     signal.signal(signal.SIGINT, _handle_sigint)
+    signal.signal(signal.SIGTERM, _handle_sigterm)
     try:
         try:
             cfg = _parse_cli(argv)
@@ -763,8 +835,11 @@ def main(argv: list[str] | None = None) -> int:
         return rc
     except KeyboardInterrupt:
         return 130
+    except _TerminatedBySignal:
+        return 143
     finally:
-        signal.signal(signal.SIGINT, prev_handler)
+        signal.signal(signal.SIGINT, prev_sigint)
+        signal.signal(signal.SIGTERM, prev_sigterm)
 
 
 if __name__ == "__main__":

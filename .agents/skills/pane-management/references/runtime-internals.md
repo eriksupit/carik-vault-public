@@ -1,7 +1,7 @@
 ---
 title: Pane-Management Runtime Internals & Security Boundaries
 date: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-29
 type: reference
 status: active
 tags:
@@ -55,13 +55,22 @@ Reference-only technical details for `.agents/skills/pane-management/SKILL.md`. 
 
 ## 4. Waiter (`wait-for-post.py`) & Watchdog (`watchdog.py`) Internals
 
-- **`wait-for-post.py` mechanism & exit codes:** Uses macOS `select.kqueue` vnode notifications with a `0.5 s` bounded polling fallback and exits with one JSON line on stdout:
-  - `0` = `post`
-  - `3` = `idle_without_post`
-  - `4` = `timeout`
-  - `2` = CLI/config error
-  - `1` = operational error
-- **Atomic rename requirement:** Brains must write `.tmp` then rename into `.agents/sessions/runs/<run>/<brain>/posts/<name>.json`. A non-atomic in-place write can be read half-written, permanently rejecting that filename for the waiter invocation and resulting in a timeout instead of a post.
+- **`wait-for-post.py` mechanism & exit codes:** Uses macOS `select.kqueue` vnode notifications with a bounded `reconcile_interval` (`0.5 s` default) polling fallback and exits with one JSON line on stdout (or empty stdout on errors/signals):
+  - `0` = `post` (`{"event":"post","run":...,"brain":...,"path":...,"sha256":...}`)
+  - `3` = `idle_without_post` (`--detect-idle` observed `working` then sustained `idle` without a valid post)
+  - `4` = `timeout` (`--timeout` elapsed with no valid post or matured rejection)
+  - `5` = `post_rejected` (`{"event":"post_rejected","run":...,"brain":...,"path":...,"reason":"unreadable|invalid_shape","detail":"<Type>:<sanitized single-line message>"}`)
+  - `2` = CLI/config error (stderr, empty stdout)
+  - `1` = operational/topology error (stderr, empty stdout)
+  - `130` / `143` = clean termination via `SIGINT` (`130`) or `SIGTERM` (`143`) after running `finally:` teardown (`_IdleProbeController.stop()` child cleanup plus `kqueue` and `posts_fd` close, empty stdout)
+- **Atomic rename requirement & single grace re-read:** Brains must write `.tmp` then rename into `.agents/sessions/runs/<run>/<brain>/posts/<name>.json`. On the first unreadable or shape-invalid failure for an eligible `.json` candidate, `wait-for-post.py` records the observation and performs one bounded `reconcile_interval` (`0.5 s`) grace re-read via the pinned `posts_fd` to absorb brief non-atomic writes. If the second read succeeds, it returns exit `0`; if it still fails once `reconcile_interval` elapses (and no valid candidate won), it fails fast with exit `5` (`post_rejected`) and a sanitized single-line `detail` that never leaks raw `body` text. Priority is `0` (`post`) > `5` (`post_rejected`) > `3` (`idle_without_post`) > `4` (`timeout`); at the timeout edge, an unmatured failure first observed `< reconcile_interval` before `--timeout` expires returns exit `4` rather than firing prematurely. On exit `5`, the monitor inspects `reason`/`detail` (and broker status if needed), sends corrective feedback via `send-prompt.sh` instructing the peer to republish under a **NEW filename**, and re-arms a new waiter excluding the rejected filename.
+- **Non-blocking turn-yield & owner-interruption lifecycle (4 steps):**
+  1. Launch `doorbell-broker.py` once per run as a persistent background daemon (`is_daemon: true`) and never stop or restart it to answer owner messages.
+  2. Before each `send-prompt.sh`, capture the pre-dispatch post baseline and arm one independent `wait-for-post.py` per brain asynchronously as a non-daemon background task (`is_daemon: false`, e.g., `WaitMsBeforeAsync: 500` on Antigravity or `run_in_background: true` on Claude Code); never run `wait-for-post.py`, `doorbell-broker.py`, `watchdog.py`, or `monitor-daemon.py` synchronously in an interactive monitor turn or chain a waiter behind `&&`.
+  3. Perform an immediate turn yield as soon as `send-prompt.sh` exits `0` and all per-brain waiters are running in the background so incoming owner messages deliver immediately instead of queueing behind a blocking tool call.
+  4. Handle mid-wait owner interruptions non-destructively: reply directly to the owner without stopping `doorbell-broker.py` or killing healthy in-flight waiters (unless the owner explicitly cancels, pauses, or redirects the peer task), then yield immediately so pending reactive wakeups deliver.
+- **Host fallback rule (non-reactive hosts):** On Tier 1 hosts lacking reactive non-daemon background task wakeups, never block a foreground turn for 180–300 s; delegate continuous orchestration to `monitor-daemon.py` in a dedicated shell pane or cap synchronous `wait-for-post.py` slices to `--timeout <= 30` with explicit disclosure while keeping `doorbell-broker.py` running continuously.
+- **Broker `read_post()` vs. waiter `validate_post_shape()` validation asymmetry:** `doorbell-broker.py` `read_post()` checks bounded single-link regular-file rules, UTF-8 JSON object parsing (`unique_object`), and display-safety (`validate_display`), emitting daemon-only `REJECT` for unreadable files while recording shape-invalid JSON (such as a blank `body` or unrecognized `status`) as `wakeup` / `NEW_POST` (consuming post budget). `wait-for-post.py` layers `validate_post_shape()` on top of `read_post()` and surfaces both classes via exit `5` (`reason: "unreadable"` or `"invalid_shape"`). Valid-shape posts that violate multi-brain exchange rules (`invalid_target`, `pair_stopped`, `exchange_cap`, `stagnation`) still wake the monitor with exit `0` so the monitor verifies the post and `doorbell-ledger.jsonl` directly without coupling the waiter to ledger locks.
 - **`watchdog.py` flags:** For read-only monitoring, auto-wakeup (`MONITOR_WAKEUP`), and owner escalation without synthesized respawn authority, run:
   ```bash
   python3 -B "$PM/scripts/watchdog.py" "$run_id" --pane-map "$state_dir/pane-map.md" [--roster "$state_dir/roster.json"]
