@@ -197,13 +197,14 @@ class UpdateCarikTest(unittest.TestCase):
                         '--allow-external'], cwd=legacy, check=True, capture_output=True)
         skills = child / '.agents/skills'
         kw = set('catch-up restate-goal plain-language reframe-problem sharpen-brief test-premise'.split())
+        kw_excluded = kw - {'restate-goal'}
         raw = child / 'profiles/app-build/vendor'
         meta = child / '.agents/carik-release.json'
         expected = set(json.loads(meta.read_bytes())['upstream_skills'])
         self.assertEqual(len(expected), 43)
         self.assertFalse(kw & expected)
         expected.update(json.loads((root / 'profiles/app-build/vendor/manifest.json').read_bytes())['skills'])
-        expected.add('skill-eval')
+        expected.update(('skill-eval', 'restate-goal'))
 
         source = self.vendor_source()
 
@@ -247,7 +248,8 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual(actual, expected)
         self.assertEqual(actual, set(json.loads((skills / 'manifest.json').read_bytes())['harness_owned']))
         self.assertEqual(actual, set(json.loads(meta.read_bytes())['upstream_skills']))
-        self.assertFalse(actual & kw)
+        self.assertFalse(actual & kw_excluded)
+        self.assertIn('restate-goal', actual)
         self.assertFalse(raw.exists())
         backup = child / result['backup_dir']
         if mirror != 'missing':
@@ -258,9 +260,10 @@ class UpdateCarikTest(unittest.TestCase):
         check = subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--check'], cwd=child,
                                capture_output=True, text=True)
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-        self.assertIn('project=107', check.stdout)
+        self.assertIn('project=108', check.stdout)
         self.assertIn('errors=0', check.stdout)
-        self.assertTrue(all((backup / '.agents/skills' / slug / 'SKILL.md').is_file() for slug in kw))
+        self.assertTrue(all((backup / '.agents/skills' / slug / 'SKILL.md').is_file() for slug in kw_excluded))
+        self.assertFalse((backup / '.agents/skills/restate-goal/SKILL.md').exists())
         repeat = update()
         self.assertEqual((repeat['added'], repeat['updated'], repeat['retired_to_backup']), ([], [], []))
 
@@ -310,9 +313,10 @@ class UpdateCarikTest(unittest.TestCase):
         skills = self.target / '.agents/skills'
         names = {p.parent.name for p in skills.glob('*/SKILL.md')}
         self.assertEqual(names, set(json.loads((skills / 'manifest.json').read_bytes())['harness_owned']))
-        self.assertEqual(len(names), 107)
+        self.assertEqual(len(names), 108)
         self.assertIn('carik-guided-goal', names)
-        self.assertFalse(names.intersection('catch-up restate-goal plain-language reframe-problem sharpen-brief test-premise'.split()))
+        self.assertIn('restate-goal', names)
+        self.assertFalse(names.intersection('catch-up plain-language reframe-problem sharpen-brief test-premise'.split()))
         self.assertFalse((self.target / 'profiles/app-build/vendor').exists())
 
     def test_app_build_update_from_factory_with_vendor_links_keeps_owner_paths_and_child_scripts(self):
@@ -2877,7 +2881,7 @@ class UpdateCarikTest(unittest.TestCase):
         )
 
         cat_text = (child / ".agents/ontology/system/skills/catalog.yaml").read_text(encoding="utf-8")
-        self.assertNotIn("sys:skills:skill:restate-goal", cat_text)
+        self.assertIn("sys:skills:skill:restate-goal", cat_text)
         self.assertIn("sys:skills:skill:pane-management", cat_text)
         chk = json.loads(
             subprocess.check_output(
@@ -3691,8 +3695,9 @@ class UpdateCarikTest(unittest.TestCase):
                 text=True,
             )
         )
+        expected_version = json.loads((repo_root / "work/build/carik-manifest.json").read_text(encoding="utf-8"))["release_version"]
         self.assertEqual(p_app["status"], "applied", p_app)
-        self.assertEqual(p_app["post_version"], "1.0.0", p_app)
+        self.assertEqual(p_app["post_version"], expected_version, p_app)
         pub_meta = json.loads((pub_vault / ".agents/carik-release.json").read_text(encoding="utf-8"))
         self.assertIn(".agents/index/", pub_meta["protected_user_paths"])
         self.assertIn(".agents/index/", (pub_vault / ".agents/skills/backup-drive/SKILL.md").read_text(encoding="utf-8"))
@@ -3765,7 +3770,7 @@ class UpdateCarikTest(unittest.TestCase):
             )
         )
         self.assertEqual(a_app["status"], "applied", a_app)
-        self.assertEqual(a_app["post_version"], "1.0.0", a_app)
+        self.assertEqual(a_app["post_version"], expected_version, a_app)
         app_meta = json.loads((app_child / ".agents/carik-release.json").read_text(encoding="utf-8"))
         self.assertEqual(app_meta["release_digest"], fresh_100_digest)
         self.assertIn(".agents/index/", app_meta["protected_user_paths"])

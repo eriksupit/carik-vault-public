@@ -426,7 +426,7 @@ class TestStage1HarnessAcceptance(unittest.TestCase):
         self.assertEqual(matrix["manifest_anchors"]["skills_manifest"]["status"], "resolved")
         self.assertEqual(matrix["manifest_anchors"]["carik_manifest"]["status"], "resolved")
         self.assertTrue(matrix["profile_membership"]["public"])
-        self.assertFalse(matrix["profile_membership"]["app-build"])
+        self.assertTrue(matrix["profile_membership"]["app-build"])
         self.assertTrue(matrix["profile_membership"]["factory"])
         self.assertFalse(matrix["always_on_activation"])
         self.assertEqual(matrix["invocation_mode"], "on-request")
@@ -434,15 +434,27 @@ class TestStage1HarnessAcceptance(unittest.TestCase):
 
         codex_entry = matrix["interfaces"]["sys:harness:interface:codex-cli"]
         self.assertIn("$restate-goal", codex_entry["profiles"]["public"]["on_request_paths"])
-        self.assertEqual(codex_entry["profiles"]["app-build"]["on_request_paths"], [])
+        self.assertIn("manual-read:.agents/skills/restate-goal/SKILL.md", codex_entry["profiles"]["public"]["on_request_paths"])
+        self.assertEqual(
+            codex_entry["profiles"]["app-build"]["on_request_paths"],
+            ["$restate-goal", "manual-read:.agents/skills/restate-goal/SKILL.md"],
+        )
         self.assertEqual(codex_entry["discovery_verified"], "unknown")
 
         claude_entry = matrix["interfaces"]["sys:harness:interface:claude-code-cli"]
         self.assertIn("/restate-goal", claude_entry["profiles"]["public"]["on_request_paths"])
+        self.assertEqual(
+            claude_entry["profiles"]["app-build"]["on_request_paths"],
+            ["/restate-goal", "manual-read:.agents/skills/restate-goal/SKILL.md"],
+        )
 
         cowork_entry = matrix["interfaces"]["sys:harness:interface:claude-desktop-cowork"]
         self.assertEqual(
             cowork_entry["profiles"]["public"]["on_request_paths"],
+            ["manual-read:.agents/skills/restate-goal/SKILL.md"],
+        )
+        self.assertEqual(
+            cowork_entry["profiles"]["app-build"]["on_request_paths"],
             ["manual-read:.agents/skills/restate-goal/SKILL.md"],
         )
 

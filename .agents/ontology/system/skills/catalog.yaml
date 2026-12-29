@@ -933,6 +933,7 @@ entities:
     category: knowledge-work
     profiles:
       - factory
+      - app-build
       - public
     definition: "Check your understanding of the owner's intended result before taking action."
     triggers:
