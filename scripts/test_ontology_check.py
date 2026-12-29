@@ -3423,7 +3423,7 @@ class TestStage3AndStage2Lows(unittest.TestCase):
         self.assertIsNotNone(pub_proj)
         assert pub_proj is not None
         pub_links = ontology_check.parse_ontology_yaml(pub_proj)["links"]
-        self.assertEqual(len(pub_links), 7)
+        self.assertEqual(len(pub_links), 9)
         for lk in pub_links:
             slug = str(lk["to"]).rsplit(":", 1)[-1]
             ev = lk["evidence"][0]

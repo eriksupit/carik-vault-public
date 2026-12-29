@@ -15,7 +15,7 @@ tags:
 # Creative Law: Carik Vault
 
 > **Authority:** Vault owner decisions (supreme sovereign authority), under `CARIK-CHARTER.md`.
-> **Scope:** Supreme principles, architectural philosophy, and agent behavior boundaries for this Carik Vault. This is the participant edition: every path named here exists in the downloaded package. Software Engineering, including multi-agent orchestration, is described in Section 4.
+> **Scope:** Supreme principles, architectural philosophy, and agent behavior boundaries for this Carik Vault. This is the participant edition: every path named here exists in the downloaded package, including sterile non-coding delegation (`subagents-management` and optional macOS Herdr `pane-management`). Software Engineering and coding orchestration are described in Section 4.
 
 ---
 
@@ -124,9 +124,9 @@ No script, configuration, or agent may violate these rules:
 
 ## 4. Software Engineering Beyond This Package
 
-This package serves Knowledge Work, as defined in [AGENTS.md](AGENTS.md), without bundling dedicated application-engineering tooling. Software Engineering, which includes all of Knowledge Work, is available in the separate Carik package with profile `app-build` and applies these principles:
+This package serves Knowledge Work, as defined in [AGENTS.md](AGENTS.md), including sterile non-coding delegation (`subagents-management` for supported Tier 2 desktop/IDE hosts and optional macOS Herdr `pane-management` for OS-sandboxed document review), without bundling dedicated application-engineering tooling. Software Engineering, which includes all of Knowledge Work, is available in the separate Carik package with profile `app-build` and applies these principles:
 
 - **Application engineering:** owner-approved architecture before code, open-source precedent research before new builds (*No Blind Greenfield*), and execution facts (compilation, tests, builds) judged by deterministic verification tools rather than agent intuition.
-- **Multi-agent orchestration:** a coordinator delegating tasks, workers with disjoint write boundaries, bidirectional verification, isolated progress checkpoints, and a single voice to the owner.
+- **Software-engineering multi-agent orchestration:** coding-oriented peer-brain workflows with Git delivery, automated test gates, and engineering design/plan review cycles.
 
 For Software Engineering work, use the Carik `app-build` package rather than inventing these procedures inside this vault.

@@ -50,10 +50,121 @@ class TestBriefSchema(unittest.TestCase):
             invalid = _valid_contract()
             invalid["git_delivery"] = bad
             self.assertTrue(any("git_delivery" in err for err in BS.validate_goal_contract(invalid)))
-        for ok in ("local_only", "commit", "commit_and_push"):
+        for ok in ("none", "local_only", "commit", "commit_and_push"):
             valid = _valid_contract()
             valid["git_delivery"] = ok
             self.assertEqual(BS.validate_goal_contract(valid), [])
+
+    def test_git_delivery_none_rejected_when_brain_holds_git_effect(self) -> None:
+        contract = _valid_contract()
+        contract["git_delivery"] = "none"
+        non_git_roster = {
+            "prefix": "ng",
+            "state_dir": ".agents/sessions/runs/ng/state",
+            "monitor": {"write": [".agents/sessions/runs/ng/state/"]},
+            "brains": [
+                {
+                    "id": "writer",
+                    "engine": "omp",
+                    "skills": ["brave"],
+                    "objective": "Draft dossier",
+                    "write": ["work/concept/"],
+                    "effects": ["durable"],
+                }
+            ],
+        }
+        self.assertEqual(BS.validate_contract_against_roster(contract, non_git_roster), [])
+
+        git_roster = json.loads(json.dumps(non_git_roster))
+        git_roster["brains"].append(
+            {
+                "id": "committer",
+                "engine": "omp",
+                "skills": ["brave"],
+                "objective": "Commit changes",
+                "write": [".git/"],
+                "effects": ["git"],
+            }
+        )
+        errs = BS.validate_contract_against_roster(contract, git_roster)
+        self.assertTrue(any("git_delivery='none'" in e and "committer" in e for e in errs), errs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "vault"
+            manifest = root / ".agents" / "skills" / "manifest.json"
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            manifest.write_text(
+                json.dumps({"schema_version": 1, "harness_owned": {"brave": {"publish_user": False}}}),
+                encoding="utf-8",
+            )
+            rpath = pathlib.Path(tmp) / "roster.json"
+            cpath = pathlib.Path(tmp) / "contract.json"
+            rpath.write_text(json.dumps(git_roster), encoding="utf-8")
+            cpath.write_text(json.dumps(contract), encoding="utf-8")
+            out_dir = root / ".agents/sessions/runs/ng/state/briefs"
+            res = subprocess.run(
+                [
+                    "python3",
+                    "-B",
+                    str(BRIEF_SCHEMA_PATH),
+                    "--repo-root",
+                    str(root),
+                    "--render-briefs",
+                    str(rpath),
+                    "--contract",
+                    str(cpath),
+                    "--out-dir",
+                    str(out_dir),
+                    "--cwd",
+                    str(root),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+            self.assertIn("git_delivery='none'", res.stderr)
+            with self.assertRaises(ValueError):
+                BS.render_roster_briefs(git_roster, out_dir=out_dir, cwd=str(root), contract=contract)
+
+    def test_non_git_cache_write_rejects_existing_files_and_accepts_empty_or_missing_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = pathlib.Path(tmp).resolve()
+            manifest = vault / ".agents" / "skills" / "manifest.json"
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            manifest.write_text(
+                json.dumps({"schema_version": 1, "harness_owned": {"brave": {"publish_user": False}}}),
+                encoding="utf-8",
+            )
+            (vault / "work/drafts").mkdir(parents=True)
+            (vault / "work/drafts/existing.md").write_text("existing vault content\n", encoding="utf-8")
+            (vault / ".empty-cache").mkdir()
+
+            def _make_roster(cache_dir: str) -> dict:
+                return {
+                    "prefix": "ngc",
+                    "state_dir": ".agents/sessions/runs/ngc/state",
+                    "monitor": {"write": [".agents/sessions/runs/ngc/state/"]},
+                    "brains": [
+                        {
+                            "id": "writer",
+                            "engine": "omp",
+                            "skills": ["brave"],
+                            "objective": "Draft work",
+                            "write": ["work/concept/"],
+                            "cache_write": [cache_dir],
+                            "effects": ["durable"],
+                        }
+                    ],
+                }
+
+            errs_existing = BS.validate_roster_extensions(_make_roster("work/drafts/"), repo_root=vault)
+            self.assertTrue(
+                any("existing vault files in a non-Git vault" in e for e in errs_existing),
+                errs_existing,
+            )
+            self.assertEqual(BS.validate_roster_extensions(_make_roster(".empty-cache/"), repo_root=vault), [])
+            self.assertEqual(BS.validate_roster_extensions(_make_roster(".missing-cache/"), repo_root=vault), [])
 
     def test_write_envelope_rejects_root_glob_protected_and_ancestors(self) -> None:
         for bad in (

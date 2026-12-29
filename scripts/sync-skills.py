@@ -624,6 +624,7 @@ def build_plugin(root, output, skill_set):
     skills = canonical(root)
     factory = local(root, 'work/build/carik-manifest.json')
     overrides = []
+    plugin_exclude_paths = []
     version = None
     if skill_set == 'public':
         if local(root, '.agents/carik-release.json').exists():
@@ -638,8 +639,26 @@ def build_plugin(root, output, skill_set):
             raise ValueError('invalid schema_version or release_version')
         skills = {name: skills[name] for name in spec['skills']}
         overrides = spec['skill_overrides']
+        raw_excludes = spec.get('plugin_exclude_paths', [])
+        if not isinstance(raw_excludes, list) or not all(isinstance(p, str) for p in raw_excludes):
+            raise ValueError('plugin_exclude_paths must be a list of relative paths')
+        for ep in raw_excludes:
+            if (not ep or ep.startswith('/') or '\\' in ep
+                    or '..' in ep.split('/') or not ep.startswith('skills/')):
+                raise ValueError(f'invalid plugin_exclude_paths entry: {ep!r}')
+        plugin_exclude_paths = raw_excludes
     payload = {f'skills/{name}/{rel}': raw for name, folder in skills.items()
                for rel, raw in files(folder, plugin=True).items()}
+    if plugin_exclude_paths:
+        def _is_plugin_excluded(key):
+            for ep in plugin_exclude_paths:
+                if ep.endswith('/'):
+                    if key.startswith(ep):
+                        return True
+                elif key == ep:
+                    return True
+            return False
+        payload = {k: v for k, v in payload.items() if not _is_plugin_excluded(k)}
     for entry in overrides:
         rel = entry['dst'].removeprefix('.agents/')
         if rel not in payload or entry['src'] != 'work/build/carik-source/' + entry['dst']:

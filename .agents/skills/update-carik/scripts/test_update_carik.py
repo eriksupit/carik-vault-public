@@ -1808,14 +1808,15 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIn("alpha", rel_meta["upstream_skills"])
         self.assertNotIn("orca-bots", rel_meta["upstream_skills"])
 
-        # Verify live repository public manifest remains isolated with retired: [] and 39 skills
+        # Verify live repository public manifest remains isolated with retired: [] and 41 skills
         repo_root = Path(__file__).resolve().parents[4]
         public_manifest = repo_root / "work/build/carik-source/.agents/skills/manifest.json"
         if public_manifest.is_file():
             pub_data = json.loads(public_manifest.read_text(encoding="utf-8"))
             self.assertEqual(pub_data.get("retired"), [])
-            self.assertEqual(len(pub_data.get("harness_owned", {})), 39)
-            self.assertNotIn("subagents-management", pub_data.get("harness_owned", {}))
+            self.assertEqual(len(pub_data.get("harness_owned", {})), 41)
+            self.assertIn("subagents-management", pub_data.get("harness_owned", {}))
+            self.assertIn("pane-management", pub_data.get("harness_owned", {}))
             self.assertNotIn("orca-bots", pub_data.get("harness_owned", {}))
             self.assertNotIn("skill-eval", pub_data.get("harness_owned", {}))
 

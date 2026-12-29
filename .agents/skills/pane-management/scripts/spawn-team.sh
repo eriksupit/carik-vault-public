@@ -507,6 +507,8 @@ if [ -n "$git_top" ]; then
     case ${e:0:1} in R | C) IFS= read -r -d '' old && printf '%s\tDELETED\n' "$old" ;; esac
   done <"$base_status_tmp" >"$state_dir/baseline.tsv"
   rm -f "$base_status_tmp"
+else
+  python3 -B "$BRIEF_SCHEMA_PY" --snapshot-non-git "$roster" --cwd "$cwd" >"$state_dir/baseline.tsv" || die "non-git baseline snapshot failed"
 fi
 
 cleanup_layout() {

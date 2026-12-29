@@ -26,8 +26,6 @@ INITIAL_COMMITTED_ZIP_BYTES = ZIP_OUT.read_bytes() if ZIP_OUT.is_file() else Non
 FORBIDDEN_TOKENS = (
     "profiles/",
     ".git/",
-    "pane-management",
-    "subagents-management",
     "orca-bots",
     "carik-brain-read",
     "carik-brain-write",
@@ -57,7 +55,6 @@ FORBIDDEN_HOST_TOOL_BYTES = (
     b"michael denyer",
     b"dietrichgebert",
     b"ponytail",
-    b"subagents-management",
     b"orca-bots",
     b"carik-brain-read",
     b"carik-brain-write",
@@ -218,12 +215,14 @@ class TestAssembleCarik(unittest.TestCase):
             for bad in FORBIDDEN_TOKENS:
                 self.assertNotIn(bad, rp, f"Forbidden artifact in work/build/carik/: {rp}")
 
-        # Verify exact 39 skills, 5 commands, 5 hooks, 3 scripts
+        # Verify exact 41 skills, 5 commands, 5 hooks, 3 scripts
         skills = sorted(
             d.name for d in (TARGET / ".agents/skills").iterdir()
             if d.is_dir() and (d / "SKILL.md").is_file()
         )
-        self.assertEqual(len(skills), 39)
+        self.assertEqual(len(skills), 41)
+        self.assertIn("pane-management", skills)
+        self.assertIn("subagents-management", skills)
         self.assertIn("harness-aware", skills)
         self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "claude-code.md").is_file())
         self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "chatgpt-desktop.md").is_file())
@@ -300,6 +299,10 @@ class TestAssembleCarik(unittest.TestCase):
             )
             self.assertIn("carik-vault/.agents/skills/owner-persona/SKILL.md", names)
             self.assertIn("carik-vault/.agents/commands/owner-persona.md", names)
+            self.assertIn("carik-vault/.agents/skills/pane-management/SKILL.md", names)
+            self.assertIn("carik-vault/.agents/skills/subagents-management/SKILL.md", names)
+            self.assertNotIn("carik-vault/.agents/skills/pane-management/scripts/report.sh", names)
+            self.assertNotIn("carik-vault/.agents/skills/pane-management/scripts/record-report.sh", names)
             self.assertIn("carik-vault/.agents/skills/scratchpad/SKILL.md", names)
             private = [n for n in names if is_private_owner_file(n.rstrip("/").rsplit("/", 1)[-1])]
             self.assertEqual([], private, "Persona or private backup in ZIP")
@@ -310,7 +313,12 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertNotIn("If you use an online AI service", agents_text)
 
     def test_public_plugin_sterility(self) -> None:
-        with tempfile.TemporaryDirectory(dir=ZIP_OUT.parent) as tmp:
+        self._run_assemble()
+        try:
+            tmp_ctx = tempfile.TemporaryDirectory(dir=ZIP_OUT.parent)
+        except PermissionError:
+            tmp_ctx = tempfile.TemporaryDirectory(dir=TARGET)
+        with tmp_ctx as tmp:
             plugin = Path(tmp) / 'plugin.zip'
             subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--build-claude-plugin',
                             str(plugin), '--skill-set', 'public'], cwd=ROOT, check=True)
@@ -354,7 +362,7 @@ class TestAssembleCarik(unittest.TestCase):
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("CHECK project=39 ", res.stdout)
+        self.assertIn("CHECK project=41 ", res.stdout)
         self.assertIn("errors=0", res.stdout)
 
     def test_public_pretool_hook_runs_inside_assembled_package(self) -> None:
@@ -529,6 +537,7 @@ class TestAssembleCarik(unittest.TestCase):
         manifest.write_text(
             json.dumps({
                 "schema_version": 1,
+                "release_version": "1.0.0",
                 "target_dir": "work/build/carik",
                 "zip_output": "work/build/carik-vault-release.zip",
                 "zip_prefix": "carik-vault",
@@ -607,6 +616,7 @@ class TestAssembleCarik(unittest.TestCase):
         manifest.write_text(
             json.dumps({
                 "schema_version": 1,
+                "release_version": "1.0.0",
                 "target_dir": "work/build/carik",
                 "zip_output": "work/build/carik-vault-release.zip",
                 "zip_prefix": "carik-vault",
@@ -646,6 +656,7 @@ class TestAssembleCarik(unittest.TestCase):
         manifest.write_text(
             json.dumps({
                 "schema_version": 1,
+                "release_version": "1.0.0",
                 "target_dir": "work/build/carik",
                 "zip_output": "work/build/carik-vault-release.zip",
                 "zip_prefix": "carik-vault",
@@ -786,8 +797,11 @@ class TestAssembleCarik(unittest.TestCase):
         skill = TARGET / '.agents/skills/harness-aware'
         refs = sorted((skill / 'references').rglob('*.md'))
         self.assertIn(skill / 'references/subagent-brief-template.md', refs)
+        sub_skill = TARGET / '.agents/skills/subagents-management'
+        sub_refs = sorted((sub_skill / 'references').rglob('*.md'))
+        self.assertIn(sub_skill / 'references/claude-code.md', sub_refs)
         with zipfile.ZipFile(ZIP_OUT) as archive:
-            for path in [skill / 'SKILL.md', *refs]:
+            for path in [skill / 'SKILL.md', *refs, sub_skill / 'SKILL.md', *sub_refs]:
                 member = 'carik-vault/' + path.relative_to(TARGET).as_posix()
                 text = archive.read(member).decode('utf-8')
                 for sentence in re.split(r'(?<=[.!?])\s+|\n\s*[-*] ', text):
@@ -798,8 +812,9 @@ class TestAssembleCarik(unittest.TestCase):
 
     def test_route_a_member_delta_and_public_updater_pin(self) -> None:
         manifest = json.loads((ROOT / "work" / "build" / "carik-manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(manifest["skills"]), 39)
-        self.assertNotIn("subagents-management", manifest["skills"])
+        self.assertEqual(len(manifest["skills"]), 41)
+        self.assertIn("subagents-management", manifest["skills"])
+        self.assertIn("pane-management", manifest["skills"])
         self.assertNotIn("orca-bots", manifest["skills"])
         self.assertNotIn("skill-eval", manifest["skills"])
         overrides = manifest.get("skill_overrides", [])
@@ -859,7 +874,7 @@ class TestAssembleCarik(unittest.TestCase):
             names = zf.namelist()
             self.assertEqual(len(names), len(set(names)), "Rebuilt ZIP must contain no duplicate entries")
             skill_mds = [n for n in names if n.startswith("carik-vault/.agents/skills/") and n.endswith("/SKILL.md")]
-            self.assertEqual(len(skill_mds), 39)
+            self.assertEqual(len(skill_mds), 41)
             self.assertEqual({n.split('/')[3] for n in skill_mds}, set(manifest['skills']))
             self.assertTrue(all(n.startswith('carik-vault/') for n in names))
             members = {n.removeprefix('carik-vault/'): hashlib.sha256(zf.read(n)).hexdigest() for n in names}
@@ -902,7 +917,9 @@ class TestAssembleCarik(unittest.TestCase):
             ]
             meta = {('release_zip_url' if key == 'releases_api_url' else key): value for key, value in meta.items()}
             meta['release_zip_url'] = 'https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip'
-            meta['upstream_skills'] = sorted(set(meta['upstream_skills']) - new_skills)
+            meta['upstream_skills'] = sorted(
+                set(meta['upstream_skills']) - new_skills - {'pane-management', 'subagents-management'}
+            )
             members[release] = hashlib.sha256((json.dumps(meta, indent=2) + '\n').encode()).hexdigest()
             # Controlled OQ2 promotion (DEBT-0011 Stage 2, release 0.9.11) intentionally adds sterile
             # .agents/ontology/README.md and profile-filtered .agents/ontology/system/{harness,skills}/*.yaml.
@@ -1085,6 +1102,61 @@ class TestAssembleCarik(unittest.TestCase):
                 self.assertIn(name, members)
                 self.assertEqual(zf.read('carik-vault/' + name), (ROOT / src_rel).read_bytes(), name)
                 members[name] = pre_change_digest
+            # DEBT-0022 (release 1.1.0) adds sterile public editions of subagents-management (5 files)
+            # and pane-management (25 files: 4 sterile overrides + factory handshake-templates.md + 20
+            # active scripts, strictly excluding report.sh, record-report.sh, and tests/), and updates
+            # .agents/SOUL.md for capability-gated Tier 3 wording.
+            for d in (
+                '.agents/skills/subagents-management/',
+                '.agents/skills/subagents-management/references/',
+                '.agents/skills/pane-management/',
+                '.agents/skills/pane-management/references/',
+                '.agents/skills/pane-management/scripts/',
+            ):
+                self.assertEqual(members.pop(d), hashlib.sha256(b'').hexdigest(), d)
+            sub_expected = (
+                '.agents/skills/subagents-management/SKILL.md',
+                '.agents/skills/subagents-management/references/antigravity.md',
+                '.agents/skills/subagents-management/references/chatgpt-work.md',
+                '.agents/skills/subagents-management/references/claude-code.md',
+                '.agents/skills/subagents-management/references/orca-desktop.md',
+            )
+            for rel in sub_expected:
+                self.assertIn(rel, members, rel)
+                self.assertEqual(zf.read('carik-vault/' + rel), (ROOT / 'work/build/carik-source' / rel).read_bytes(), rel)
+                members.pop(rel)
+            self.assertEqual([], [n for n in members if n.startswith('.agents/skills/subagents-management/')])
+            pm_overrides = (
+                '.agents/skills/pane-management/SKILL.md',
+                '.agents/skills/pane-management/references/roster-archetypes.md',
+                '.agents/skills/pane-management/references/runtime-internals.md',
+                '.agents/skills/pane-management/references/redteam-baseline.md',
+            )
+            for rel in pm_overrides:
+                self.assertIn(rel, members, rel)
+                self.assertEqual(zf.read('carik-vault/' + rel), (ROOT / 'work/build/carik-source' / rel).read_bytes(), rel)
+                members.pop(rel)
+            pm_handshake = '.agents/skills/pane-management/references/handshake-templates.md'
+            self.assertIn(pm_handshake, members)
+            self.assertEqual(zf.read('carik-vault/' + pm_handshake), (ROOT / pm_handshake).read_bytes(), pm_handshake)
+            members.pop(pm_handshake)
+            pm_scripts = sorted(n for n in members if n.startswith('.agents/skills/pane-management/scripts/'))
+            self.assertEqual(len(pm_scripts), 20, pm_scripts)
+            self.assertNotIn('.agents/skills/pane-management/scripts/report.sh', pm_scripts)
+            self.assertNotIn('.agents/skills/pane-management/scripts/record-report.sh', pm_scripts)
+            for rel in pm_scripts:
+                self.assertEqual(zf.read('carik-vault/' + rel), (ROOT / rel).read_bytes(), rel)
+                members.pop(rel)
+            self.assertEqual([], [n for n in members if n.startswith('.agents/skills/pane-management/')])
+            self.assertEqual(zf.read('carik-vault/.agents/SOUL.md'), (ROOT / '.agents/SOUL.md').read_bytes())
+            members['.agents/SOUL.md'] = 'ee7807e56002d25c9585989fc9cd6fa0fc23a14479ea3b55f07c913b86f22538'
+            self.assertEqual(
+                zf.read('carik-vault/.agents/skills/CARIK-SKILLS-FORMAT.md'),
+                (ROOT / 'work/build/carik-source/.agents/skills/CARIK-SKILLS-FORMAT.md').read_bytes(),
+            )
+            members['.agents/skills/CARIK-SKILLS-FORMAT.md'] = (
+                'd79ddfd513caeba6e857e1ee9f2b8a34167ac37e81617d78b02d8baa73ebb429'
+            )
             self.assertEqual(['.agents/hooks/checks/'], [n for n in members if n.startswith('.agents/hooks/checks')],
                              'factory incident checks never ship; only the empty owner check store does')
             self.assertEqual(members.pop('.agents/hooks/checks/'), hashlib.sha256(b'').hexdigest())
@@ -1282,7 +1354,7 @@ class TestAssembleCarik(unittest.TestCase):
 
                 recs = oc.load_ontology_records(extracted)
                 skill_recs = [r for r in recs if str(r.get("id", "")).startswith("sys:skills:skill:")]
-                self.assertEqual(len(skill_recs), 39)
+                self.assertEqual(len(skill_recs), 41)
 
                 gov_rules_doc = oc.parse_ontology_yaml(
                     (extracted / ".agents/ontology/system/governance/rules.yaml").read_text(encoding="utf-8")
@@ -1296,7 +1368,7 @@ class TestAssembleCarik(unittest.TestCase):
                 factory_by_id = {e["id"]: e for e in factory_gov_rules["entities"]}
                 self.assertEqual(len(gov_rules_doc["entities"]), 17)
                 self.assertEqual(len(gov_rules_doc["metrics"]), 1)
-                self.assertEqual(len(gov_links_doc["links"]), 7)
+                self.assertEqual(len(gov_links_doc["links"]), 9)
                 approved_recs = [r for r in recs if r.get("review_status") == "approved"]
                 expected_charter_ids = {
                     "sys:governance:rule:charter-file-over-app",
@@ -1350,6 +1422,8 @@ class TestAssembleCarik(unittest.TestCase):
                     "sys:governance:link:continuity-requires-bootstrap": 43,
                     "sys:governance:link:continuity-requires-remember": 41,
                     "sys:governance:link:continuity-requires-session-log": 42,
+                    "sys:governance:link:delegation-tier-constrains-pane-management": 62,
+                    "sys:governance:link:delegation-tier-constrains-subagents-management": 62,
                 }
                 actual_pub_line_hints = {
                     lk["id"]: lk["evidence"][0]["line_hint"] for lk in gov_links_doc["links"]

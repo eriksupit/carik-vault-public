@@ -12,7 +12,7 @@ if [ $# -eq 2 ] && [ "$1" = "--owner-approved-teardown" ]; then
   approved=1
   roster=$2
 elif [ $# -eq 1 ]; then
-  die "refused (INC-0028): explicit --owner-approved-teardown flag required after owner instruction"
+  die "refused: explicit --owner-approved-teardown flag required after owner instruction"
 else
   die "usage: teardown-team.sh --owner-approved-teardown <roster.json>"
 fi

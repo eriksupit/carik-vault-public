@@ -1,5 +1,5 @@
 ---
-title: Katalog Lengkap 39 Skill Carik Vault dan Cara Pakainya
+title: Katalog Lengkap 41 Skill Carik Vault dan Cara Pakainya
 date: 2026-11-26
 updated: 2026-12-05
 type: guide
@@ -10,11 +10,11 @@ tags:
   - carik-vault
 ---
 
-# Katalog Lengkap 39 Skill Carik Vault dan Cara Pakainya
+# Katalog Lengkap 41 Skill Carik Vault dan Cara Pakainya
 
 Cara memanggil skill bergantung pada aplikasi. Di Codex Desktop, ketik `$carik-guided-goal` dan pilih **Project**. Di Claude Code Desktop, minta `harness-aware fit`, setujui salinan lokal setelah memeriksanya, lalu coba `/carik-guided-goal` di sesi baru. Di Claude Cowork, pemilik dapat mengunggah ZIP plugin lewat **Plugins → Add → Upload plugin**. Di ChatGPT Work, gunakan Codex Desktop atau minta AI membaca `.agents/skills/carik-guided-goal/SKILL.md` secara langsung. Lihat panduan aplikasi untuk langkah lengkap.
 
-Seluruh 39 skill di dalam `.agents/skills/` adalah panduan kerja terstruktur yang dibaca agen AI hanya saat relevan dengan permintaan Anda. Sebanyak 37 skill teks dan ingatan berjalan penuh tanpa Python maupun terminal, sedangkan 2 skill olah PDF lokal (`pdf-read` dan `pdf-ocr`) membutuhkan `python3` dan alat lokal. Anda tidak perlu menghafal nama teknis skill. Cukup tulis kebutuhan Anda dalam Bahasa Indonesia sehari-hari, lalu agen memilih dan menjalankan prosedur skill yang sesuai.
+Seluruh 41 skill di dalam `.agents/skills/` adalah panduan kerja terstruktur yang dibaca agen AI hanya saat relevan dengan permintaan Anda. Sebanyak 38 skill teks, ingatan, dan delegasi Tier 2 berjalan penuh tanpa Python maupun terminal, sedangkan 3 skill opsional (`pdf-read`, `pdf-ocr`, dan `pane-management` di macOS Herdr) membutuhkan `python3` dan alat lokal. Anda tidak perlu menghafal nama teknis skill. Cukup tulis kebutuhan Anda dalam Bahasa Indonesia sehari-hari, lalu agen memilih dan menjalankan prosedur skill yang sesuai.
 
 Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 
@@ -225,6 +225,18 @@ Perjelas ukuran keberhasilan tanpa menambah pekerjaan: “Pertajam permintaan in
 ### 38. `test-premise` `[Berkala]`
 
 Jika beberapa cara gagal, periksa anggapan yang mendasari semuanya: “Kenapa gagal berulang? Uji premisnya.”
+
+## Kelompok 8: Delegasi Non-Coding (2 Skill)
+
+### 39. `subagents-management` `[Berkala]`
+- **Fungsi:** Mengoordinasikan subagent bawaan aplikasi desktop/IDE (Antigravity Desktop/IDE, Claude Code CLI/tab Code secara *advisory-only*, ChatGPT Work `collaboration`, dan Orca Desktop) untuk riset dan tinjauan dokumen non-coding lewat roster yang disetujui pemilik, *Session Brief*, posisi awal independen, dan audit berkas menyeluruh tanpa Python maupun Git. Pada aplikasi yang tidak didukung (misalnya Claude Cowork atau ChatGPT Desktop standar), skill ini turun jujur ke alur berurutan Tier 3 (`enforcement_achieved = honor`, batas chat baru) tanpa mengklaim kerja multi-agen.
+- **Kapan dipakai:** Saat tugas riset atau tinjauan dokumen perlu dibagi antara pemeriksa sumber dan penulis draf pada aplikasi desktop/IDE yang didukung.
+- **Contoh kalimat pemicu:** `"Usulkan delegasi tim riset dan penyunting untuk memeriksa dokumen di raw-kb/ lalu menyusun draf di work/drafts/."`
+
+### 40. `pane-management` `[Berkala]`
+- **Fungsi:** Menjalankan tim *peer-brain* terisolasi OS (`sandbox-exec`) di macOS Herdr CLI (`omp`, `pi`, `agy`) untuk audit dokumen atau tinjauan kritis berisiko tinggi pada vault non-Git (`git_delivery: "none"`) maupun Git, dengan batas tulis terpisah dan persetujuan eksplisit pemilik sebelum peluncuran. Skill ini bersifat *Progressive Enhancement* opsional di macOS Herdr (butuh `sandbox-exec`, `python3`, dan `jq`); di luar macOS Herdr, skill mengarahkan ke `subagents-management` atau turun jujur ke alur berurutan Tier 3.
+- **Kapan dipakai:** Saat Anda memakai macOS Herdr CLI dan membutuhkan tinjauan independen berisolasi OS untuk proposal hibah, laporan penting, atau dokumen kebijakan.
+- **Contoh kalimat pemicu:** `"Siapkan pane untuk audit proposal di work/drafts/ terhadap sumber di raw-kb/."`
 
 ## 3 Alur Kerja Gabungan (Playbook Harian)
 

@@ -18,6 +18,21 @@ This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-29
+
+- **Baseline:** `main` @ `d60ff50` (`1.0.1`, `DEBT-0023` on-request `restate-goal` in `app-build`).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Included sterile public Knowledge Work editions of `subagents-management` (Tier 2, 100% Python-free, 5 Markdown files) and `pane-management` (Tier 1 macOS Herdr progressive enhancement, 1 `SKILL.md` + 4 `references/` + 20 active `scripts/`) under Gate 2 Option A (`DEBT-0022`, raising the public roster from `39 -> 41` local skills and public ontology governance links from `7 -> 9`):
+    - Added non-Git Knowledge Work vault support to shared `pane-management` scripts (`spawn-team.sh` deterministic SHA-256 `baseline.tsv` with Git-parity ignore set including `.DS_Store`, `/.agents/index/`, `__pycache__/`, `*.pyc`, `.agents/sessions/runs/`, and `cache_write`; `audit-writes.sh` non-Git filesystem diff attributing writes and exiting `5` on out-of-boundary edits; `brief-schema.py` `git_delivery: "none"` rejected whenever any brain holds `effects: ["git"]`; `teardown-team.sh:15` dangling `(INC-0028)` reference neutralized).
+    - Authored 9 sterile public overrides under `work/build/carik-source/.agents/skills/{subagents-management,pane-management}/` preserving exact `CARIK-SKILLS-FORMAT.md` headings, `DESCRIPTION_BUDGET <= 400`, zero XML tags, exact ontology triggers, explicit owner consent gates, Solo override disclosure, owner-sovereign `work/canon/` promotion, and honest Tier 3 sequential fallback (`enforcement_achieved = honor`, `new chat` boundaries) while preserving the immutable 11-token `FORBIDDEN_HOST_TOOL_BYTES[:11]` boundary and all 7 remaining factory-only byte bans (`orca-bots`, `carik-brain-read`, `carik-brain-write`, `brain-lease-guard`, `skill-eval`, `agent-eval-loop`, `relai`).
+    - Excluded deprecated `report.sh` and `record-report.sh` from `work/build/carik-vault-release.zip` via `exclude_patterns` in `work/build/carik-manifest.json` (retaining them in the factory for `test_legacy_report_retired.py`), appended `/.agents/sessions/runs/` to `work/build/carik-source/.gitignore`, and enforced manifest-driven `plugin_exclude_paths: ["skills/pane-management/scripts/"]` in `scripts/sync-skills.py:build_plugin` (validated before override application) so `carik-claude-plugin.zip` keeps 41-skill parity without dead macOS Herdr CLI scripts.
+    - Updated `.agents/skills/manifest.json`, `work/build/carik-source/.agents/skills/manifest.json`, `.agents/ontology/system/skills/catalog.yaml`, `.agents/ontology/system/governance/links.yaml`, `.agents/ontology/README.md`, `SCOPE.md`, `AGENTS.md`, `profiles/app-build/templates/AGENTS.md`, `.agents/SOUL.md`, `.agents/skills/harness-aware/SKILL.md`, and all shipped participant docs under `work/build/carik-source/` while preserving every `line_hint` pin (`AGENTS.md`, `profiles/app-build/templates/AGENTS.md:60`, and `work/build/carik-source/AGENTS.md:50,62,81`).
+    - Added deterministic offline acceptance suite `scripts/test_debt_0022_public_delegation_acceptance.py` and rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `1.1.0` with identical `ZIP_SHA256` across Python `3.14.4` and `/usr/bin/python3` `3.9.6`.
+- **Compatibility / Migration:**
+  - **Existing `1.0.1` `public` child vaults:** Upgrade cleanly to `1.1.0` in one single hop via `update_carik.py`, installing sterile `subagents-management` and `pane-management` (excluding `report.sh` and `record-report.sh`) and updating `.agents/ontology/system/` (`41` skills / `9` governance links) while preserving owner-owned `work/`, `notes/`, `raw-kb/`, `.agents/SOUL.md`, `.agents/sessions/`, `.agents/index/`, and workspace/private ontology records. Existing Git-initialized child vaults should optionally add `/.agents/sessions/runs/` to `.gitignore`.
+  - **Existing `1.0.1` `app-build` child vaults:** Upgrade cleanly to `1.1.0` via `update_carik.py`, picking up non-Git `pane-management` support and aligned manifest/ontology metadata while preserving vendored skills and owner files.
+
 ## [1.0.1] - 2026-12-29
 
 - **Baseline:** `main` @ `8593381` (`1.0.0`, Wave C milestone).

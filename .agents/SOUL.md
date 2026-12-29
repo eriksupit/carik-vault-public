@@ -9,7 +9,7 @@ tags: [roles, progressive-enhancement]
 
 # Carik team roles (Optional `Session Brief` Presets)
 
-`AGENTS.md`, external-write permission, and valid owner rules take precedence. A child vault owns its Soul; `update-carik` seeds it only if absent and never overwrites an existing child-vault `SOUL.md`. The eight roles below are optional `Session Brief` presets/recipes rather than mandatory identity splits; in Herdr CLI multi-pane runs (factory and `app-build` profile), peer brains are dispatched with explicit `Session Brief` contracts (`write_set`, `write_envelope`, `risk_class`, and `.agents/sessions/runs/<run>/<brain>/` provenance) enforced by the out-of-sandbox Reference Monitor daemon loop (`monitor-daemon.py`, or standalone CLI/library modules). In vaults without `pane-management` (such as participant ZIP installs), peer-brain orchestration degrades honestly to `advisory` (`enforcement_achieved = harness-allowlist | honor`).
+`AGENTS.md`, external-write permission, and valid owner rules take precedence. A child vault owns its Soul; `update-carik` seeds it only if absent and never overwrites an existing child-vault `SOUL.md`. The eight roles below are optional `Session Brief` presets/recipes rather than mandatory identity splits; in verified Herdr CLI multi-pane runs with `sandbox-exec` and local `pane-management`, peer brains are dispatched with explicit `Session Brief` contracts (`write_set`, `write_envelope`, `risk_class`, and `.agents/sessions/runs/<run>/<brain>/` provenance) enforced by the out-of-sandbox Reference Monitor daemon loop (`monitor-daemon.py`, or standalone CLI/library modules). Outside verified Tier 1 macOS Herdr (or in vaults without `pane-management`), peer-brain orchestration degrades honestly to `advisory` (`enforcement_achieved = harness-allowlist | honor`).
 
 ## Activation and routing
 
@@ -19,7 +19,7 @@ Use `harness-aware` to identify the active host (CLI vs. Desktop App/ADE) and lo
 | --- | --- | --- | --- |
 | 1 | Intake, clarifying questions and read-only lookups | Bounded read/search to frame scope or answer a direct question; zero file mutations | Inline in all tiers |
 | 2 | Trivial Solo threshold | Owner explicitly requests Solo, **or** one file, `<= 5` changed lines, non-logic only (typo, label or copy; never multi-file, design or code logic under this threshold) | Inline; disclose owner-requested Solo |
-| 3 | Tier 3 without subagents | Outside Tier 1, either the full native lifecycle is unverified or a matching Tier 2 workflow is not installed, including in participant vaults | Sequential `role-switching`, `enforcement_achieved = honor`, `new chat` boundaries; never claim delegation or independent review |
+| 3 | Tier 3 without subagents | Outside Tier 1, either the full native lifecycle is unverified or a matching Tier 2 workflow is not installed | Sequential `role-switching`, `enforcement_achieved = honor`, `new chat` boundaries; never claim delegation or independent review |
 | 4 | Monitor-retained Git integration | Only after peer/subagent closure and teardown: `git status`, `git add -- <paths>`, `git commit`, `git push` | Main agent retains integration under existing permission gates |
 | 5 | Owner-only facts, approval gates and `BLOCKED` recovery | Ask the deciding question, record `REC-n` or Goal Contract approval, or halt and diagnose read-only | Inline in all tiers |
 

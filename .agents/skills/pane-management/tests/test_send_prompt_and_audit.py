@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import os
 import pathlib
@@ -311,6 +313,183 @@ esac
             self.assertEqual(bad.returncode, 5, bad.stdout + bad.stderr)
             self.assertIn("VIOLATION .agents/sessions/runs/r1/r1-intruder/posts/0001.json", bad.stdout)
             self.assertIn("VIOLATION work/b/leak.txt", bad.stdout)
+
+    def test_audit_writes_non_git_baseline_ds_store_parity_and_violations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = pathlib.Path(tmp).resolve()
+            (vault / ".gitignore").write_text(
+                ".DS_Store\n/.agents/index/\nbackup-*.zip\n**/generated-media/**\n!**/generated-media/**/\n!**/generated-media/**/*.md\n",
+                encoding="utf-8",
+            )
+            (vault / "work/drafts").mkdir(parents=True)
+            (vault / "work/drafts/grant-proposal.md").write_text("original proposal\n", encoding="utf-8")
+            (vault / "work/canon").mkdir(parents=True)
+            (vault / "work/canon/approved.md").write_text("canon\n", encoding="utf-8")
+
+            state_dir = vault / ".agents/sessions/runs/ng1/state"
+            state_dir.mkdir(parents=True)
+            (state_dir / "run.env").write_text(f"CWD={vault}\nBASE_HEAD=\n", encoding="utf-8")
+            roster = state_dir / "roster.json"
+            roster.write_text(
+                json.dumps(
+                    {
+                        "prefix": "ng1",
+                        "state_dir": ".agents/sessions/runs/ng1/state",
+                        "monitor": {"write": [".agents/sessions/runs/ng1/state/"]},
+                        "brains": [
+                            {
+                                "id": "writer",
+                                "engine": "omp",
+                                "skills": ["brave"],
+                                "objective": "Write dossier",
+                                "write": ["work/concept/grant-review-dossier.md"],
+                                "cache_write": [".tool-cache/"],
+                                "effects": ["durable"],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Snapshot non-Git baseline (same command spawn-team.sh runs in non-Git mode)
+            snap = subprocess.run(
+                [
+                    "python3",
+                    "-B",
+                    str(SCRIPTS_DIR / "brief-schema.py"),
+                    "--snapshot-non-git",
+                    str(roster),
+                    "--cwd",
+                    str(vault),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            (state_dir / "baseline.tsv").write_text(snap.stdout, encoding="utf-8")
+            self.assertIn("work/drafts/grant-proposal.md\t", snap.stdout)
+            self.assertIn("work/canon/approved.md\t", snap.stdout)
+
+            # Clean owned write + ignored Finder/cache/run-state/gitignore artifacts
+            dossier = vault / "work/concept/grant-review-dossier.md"
+            dossier.parent.mkdir(parents=True)
+            dossier.write_text("# Dossier\n", encoding="utf-8")
+            (vault / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+            (vault / "work/.DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+            (vault / "__pycache__").mkdir()
+            (vault / "__pycache__/mod.pyc").write_bytes(b"pyc")
+            (vault / ".agents/index").mkdir(parents=True)
+            (vault / ".agents/index/vault-fts5.sqlite").write_bytes(b"db")
+            (vault / ".agents/sessions/runs/ng1/monitor").mkdir(parents=True)
+            (vault / ".agents/sessions/runs/ng1/monitor/ledger.jsonl").write_text("{}\n", encoding="utf-8")
+            (vault / ".tool-cache").mkdir()
+            (vault / ".tool-cache/tmp.json").write_text("{}\n", encoding="utf-8")
+            (vault / "backup-2026.zip").write_bytes(b"PK")
+            (vault / "work/generated-media").mkdir(parents=True)
+            (vault / "work/generated-media/img.png").write_bytes(b"png")
+
+            ok = subprocess.run(
+                ["/bin/bash", str(AUDIT_WRITES_SH), str(roster)],
+                cwd=vault,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertIn("OK work/concept/grant-review-dossier.md -> writer", ok.stdout)
+            self.assertIn("AUDIT checked=1 violations=0", ok.stdout)
+
+            # Unowned write + modification of baseline file -> exit 5
+            (vault / "work/canon/unauthorized.md").write_text("oops\n", encoding="utf-8")
+            (vault / "work/drafts/grant-proposal.md").write_text("mutated\n", encoding="utf-8")
+            bad = subprocess.run(
+                ["/bin/bash", str(AUDIT_WRITES_SH), str(roster)],
+                cwd=vault,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(bad.returncode, 5, bad.stdout + bad.stderr)
+            self.assertIn("VIOLATION work/canon/unauthorized.md", bad.stdout)
+            self.assertIn("VIOLATION work/drafts/grant-proposal.md", bad.stdout)
+
+            # Teardown without flag must refuse without dangling INC-0028 reference
+            td = subprocess.run(
+                ["/bin/bash", str(SCRIPTS_DIR / "teardown-team.sh"), str(roster)],
+                cwd=vault,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(td.returncode, 1)
+            self.assertNotIn("INC-0028", td.stderr)
+            self.assertIn("--owner-approved-teardown", td.stderr)
+
+    def test_audit_writes_non_git_ignores_ds_store_without_gitignore(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = pathlib.Path(tmp).resolve()
+            self.assertFalse((vault / ".gitignore").exists())
+            (vault / "work/concept").mkdir(parents=True)
+            (vault / "work/drafts").mkdir(parents=True)
+            (vault / "work/drafts/proposal.md").write_text("base\n", encoding="utf-8")
+
+            state_dir = vault / ".agents/sessions/runs/ng2/state"
+            state_dir.mkdir(parents=True)
+            (state_dir / "run.env").write_text(f"CWD={vault}\nBASE_HEAD=\n", encoding="utf-8")
+            roster = state_dir / "roster.json"
+            roster.write_text(
+                json.dumps(
+                    {
+                        "prefix": "ng2",
+                        "state_dir": ".agents/sessions/runs/ng2/state",
+                        "monitor": {"write": [".agents/sessions/runs/ng2/state/"]},
+                        "brains": [
+                            {
+                                "id": "writer",
+                                "engine": "omp",
+                                "skills": ["brave"],
+                                "objective": "Write dossier",
+                                "write": ["work/concept/out.md"],
+                                "effects": ["durable"],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            snap = subprocess.run(
+                [
+                    "python3",
+                    "-B",
+                    str(SCRIPTS_DIR / "brief-schema.py"),
+                    "--snapshot-non-git",
+                    str(roster),
+                    "--cwd",
+                    str(vault),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            (state_dir / "baseline.tsv").write_text(snap.stdout, encoding="utf-8")
+
+            # Write owned deliverable + root and nested .DS_Store with NO .gitignore present
+            (vault / "work/concept/out.md").write_text("# Out\n", encoding="utf-8")
+            (vault / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+            (vault / "work/drafts/.DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+
+            ok = subprocess.run(
+                ["/bin/bash", str(AUDIT_WRITES_SH), str(roster)],
+                cwd=vault,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertIn("OK work/concept/out.md -> writer", ok.stdout)
+            self.assertIn("AUDIT checked=1 violations=0", ok.stdout)
 
 
 if __name__ == "__main__":
