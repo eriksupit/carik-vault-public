@@ -60,7 +60,14 @@ class Builders(unittest.TestCase):
                 skills = {n.removeprefix(prefix+'skills/').split('/')[0] for n in z.namelist()
                           if n.startswith(prefix+'skills/') and n.endswith('/SKILL.md')}
                 self.assertEqual(skills, set(json.loads((a / SPEC).read_bytes())['skills']))
-                self.assertEqual(len(skills), 39)
+                self.assertEqual(len(skills), 41)
+                self.assertIn('pane-management', skills)
+                self.assertIn('subagents-management', skills)
+                if archive == PUBLIC:
+                    self.assertNotIn('carik-vault/.agents/skills/pane-management/scripts/report.sh', z.namelist())
+                    self.assertNotIn('carik-vault/.agents/skills/pane-management/scripts/record-report.sh', z.namelist())
+                else:
+                    self.assertFalse(any(n.startswith('skills/pane-management/scripts/') for n in z.namelist()))
                 for entry in z.infolist():
                     name = entry.filename
                     if entry.is_dir():

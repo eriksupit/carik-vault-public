@@ -20,7 +20,7 @@ RESERVED_BRAIN_IDS = frozenset({"supervisor", "monitor"})
 
 RISK_ORDER = {"R0": 0, "R1": 1, "R2": 2, "R3": 3}
 VALID_EVALUATOR_KINDS = {"script", "non-author-brain", "owner"}
-VALID_GIT_DELIVERY = frozenset({"local_only", "commit", "commit_and_push"})
+VALID_GIT_DELIVERY = frozenset({"none", "local_only", "commit", "commit_and_push"})
 VALID_ENFORCEMENT_TIERS = {"tier1-sandbox", "tier2-hooks", "tier3-advisory"}
 VALID_EFFECTS = {"none", "scratch", "durable", "git", "network", "external"}
 VALID_VERDICTS = {"PASS", "FAIL", "UNDETERMINED"}
@@ -813,6 +813,16 @@ def validate_roster_extensions(
                             if ls.returncode == 0 and ls.stdout.strip():
                                 errors.append(f"brain {bid_label}: cache_write path matches git-tracked files: {cw!r}")
                                 continue
+                        elif resolved.is_dir():
+                            has_existing_file = any(
+                                not child.is_symlink() and child.is_file()
+                                for child in resolved.rglob("*")
+                            )
+                            if has_existing_file:
+                                errors.append(
+                                    f"brain {bid_label}: cache_write path contains existing vault files in a non-Git vault: {cw!r}"
+                                )
+                                continue
 
         if "evaluator" in brain:
             ev = brain["evaluator"]
@@ -823,6 +833,169 @@ def validate_roster_extensions(
         errors.append("at most one brain may hold the .git/ write capability")
 
     return errors
+
+
+def validate_contract_against_roster(contract: dict[str, Any], roster: dict[str, Any]) -> list[str]:
+    """Validate cross-constraints between a Goal Contract and a Peer-Brains roster."""
+    errors: list[str] = []
+    if contract.get("git_delivery") == "none":
+        for brain in roster.get("brains") or []:
+            if not isinstance(brain, dict):
+                continue
+            bid = brain.get("id", "<unknown>")
+            effs = brain.get("effects") or []
+            writes = brain.get("write") or []
+            has_git_effect = isinstance(effs, list) and "git" in effs
+            has_git_write = isinstance(writes, list) and any(
+                isinstance(w, str) and (_fold(w) == ".git" or _fold(w).startswith(".git/"))
+                for w in writes
+            )
+            if has_git_effect or has_git_write:
+                errors.append(
+                    f"Goal Contract git_delivery='none' is incompatible with brain {bid!r} declaring git effects/writes"
+                )
+    return errors
+
+
+def _gitignore_glob_to_regex(pattern: str) -> str:
+    out: list[str] = []
+    i = 0
+    n = len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "*":
+            if i + 1 < n and pattern[i + 1] == "*":
+                if i + 2 < n and pattern[i + 2] == "/":
+                    out.append("(?:.+/)?")
+                    i += 3
+                    continue
+                if i > 0 and pattern[i - 1] == "/" and i + 2 == n:
+                    out.append(".*")
+                    i += 2
+                    continue
+                out.append(".*")
+                i += 2
+                continue
+            out.append("[^/]*")
+        elif ch == "?":
+            out.append("[^/]")
+        else:
+            out.append(re.escape(ch))
+        i += 1
+    return "".join(out)
+
+
+def _load_gitignore_rules(root: pathlib.Path) -> list[tuple[bool, bool, re.Pattern[str]]]:
+    """Parse root/.gitignore into (negated, dir_only, compiled_regex) tuples."""
+    gi = root / ".gitignore"
+    if not gi.is_file() or gi.is_symlink():
+        return []
+    rules: list[tuple[bool, bool, re.Pattern[str]]] = []
+    for raw_line in gi.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        negated = False
+        if line.startswith("!"):
+            negated = True
+            line = line[1:]
+        if not line:
+            continue
+        dir_only = line.endswith("/")
+        if dir_only:
+            line = line.rstrip("/")
+        if not line:
+            continue
+        anchored = line.startswith("/")
+        if anchored:
+            line = line[1:]
+        elif "/" in line and not line.startswith("**/"):
+            anchored = True
+        rx_body = _gitignore_glob_to_regex(line)
+        if anchored:
+            rx = re.compile(f"^{rx_body}$")
+        else:
+            rx = re.compile(f"(?:^|/){rx_body}$")
+        rules.append((negated, dir_only, rx))
+    return rules
+
+
+def _is_fixed_non_git_ignored(rel_posix: str, cache_prefixes: tuple[str, ...]) -> bool:
+    parts = rel_posix.split("/")
+    base = parts[-1]
+    if base == ".DS_Store" or base.endswith(".pyc") or "__pycache__" in parts:
+        return True
+    if rel_posix == ".agents/index" or rel_posix.startswith(".agents/index/"):
+        return True
+    if rel_posix == ".agents/sessions/runs" or rel_posix.startswith(".agents/sessions/runs/"):
+        return True
+    for cp in cache_prefixes:
+        if rel_posix == cp or rel_posix.startswith(cp + "/"):
+            return True
+    return False
+
+
+def _matches_gitignore(rel_posix: str, is_dir: bool, rules: list[tuple[bool, bool, re.Pattern[str]]]) -> bool:
+    ignored = False
+    for negated, dir_only, rx in rules:
+        if dir_only and not is_dir:
+            continue
+        if rx.search(rel_posix):
+            ignored = not negated
+    return ignored
+
+
+def snapshot_non_git_vault(root: pathlib.Path, *, cache_write_paths: list[str] | None = None) -> list[tuple[str, str]]:
+    """Return sorted (rel_posix, sha256) pairs for regular non-ignored files in a non-Git vault."""
+    real_root = root.resolve()
+    cache_prefixes = tuple(
+        sorted({normalize_rel_path(p) for p in (cache_write_paths or []) if isinstance(p, str) and normalize_rel_path(p)})
+    )
+    rules = _load_gitignore_rules(real_root)
+    has_negation = any(neg for neg, _, _ in rules)
+    entries: list[tuple[str, str]] = []
+
+    for dirpath_str, dirnames, filenames in os.walk(real_root, topdown=True, followlinks=False):
+        dirpath = pathlib.Path(dirpath_str)
+        kept_dirs: list[str] = []
+        for d in sorted(dirnames):
+            full_d = dirpath / d
+            if full_d.is_symlink():
+                continue
+            rel_d = full_d.relative_to(real_root).as_posix()
+            if _is_fixed_non_git_ignored(rel_d, cache_prefixes):
+                continue
+            if not has_negation and _matches_gitignore(rel_d, True, rules):
+                continue
+            kept_dirs.append(d)
+        dirnames[:] = kept_dirs
+
+        for f in sorted(filenames):
+            full_f = dirpath / f
+            if full_f.is_symlink() or not full_f.is_file():
+                continue
+            rel_f = full_f.relative_to(real_root).as_posix()
+            if _is_fixed_non_git_ignored(rel_f, cache_prefixes):
+                continue
+            anc_ignored = False
+            parts = rel_f.split("/")
+            for idx in range(1, len(parts)):
+                anc = "/".join(parts[:idx])
+                if _matches_gitignore(anc, True, rules):
+                    anc_ignored = True
+                    break
+            if anc_ignored and not any(neg and not d_only and rx.search(rel_f) for neg, d_only, rx in rules):
+                continue
+            if _matches_gitignore(rel_f, False, rules):
+                continue
+            h = hashlib.sha256()
+            with full_f.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(65536), b""):
+                    h.update(chunk)
+            entries.append((rel_f, h.hexdigest()))
+
+    entries.sort(key=lambda item: item[0])
+    return entries
 
 
 def _default_contract_from_roster(roster: dict[str, Any]) -> dict[str, Any]:
@@ -852,6 +1025,10 @@ def render_roster_briefs(
     out_dir.mkdir(parents=True, exist_ok=True)
     prefix = roster["prefix"]
     eff_contract = contract if contract is not None else _default_contract_from_roster(roster)
+    if contract is not None:
+        cr_errs = validate_contract_against_roster(contract, roster)
+        if cr_errs:
+            raise ValueError("; ".join(cr_errs))
     written: list[pathlib.Path] = []
     for brain in roster["brains"]:
         name = f"{prefix}-{brain['id']}"
@@ -889,6 +1066,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--validate-roster", type=pathlib.Path, help="Validate Peer-Brains roster.json")
     parser.add_argument("--validate-contract", type=pathlib.Path, help="Validate a Goal Contract JSON file")
     parser.add_argument("--render-briefs", type=pathlib.Path, help="Render Session Briefs (.json/.md) for roster.json")
+    parser.add_argument("--snapshot-non-git", type=pathlib.Path, help="Emit deterministic SHA-256 baseline TSV for a non-Git vault using roster.json")
     parser.add_argument("--contract", type=pathlib.Path, default=None, help="Optional Goal Contract JSON for --render-briefs")
     parser.add_argument("--out-dir", type=pathlib.Path, default=None, help="Output directory for --render-briefs")
     parser.add_argument("--cwd", default=".", help="Workspace cwd recorded in rendered Session Briefs")
@@ -911,6 +1089,16 @@ def main(argv: list[str] | None = None) -> int:
             for e in errs:
                 print(e, file=sys.stderr)
             return 2
+        return 0
+
+    if args.snapshot_non_git:
+        roster = json.loads(args.snapshot_non_git.read_text(encoding="utf-8"))
+        cache_paths: list[str] = []
+        for b in roster.get("brains") or []:
+            if isinstance(b, dict) and isinstance(b.get("cache_write"), list):
+                cache_paths.extend(p for p in b["cache_write"] if isinstance(p, str))
+        for rel_f, digest in snapshot_non_git_vault(pathlib.Path(args.cwd), cache_write_paths=cache_paths):
+            print(f"{rel_f}\t{digest}")
         return 0
 
     if args.render_briefs:
@@ -981,6 +1169,7 @@ def main(argv: list[str] | None = None) -> int:
         contract = json.loads(args.contract.read_text(encoding="utf-8")) if args.contract else None
         if contract is not None:
             cerrs = validate_goal_contract(contract)
+            cerrs.extend(validate_contract_against_roster(contract, roster))
             if cerrs:
                 for e in cerrs:
                     print(e, file=sys.stderr)

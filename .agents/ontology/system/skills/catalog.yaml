@@ -761,10 +761,11 @@ entities:
   - id: sys:skills:skill:pane-management
     kind: skill
     name: pane-management
-    category: software-engineering
+    category: knowledge-work
     profiles:
       - factory
       - app-build
+      - public
     definition: Coordinate sandboxed Herdr peer brains (omp, pi, agy) through skill-based Session Briefs, Reference Monitor dispatch, flat 2-way file posts, and per-brain closure.
     triggers:
       - siapkan pane
@@ -1125,10 +1126,11 @@ entities:
   - id: sys:skills:skill:subagents-management
     kind: skill
     name: subagents-management
-    category: software-engineering
+    category: knowledge-work
     profiles:
       - factory
       - app-build
+      - public
     definition: Coordinate Tier 2 native desktop/IDE subagents (Antigravity, ChatGPT Work, Claude Code, Orca Desktop) through one owner-approved roster, Session Briefs, blind initial positions, and full diff audits with honest advisory bounds.
     triggers:
       - propose delegation outside Herdr

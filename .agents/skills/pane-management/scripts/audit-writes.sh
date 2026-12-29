@@ -13,6 +13,7 @@ set -o pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 GIT_CHILDREN_SH="$SCRIPT_DIR/git-children.sh"
+BRIEF_SCHEMA_PY="$SCRIPT_DIR/brief-schema.py"
 GIT_BIN="/usr/bin/git"
 
 die() { echo "audit-writes: $*" >&2; exit 1; }
@@ -24,8 +25,12 @@ run="$state_dir/run.env" baseline="$state_dir/baseline.tsv"
 [ -f "$run" ] && [ -f "$baseline" ] || die "missing $run or $baseline (written by spawn-team.sh)"
 CWD=$(sed -n 's/^CWD=//p' "$run") BASE_HEAD=$(sed -n 's/^BASE_HEAD=//p' "$run")
 [ "$(pwd -P)" = "$CWD" ] || die "run from the project root $CWD"
-top=$("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null rev-parse --show-toplevel 2>/dev/null) || die "not a git repository: the audit needs git"
-[ "$(cd "$top" && pwd -P)" = "$CWD" ] || die "project root must be the git toplevel"
+top=$("$GIT_BIN" -c core.fsmonitor= -c core.hooksPath=/dev/null rev-parse --show-toplevel 2>/dev/null || true)
+if [ -n "$top" ]; then
+  [ "$(cd "$top" && pwd -P)" = "$CWD" ] || die "project root must be the git toplevel"
+elif [ -n "$BASE_HEAD" ]; then
+  die "run.env records BASE_HEAD=$BASE_HEAD but $CWD is not a git repository"
+fi
 
 norm() { local p=${1#./}; echo "${p%/}"; }
 owners=() areas=() cache_areas=()
@@ -67,6 +72,48 @@ content_id() {
   cid=$(/bin/bash "$GIT_CHILDREN_SH" hash-object "$CWD" "$1") || die "git-children hash-object failed for $1"
   echo "$cid"
 }
+
+if [ -z "$top" ]; then
+  [ -f "$BRIEF_SCHEMA_PY" ] || die "missing brief-schema.py for non-git audit: $BRIEF_SCHEMA_PY"
+  live_tmp=$(mktemp "${TMPDIR:-/tmp}/pm-audit-live.XXXXXX") || die "cannot create temp file"
+  trap 'rm -f "$live_tmp"' EXIT
+  python3 -B "$BRIEF_SCHEMA_PY" --snapshot-non-git "$roster" --cwd "$CWD" >"$live_tmp" || die "non-git vault snapshot failed"
+
+  changed=$(python3 -B -c '
+import pathlib, sys
+def load(p):
+    out = {}
+    for line in pathlib.Path(p).read_text(encoding="utf-8").splitlines():
+        if not line or "\t" not in line:
+            continue
+        rel, h = line.split("\t", 1)
+        out[rel] = h
+    return out
+base = load(sys.argv[1])
+live = load(sys.argv[2])
+for k in sorted(set(base) | set(live)):
+    if base.get(k) != live.get(k):
+        print(k)
+' "$baseline" "$live_tmp") || die "non-git baseline diff failed"
+
+  violations=0 checked=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    f=$(norm "$f")
+    checked=$((checked + 1))
+    o=$(owner_of "$f")
+    if [ -z "$o" ]; then
+      echo "VIOLATION $f (outside every brain boundary and monitor state_dir)"
+      violations=$((violations + 1))
+    else
+      echo "OK $f -> $o"
+    fi
+  done <<<"$changed"
+
+  echo "AUDIT checked=$checked violations=$violations"
+  [ $violations -eq 0 ] || exit 5
+  exit 0
+fi
 
 status_tmp=$(mktemp "${TMPDIR:-/tmp}/pm-audit-status.XXXXXX") || die "cannot create temp file"
 trap 'rm -f "$status_tmp"' EXIT

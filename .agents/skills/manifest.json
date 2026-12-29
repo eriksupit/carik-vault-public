@@ -243,10 +243,13 @@
       "publish_user": false
     },
     "pane-management": {
-      "category": "software-engineering",
+      "category": "knowledge-work",
       "generated": "universal",
       "live_data": [],
-      "publish_user": false
+      "publish_user": false,
+      "secondary_categories": [
+        "software-engineering"
+      ]
     },
     "pdf-ocr": {
       "category": "knowledge-work",
@@ -312,13 +315,17 @@
       "publish_user": false
     },
     "subagents-management": {
-      "category": "software-engineering",
+      "category": "knowledge-work",
       "generated": "profile",
       "live_data": [],
       "profiles": [
+        "carik",
         "app-build"
       ],
-      "publish_user": false
+      "publish_user": false,
+      "secondary_categories": [
+        "software-engineering"
+      ]
     },
     "to-prd": {
       "category": "software-engineering",

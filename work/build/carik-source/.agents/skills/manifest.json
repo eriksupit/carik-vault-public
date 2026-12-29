@@ -175,6 +175,15 @@
       "live_data": [],
       "category": "knowledge-work"
     },
+    "pane-management": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work",
+      "secondary_categories": [
+        "software-engineering"
+      ]
+    },
     "pdf-ocr": {
       "generated": "universal",
       "publish_user": false,
@@ -228,6 +237,15 @@
       "publish_user": false,
       "live_data": [],
       "category": "knowledge-work"
+    },
+    "subagents-management": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work",
+      "secondary_categories": [
+        "software-engineering"
+      ]
     },
     "update-carik": {
       "generated": "universal",

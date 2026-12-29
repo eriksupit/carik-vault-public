@@ -4,6 +4,7 @@
 .agents/.update.lock
 .agents/.update-in-progress.json
 .agents/sessions/workers/
+/.agents/sessions/runs/
 PERSONA-PEMILIK.md
 /.agents/ontology/private/
 /.agents/index/

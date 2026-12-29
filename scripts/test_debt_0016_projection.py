@@ -211,7 +211,11 @@ class Projection(unittest.TestCase):
         self.assertEqual(first, build())
         self.assertEqual(data, output.read_bytes())
         with zipfile.ZipFile(output) as z, zipfile.ZipFile(ROOT / 'work/build/carik-vault-release.zip') as release:
-            self.assertEqual(len({n.split('/')[1] for n in z.namelist() if n.startswith('skills/')}), 39)
+            plugin_skills = {n.split('/')[1] for n in z.namelist() if n.startswith('skills/')}
+            self.assertEqual(len(plugin_skills), 41)
+            self.assertIn('pane-management', plugin_skills)
+            self.assertIn('subagents-management', plugin_skills)
+            self.assertFalse(any(n.startswith('skills/pane-management/scripts/') for n in z.namelist()))
             for info in z.infolist():
                 self.assertFalse(stat.S_ISLNK(info.external_attr >> 16))
                 if info.filename != '.claude-plugin/plugin.json':
