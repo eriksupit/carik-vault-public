@@ -67,6 +67,7 @@ DEFAULT_PROTECTED_USER_PATHS = (
     ".agents/harness/",
     ".obsidian/",
     ".agents/index/",
+    ".agents/agent-identity.md",
 )
 
 WAVE2_CLAUDE_AGENT_PATHS = (
@@ -170,6 +171,7 @@ APP_BUILD_PROTECTED_USER_PATHS = (
     ".agents/harness/",
     ".agents/index/",
     ".obsidian/",
+    ".agents/agent-identity.md",
 )
 
 APP_BUILD_EXCLUDE_PATTERNS = ("*.test.ts", "test_*.py", "__pycache__", "*.pyc", ".DS_Store", "openai.yaml", ".git")

@@ -15,7 +15,7 @@ links:
     evidence:
       - path: "AGENTS.md"
         heading: "2. Reasoning and safety"
-        line_hint: 49
+        line_hint: 50
     approval_evidence: []
 
   - id: sys:governance:link:behavioral-governance-requires-anti-sycophancy
@@ -31,7 +31,7 @@ links:
     evidence:
       - path: "AGENTS.md"
         heading: "2. Reasoning and safety"
-        line_hint: 49
+        line_hint: 50
     approval_evidence: []
 
   - id: sys:governance:link:behavioral-governance-requires-recommend
@@ -47,7 +47,7 @@ links:
     evidence:
       - path: "AGENTS.md"
         heading: "2. Reasoning and safety"
-        line_hint: 49
+        line_hint: 50
     approval_evidence: []
 
   - id: sys:governance:link:bootstrap-reading-order-requires-orient
@@ -63,7 +63,7 @@ links:
     evidence:
       - path: "AGENTS.md"
         heading: "1. Start here"
-        line_hint: 25
+        line_hint: 26
     approval_evidence: []
 
   - id: sys:governance:link:continuity-requires-bootstrap
@@ -165,7 +165,7 @@ links:
     evidence:
       - path: "AGENTS.md"
         heading: "1. Start here"
-        line_hint: 39
+        line_hint: 40
     approval_evidence: []
 
   - id: sys:governance:link:engineering-gates-requires-architect
@@ -240,7 +240,7 @@ links:
     evidence:
       - path: "AGENTS.md"
         heading: "2. Reasoning and safety"
-        line_hint: 49
+        line_hint: 50
     approval_evidence: []
 
   - id: sys:governance:link:behavioral-governance-constrains-define-goal
@@ -255,7 +255,7 @@ links:
     evidence:
       - path: "AGENTS.md"
         heading: "2. Reasoning and safety"
-        line_hint: 57
+        line_hint: 58
     approval_evidence: []
 
   - id: sys:governance:link:delegation-tier-constrains-pane-management
@@ -271,7 +271,7 @@ links:
     evidence:
       - path: "AGENTS.md"
         heading: "1. Start here"
-        line_hint: 41
+        line_hint: 42
     approval_evidence: []
 
   - id: sys:governance:link:delegation-tier-constrains-subagents-management
@@ -287,5 +287,5 @@ links:
     evidence:
       - path: "AGENTS.md"
         heading: "1. Start here"
-        line_hint: 41
+        line_hint: 42
     approval_evidence: []

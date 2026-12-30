@@ -3405,7 +3405,7 @@ class TestStage3AndStage2Lows(unittest.TestCase):
         legacy_by_id = {lk["id"]: lk for lk in ontology_check.parse_ontology_yaml(app_legacy)["links"]}
         self.assertEqual(
             legacy_by_id["sys:governance:link:behavioral-governance-constrains-define-goal"]["evidence"][0]["line_hint"],
-            57,
+            58,
         )
 
         pub_manifest = json.loads((repo_root / "work/build/carik-manifest.json").read_text(encoding="utf-8"))

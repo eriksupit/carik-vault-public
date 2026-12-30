@@ -1,14 +1,16 @@
 ---
-description: Run first-contact vault orientation via the orient skill (with direct SKILL.md read fallback when no Skill tool exists), reading canonical files in order and logging Orientation completed.
+description: Run unified first-run vault setup via the orient skill (with direct SKILL.md fallback when no Skill tool exists): core files read, harness-aware 9-aspect fit, .agents/agent-identity.md, owner-persona, and enum-only Context logging.
 ---
 
 # /orient
 
-Invoke the **`orient`** skill via the Skill tool when available. If your AI app lacks a Skill tool, read `.agents/skills/orient/SKILL.md` directly and follow every step under `## Procedure`.
+Invoke `orient` via the Skill tool when available; otherwise open `.agents/skills/orient/SKILL.md` directly and follow all 5 tasks under `## Procedure`.
 
-Workflow summary (100% Python-free):
-1. Read canonical files in order: `SCOPE.md` → `README.md` → `WORKFLOW.md` → `AGENTS.md`, followed by `.agents/Memory.md`, the heading index and newest entries of `.agents/Context.md` and `.agents/Lessons.md`, `.agents/Incidents.md` (and any applicable active records under `.agents/incidents/`), plus `writing-style/prose-writing-style.md` and `raw-kb/SOURCES.md`.
-2. Verify all 9 governance points internally against the live files (cite `file:line` in chat only if the owner explicitly asks).
-3. Append `## [YYYY-MM-DD] Orientation completed` at the bottom of `.agents/Context.md`.
+Unified 5-task sequence (100% Python-free, zero agent-side skip):
+1. **Core Governance Read:** Read the 10 core files in order (`SCOPE.md`, `README.md`, `WORKFLOW.md`, `AGENTS.md`, `.agents/{Memory,Context,Lessons,Incidents}.md`, `writing-style/prose-writing-style.md`, `raw-kb/SOURCES.md`) and verify all 9 governance points internally (41 public skills, 5-folder workflow).
+2. **Host Detection & Environment Fit:** Open `.agents/skills/harness-aware/SKILL.md`, load one matching host card, run the read-only 9-aspect `fit` inspection, and request per-change owner approval before any write.
+3. **Agent Identity Micro-Interview:** Configure optional `.agents/agent-identity.md` (default conversation language, agent name, optional tone/greeting; `<= 1024` bytes, non-secret) after explicit approval, or honor owner decline.
+4. **Owner Persona Execution:** Open `.agents/skills/owner-persona/SKILL.md` directly and run its fail-closed flow with the verbatim privacy notice and owner opt-in/decline right.
+5. **Log `Orientation completed` & Greeting:** Append one enum-only `Orientation completed` entry to `.agents/Context.md` (zero persona leakage) and greet the owner briefly in the configured conversation language.
 
 $ARGUMENTS

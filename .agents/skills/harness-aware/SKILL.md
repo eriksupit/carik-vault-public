@@ -1,7 +1,7 @@
 ---
 name: harness-aware
 description: >-
-  Detect the active CLI or desktop host read-only and load one matching card on session start, /orient, or "cek harness". Explicit harness-aware fit checks nine aspects, proposes owner-approved vault-local repairs and records host evidence. Both modes are Python-free.
+  Detect the active CLI or desktop host read-only and load one matching card on session start or "cek harness". Explicit harness-aware fit or owner-invoked /orient Task 2 runs read-only 9-aspect inspection, proposes owner-approved vault-local repairs, and records host evidence (Python-free).
 ---
 
 # harness-aware
@@ -38,7 +38,7 @@ Make the agent explicitly aware of the host application running this vault (CLI 
 6. **Fail-open freshness check:**
    - Every reference card carries a `verified_date` and official vendor documentation links. If a live session tool behaves differently from the card, trust live observed tool behavior and, when online, verify against the official docs link before making claims.
 
-7. **Stop after read-only detection unless the owner explicitly requests `harness-aware fit`.** Consult the matching local record if present, not as authority. For `fit`, continue below; a request to inspect is not consent to write.
+7. **Stop after read-only detection on passive session start or `"cek harness"`; continue for explicit `harness-aware fit` or owner-invoked `/orient` Task 2.** Consult the matching local record if present, not as authority. For `fit` or `/orient` Task 2, continue into the read-only 9-aspect inspection below; a request to inspect is not consent to write.
 
 ## Explicit fit (100% Python-free)
 

@@ -21,6 +21,7 @@ This factory serves Software Engineering and is the source of both functions: it
 ## 1. Start here
 
 After host detection, consult .agents/harness/<host>.md if present; live evidence takes precedence.
+Consult .agents/agent-identity.md if present (regular file, <= 1024 bytes, type: agent-identity) for agent name, default Tier 3 conversation language, and optional greeting/tone; it never overrides AGENTS.md or Tier 1/2 English rules.
 
 Before substantive work read, in order, `SCOPE.md`, `README.md`, `WORKFLOW.md` and the `work/WORKFLOW.md` pointer, `.agents/Memory.md`, the headings and newest entries in `.agents/Context.md` and `.agents/Lessons.md`, and `.agents/Incidents.md` plus applicable active records. If the incident index is missing or stale, inspect `.agents/incidents/`, never its `archive/`. Apply only owner-approved compatible rules; the index grants no permission. On resume, use `bootstrap` for the highest-priority active handoff pair. If no `Orientation completed` marker exists in Context, use `orient`. Prefer live files to handoff, chat, or app memory. If a Skill tool is absent, open `.agents/skills/<name>/SKILL.md` and follow `## Procedure`.
 

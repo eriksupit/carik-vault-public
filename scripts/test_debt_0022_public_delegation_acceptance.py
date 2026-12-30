@@ -545,8 +545,8 @@ class TestDebt0022PublicDelegationAcceptance(unittest.TestCase):
             )["links"]
             self.assertEqual(len(gov_links), 9)
             gov_hints = {lk["id"]: lk["evidence"][0]["line_hint"] for lk in gov_links}
-            self.assertEqual(gov_hints.get("sys:governance:link:delegation-tier-constrains-pane-management"), 62)
-            self.assertEqual(gov_hints.get("sys:governance:link:delegation-tier-constrains-subagents-management"), 62)
+            self.assertEqual(gov_hints.get("sys:governance:link:delegation-tier-constrains-pane-management"), 63)
+            self.assertEqual(gov_hints.get("sys:governance:link:delegation-tier-constrains-subagents-management"), 63)
 
             skill_links = oc.parse_ontology_yaml(
                 (extracted / ".agents/ontology/system/skills/links.yaml").read_text(encoding="utf-8")

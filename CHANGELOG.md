@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2026-12-30
+updated: 2026-12-31
 type: documentation
 status: active
 tags:
@@ -17,6 +17,25 @@ All notable release changes to the Carik AI workspace factory (`eriksupit/carik-
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
 
 ## [Unreleased]
+
+## [1.2.0] - 2026-12-31
+
+- **Baseline:** `main` @ `07eb95e` (`1.1.1`, 4-stage Selective Control-File Merge).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Upgraded `/orient` across factory/`app-build` (`.agents/skills/orient/SKILL.md`), `public` (`work/build/carik-source/.agents/skills/orient/SKILL.md`), and both slash commands (`.agents/commands/orient.md`, `work/build/carik-source/.agents/commands/orient.md`) into a 100% Python-free, zero-agent-side-skip 5-task **Thin Orchestrator** for unified first-run setup:
+    - Task 1: Core governance read (harmonizing `public` `9 core files -> 10 core files` and fixing `32 public skills -> 41 public skills`).
+    - Task 2: Mandatory delegation to `.agents/skills/harness-aware/SKILL.md` (amended at `L4, L41` so owner-invoked `/orient` Task 2 automatically runs read-only 9-aspect `fit` inspection while preserving explicit per-change owner write approval).
+    - Task 3: Optional 3-question Agent Identity micro-interview persisting non-secret, `<= 1024`-byte `.agents/agent-identity.md` (`type: agent-identity`, `schema_version: 1`, `## Agent Name`, `## Default Conversation Language`, `## Communication Tone & Greeting`) after owner approval, with symlink/invalid refusal and owner decline support.
+    - Task 4: Mandatory agent invocation of `.agents/skills/owner-persona/SKILL.md` (unmodified sole procedural source of truth) preserving `.gitignore` fail-closed gate, active-session deferral, verbatim privacy notice, and owner opt-in/decline right.
+    - Task 5: Enum-only `Orientation completed` logging in `.agents/Context.md` (zero persona leakage) and declarative greeting in the configured Tier 3 language.
+  - Installed static Hub-and-Pointer persistence lines in `AGENTS.md` (factory `L24`, `public` `L44`, and both Pointer 1 + Pointer 2 in `profiles/app-build/templates/AGENTS.md` under `## 7. Core Operational Invariants`), added `.agents/agent-identity.md` to factory root `.gitignore` only (keeping child `.gitignore` templates clean so child identity remains Git-trackable), and synchronized ontology `links.yaml`, `rules.yaml`, `catalog.yaml`, and test line-hint pins.
+  - Protected `.agents/agent-identity.md` as child-owned across factory and sterile public `update_carik.py`, `scripts/assemble_carik.py`, and `scripts/spawn_vault.py`, with case-insensitive leak rejection in `_verify_zip` and `COPY_IGNORE`, `_ONT_SYS_FORBIDDEN_EXACT` coverage, and pre-1.0.0 legacy digest exclusion.
+  - Updated `work/build/carik-source/MULAI-DARI-SINI.md`, `profiles/app-build/templates/MULAI-DARI-SINI.md`, and `work/build/carik-source/docs/03-KATALOG-SKILL-VAULT.md` for `/orient` unified first-run setup.
+  - Added automated protection, upgrade preservation, sterility, and skill-contract tests across `test_update_carik.py`, `test_assemble_carik.py`, and `test_spawn_vault.py`, verified 4 empirical behavioral `/orient` cases in disposable fixtures, and rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `1.2.0`.
+- **Compatibility / Migration:**
+  - **Existing `1.1.1` `public` child vaults:** Upgrade cleanly to `1.2.0` in one hop via `update_carik.py`, receiving updated `orient`, `harness-aware`, `AGENTS.md` static pointer, user guides, and updater protection while preserving any existing `.agents/agent-identity.md`, `.agents/harness/`, and `PERSONA-PEMILIK.md`.
+  - **Existing `1.1.1` `app-build` child vaults:** Upgrade cleanly to `1.2.0` in one hop via `update_carik.py`, receiving updated `orient`, `harness-aware`, and updater protection in Stage 1 and both static `AGENTS.md` pointers via Stage 2–3 `--diff-protected` selective merge.
 
 ## [1.1.1] - 2026-12-30
 

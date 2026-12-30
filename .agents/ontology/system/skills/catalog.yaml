@@ -545,7 +545,7 @@ entities:
       - factory
       - app-build
       - public
-    definition: "Detect the active CLI or desktop host read-only and load one matching card on session start, /orient, or \"cek harness\". Explicit harness-aware fit checks nine aspects, proposes owner-approved vault-local repairs and records host evidence. Both modes are Python-free."
+    definition: "Detect the active CLI or desktop host read-only and load one matching card on session start or \"cek harness\". Explicit harness-aware fit or owner-invoked /orient Task 2 runs read-only 9-aspect inspection, proposes owner-approved vault-local repairs, and records host evidence (Python-free)."
     triggers:
       - /orient
       - cek harness
@@ -714,7 +714,7 @@ entities:
       - factory
       - app-build
       - public
-    definition: Run first-contact vault orientation when no Orientation completed marker exists in .agents/Context.md, or on /orient, logging the marker (100% Python-free).
+    definition: "Run unified first-run vault setup on first contact (no Orientation completed marker in .agents/Context.md) or /orient: core governance read, harness-aware 9-aspect fit, .agents/agent-identity.md micro-interview, owner-persona execution, and enum-only Context logging (100% Python-free)."
     triggers:
       - orient
       - pahami vault ini
