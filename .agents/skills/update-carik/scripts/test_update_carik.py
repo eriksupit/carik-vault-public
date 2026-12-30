@@ -3799,6 +3799,384 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertEqual(a_rep["added"], [], a_rep)
         self.assertEqual(a_rep["updated"], [], a_rep)
 
+    def _load_public_updater_module(self):
+        repo_root = Path(__file__).resolve().parents[4]
+        pub_path = repo_root / "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py"
+        spec = importlib.util.spec_from_file_location("public_update_carik_test_mod", pub_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod, pub_path
+
+    def _make_signed_public_release(self, name: str, version: str = "1.1.1") -> Path:
+        rel = self.root / name
+        write(rel / ".gitignore", "# upstream gitignore\n/.agents/index/\n/.agents/sessions/runs/\n")
+        write(rel / "AGENTS.md", "# Public Upstream AGENTS v2\n")
+        write(rel / "CREATIVE-LAW.md", "# Public Upstream CREATIVE-LAW\n")
+        write(rel / "MULAI-DARI-SINI.md", "# Public Upstream MULAI\n")
+        write(rel / "README.md", "# Public Upstream README\n")
+        write(rel / "WORKFLOW.md", "# Public Upstream WORKFLOW\n")
+        write(rel / "CARIK-CHARTER.md", "# Upstream Charter v2\n")
+        write(rel / "SCOPE.md", "# Upstream Scope Template\n")
+        write(rel / ".agents/Memory.md", "# Upstream Memory Template\n")
+        write(rel / ".agents/Context.md", "# Upstream Context Template\n")
+        write(rel / ".agents/Lessons.md", "# Upstream Lessons Template\n")
+        write(rel / ".agents/SOUL.md", "# Upstream SOUL v2\n")
+        write(rel / ".agents/Debt.md", "# Upstream Debt Template Should Stay Ignored\n")
+        write(rel / ".agents/skills/demo/SKILL.md", "---\nname: demo\ndescription: demo\n---\n# demo v2\n")
+        write(
+            rel / ".agents/skills/manifest.json",
+            json.dumps({"schema_version": 1, "harness_owned": {"demo": {"publish_user": False}}, "retired": []}) + "\n",
+        )
+        write(rel / "scripts/sync-skills.py", "# sync v2\n", 0o755)
+        meta = {
+            "schema_version": 1,
+            "release_version": version,
+            "profile": "public",
+            "built_date": "2026-12-02",
+            "upstream_skills": ["demo"],
+            "upstream_owned_paths": [
+                "AGENTS.md",
+                "CREATIVE-LAW.md",
+                "MULAI-DARI-SINI.md",
+                "README.md",
+                "WORKFLOW.md",
+                "CARIK-CHARTER.md",
+                ".agents/carik-release.json",
+                ".agents/skills/manifest.json",
+                "scripts/",
+            ],
+            "protected_user_paths": list(update_carik.DEFAULT_PROTECTED_USER_PATHS),
+            "seed_files": list(update_carik.SEED_IF_MISSING),
+            "retired_skills": [],
+        }
+        meta["release_digest"] = update_carik.public_release_digest(rel, meta)
+        write(rel / update_carik.META, json.dumps(meta, indent=2) + "\n")
+        return rel
+
+    def test_app_build_classifies_9_protected_files_against_authoritative_templates(self) -> None:
+        repo_root = Path(__file__).resolve().parents[4]
+        src = self.vendor_source()
+        for rel in (".agents/SOUL.md", ".gitignore", "MULAI-DARI-SINI.md", "README.md", "work/WORKFLOW.md"):
+            if (repo_root / rel).is_file():
+                dst = src / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(repo_root / rel, dst)
+
+        child = self.root / "app-child-9files"
+        subprocess.run(
+            [sys.executable, "-B", str(src / "scripts/spawn_vault.py"), "--target", str(child), "--source", str(src), "--allow-external", "--profile", "app-build"],
+            cwd=src,
+            check=True,
+            capture_output=True,
+        )
+        debt_text = "# Engineering Debt\n\n## DEBT-0001\nOwner project debt.\n"
+        write(child / ".agents/Debt.md", debt_text)
+        write(child / ".gitignore", "# child custom gitignore\n")
+        write(child / ".agents/SOUL.md", "# child custom SOUL\n")
+
+        expected_map = {
+            ".gitignore": "profiles/app-build/templates/.gitignore",
+            "AGENTS.md": "profiles/app-build/templates/AGENTS.md",
+            "CREATIVE-LAW.md": "profiles/app-build/templates/CREATIVE-LAW.md",
+            "MULAI-DARI-SINI.md": "profiles/app-build/templates/MULAI-DARI-SINI.md",
+            "README.md": "profiles/app-build/templates/README.md",
+            "WORKFLOW.md": "profiles/app-build/WORKFLOW.md",
+            "work/WORKFLOW.md": "profiles/app-build/WORKFLOW.md",
+            ".agents/SOUL.md": ".agents/SOUL.md",
+        }
+        res = update_carik.run_update(child, src, False, None, False, diff_protected=True)
+        self.assertEqual(res["status"], "dry-run", res)
+        self.assertEqual(set(res["control_files_with_upstream_changes"]), set(expected_map))
+        self.assertEqual(res["control_file_template_sources"], expected_map)
+        self.assertEqual(res["counts"]["control_files_with_upstream_changes"], len(expected_map))
+        self.assertEqual(
+            set(res["control_files_with_upstream_changes"]) & set(res["owner_data_protected_with_upstream_changes"]),
+            set(),
+        )
+        self.assertEqual(
+            sorted(set(res["control_files_with_upstream_changes"]) | set(res["owner_data_protected_with_upstream_changes"])),
+            res["protected_with_upstream_changes"],
+        )
+        self.assertIn(".agents/Debt.md", res["skipped_protected"])
+        for key in (
+            "control_files_with_upstream_changes",
+            "owner_data_protected_with_upstream_changes",
+            "protected_with_upstream_changes",
+            "protected_diffs",
+        ):
+            self.assertNotIn(".agents/Debt.md", res[key], key)
+
+        # Child AGENTS.md matching authoritative template (but differing from factory root AGENTS.md) must not flag.
+        tpl_agents = (src / "profiles/app-build/templates/AGENTS.md").read_bytes()
+        self.assertNotEqual((src / "AGENTS.md").read_bytes(), tpl_agents)
+        (child / "AGENTS.md").write_bytes(tpl_agents)
+        res_match = update_carik.run_update(child, src, False, None, False)
+        self.assertNotIn("AGENTS.md", res_match["control_files_with_upstream_changes"])
+        self.assertNotIn("AGENTS.md", res_match["protected_with_upstream_changes"])
+        self.assertNotIn("protected_diffs", res_match)
+
+        # Removing factory root work/WORKFLOW.md still evaluates child work/WORKFLOW.md against profiles/app-build/WORKFLOW.md.
+        (src / "work/WORKFLOW.md").unlink()
+        res_postwalk = update_carik.run_update(child, src, False, None, False)
+        self.assertIn("work/WORKFLOW.md", res_postwalk["control_files_with_upstream_changes"])
+        self.assertEqual(res_postwalk["control_file_template_sources"]["work/WORKFLOW.md"], "profiles/app-build/WORKFLOW.md")
+
+        # Strict non-fallback when profiles/app-build/templates/ exists: missing README template must not fall back to factory root README.md.
+        src_spec_path = src / "work/build/carik-manifest.json"
+        src_spec = json.loads(src_spec_path.read_text(encoding="utf-8"))
+        maj, mino, pat = (int(x) for x in src_spec["release_version"].split("."))
+        src_spec["release_version"] = f"{maj}.{mino}.{pat + 1}"
+        write(src_spec_path, json.dumps(src_spec, indent=2) + "\n")
+        (src / "profiles/app-build/templates/README.md").unlink()
+        res_nofallback = update_carik.run_update(child, src, False, None, False)
+        self.assertEqual(res_nofallback["status"], "dry-run", res_nofallback)
+        self.assertNotIn("README.md", res_nofallback["control_files_with_upstream_changes"])
+        self.assertNotIn("README.md", res_nofallback["protected_with_upstream_changes"])
+
+        # Applying preserves .agents/Debt.md verbatim.
+        applied = update_carik.run_update(child, src, False, None, True, plan_digest=res_nofallback["plan_digest"])
+        self.assertEqual(applied["status"], "applied", applied)
+        self.assertEqual((child / ".agents/Debt.md").read_text(encoding="utf-8"), debt_text)
+
+    def test_public_classifies_control_vs_owner_data_and_optout_across_both_updaters(self) -> None:
+        pub_mod, _ = self._load_public_updater_module()
+        src = self._make_signed_public_release("pub-src-classify", version="1.1.1")
+
+        for label, mod in (("factory", update_carik), ("public", pub_mod)):
+            tgt = self.root / f"pub-tgt-classify-{label}"
+            shutil.copytree(src, tgt)
+            write(tgt / ".gitignore", "# owner custom gitignore\n")
+            write(tgt / ".agents/SOUL.md", "# owner custom SOUL\n")
+            write(tgt / "AGENTS.md", "# owner opted-out AGENTS\n")
+            write(tgt / ".agents/skills/demo/SKILL.md", "# owner opted-out demo skill\n")
+            write(tgt / "SCOPE.md", "# owner scope\n")
+            write(tgt / ".agents/Debt.md", "# owner debt ledger\n")
+            write(tgt / ".agents/update-protect.txt", "agents.md\n.agents/skills/demo/\n")
+
+            preview = mod.run_update(tgt, src, False, None, False)
+            self.assertEqual(preview["status"], "dry-run", (label, preview))
+            self.assertNotIn("protected_diffs", preview)
+            self.assertEqual(
+                set(preview["control_files_with_upstream_changes"]),
+                {".gitignore", ".agents/SOUL.md", "AGENTS.md"},
+                (label, preview),
+            )
+            self.assertEqual(
+                preview["control_file_template_sources"],
+                {".agents/SOUL.md": ".agents/SOUL.md", ".gitignore": ".gitignore", "AGENTS.md": "AGENTS.md"},
+                label,
+            )
+            self.assertIn(".agents/skills/demo/SKILL.md", preview["owner_data_protected_with_upstream_changes"])
+            self.assertIn("SCOPE.md", preview["owner_data_protected_with_upstream_changes"])
+            self.assertEqual(
+                set(preview["control_files_with_upstream_changes"])
+                & set(preview["owner_data_protected_with_upstream_changes"]),
+                set(),
+                label,
+            )
+            self.assertEqual(
+                sorted(
+                    set(preview["control_files_with_upstream_changes"])
+                    | set(preview["owner_data_protected_with_upstream_changes"])
+                ),
+                preview["protected_with_upstream_changes"],
+                label,
+            )
+            for key in (
+                "control_files_with_upstream_changes",
+                "owner_data_protected_with_upstream_changes",
+                "protected_with_upstream_changes",
+            ):
+                self.assertNotIn(".agents/Debt.md", preview[key], (label, key))
+
+            diff_res = mod.run_update(tgt, src, False, None, False, diff_protected=True)
+            self.assertEqual(diff_res["status"], "dry-run", (label, diff_res))
+            self.assertEqual(
+                set(diff_res["protected_diffs"].keys()),
+                {".gitignore", ".agents/SOUL.md", "AGENTS.md"},
+                label,
+            )
+            self.assertTrue(diff_res["protected_diffs"]["AGENTS.md"]["locally_opted_out"], label)
+            self.assertFalse(diff_res["protected_diffs"][".gitignore"]["locally_opted_out"], label)
+            self.assertFalse(diff_res["protected_diffs"][".agents/SOUL.md"]["locally_opted_out"], label)
+            self.assertNotIn(".agents/Debt.md", diff_res["protected_diffs"], label)
+
+    def test_diff_protected_readonly_dirty_git_mutual_exclusion_symlink_and_binary(self) -> None:
+        pub_mod, pub_path = self._load_public_updater_module()
+        fac_path = Path(__file__).resolve().parent / "update_carik.py"
+        src_v1 = self._make_signed_public_release("pub-src-v1", version="1.1.0")
+        src_v2 = self._make_signed_public_release("pub-src-v2", version="1.1.1")
+        write(src_v2 / "CARIK-CHARTER.md", "# Upstream Charter v2 updated\n")
+        meta_v2 = json.loads((src_v2 / update_carik.META).read_text(encoding="utf-8"))
+        meta_v2["release_digest"] = update_carik.public_release_digest(src_v2, meta_v2)
+        write(src_v2 / update_carik.META, json.dumps(meta_v2, indent=2) + "\n")
+
+        outside = self.root / "outside-secret.txt"
+        write(outside, "OUTSIDE SECRET CONTENT\n")
+
+        for label, mod, script_path in (("factory", update_carik, fac_path), ("public", pub_mod, pub_path)):
+            tgt = self.root / f"git-diff-protected-{label}"
+            shutil.copytree(src_v1, tgt)
+            write(tgt / ".gitignore", "# owner gitignore v1\n")
+            (tgt / ".agents/SOUL.md").write_bytes(b"\x89PNG\x00\x01\x02binary-soul")
+            (tgt / "README.md").unlink()
+            (tgt / "README.md").symlink_to(outside)
+            write(tgt / ".agents/update-protect.txt", "README.md\n")
+
+            subprocess.run(["git", "init", str(tgt)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(tgt), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(tgt), "config", "user.name", "Test"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(tgt), "add", "-A"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(tgt), "commit", "-m", "init"], check=True, capture_output=True)
+
+            # Stage 1 apply leaves uncommitted Git changes (carik-release.json + CARIK-CHARTER.md).
+            stage1_prev = mod.run_update(tgt, src_v2, False, None, False)
+            self.assertEqual(stage1_prev["status"], "dry-run", (label, stage1_prev))
+            stage1_app = mod.run_update(tgt, src_v2, False, None, True, plan_digest=stage1_prev["plan_digest"])
+            self.assertEqual(stage1_app["status"], "applied", (label, stage1_app))
+            (tgt / ".agents/.update.lock").unlink(missing_ok=True)
+            backups_before = sorted(p.name for p in (tgt / "work/archive").glob("update-backup-*"))
+            snap_before = snapshot(tgt)
+
+            # Stage 2 --diff-protected succeeds read-only on uncommitted post-Stage-1 Git state.
+            proc = subprocess.run(
+                [sys.executable, "-B", str(script_path), "--target", str(tgt), "--source", str(src_v2), "--diff-protected"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, (label, proc.stdout, proc.stderr))
+            diff_data = json.loads(proc.stdout)
+            self.assertEqual(diff_data["status"], "dry-run", (label, diff_data))
+            self.assertIsNotNone(diff_data["dirty_git_warning"], label)
+
+            gi_diff = diff_data["protected_diffs"][".gitignore"]
+            self.assertFalse(gi_diff["binary"], label)
+            self.assertIn("--- a/.gitignore", gi_diff["diff"], label)
+            self.assertIn("+++ b/.gitignore", gi_diff["diff"], label)
+            self.assertEqual(gi_diff["target_sha256"], hashlib.sha256((tgt / ".gitignore").read_bytes()).hexdigest())
+            self.assertEqual(gi_diff["upstream_sha256"], hashlib.sha256((src_v2 / ".gitignore").read_bytes()).hexdigest())
+
+            soul_diff = diff_data["protected_diffs"][".agents/SOUL.md"]
+            self.assertTrue(soul_diff["binary"], label)
+            self.assertIsNone(soul_diff["diff"], label)
+
+            self.assertNotIn("README.md", diff_data["control_files_with_upstream_changes"], label)
+            self.assertNotIn("README.md", diff_data["protected_diffs"], label)
+            self.assertEqual(outside.read_text(encoding="utf-8"), "OUTSIDE SECRET CONTENT\n")
+            self.assertEqual(snapshot(tgt), snap_before, label)
+            self.assertFalse((tgt / ".agents/.update.lock").exists(), label)
+            self.assertEqual(sorted(p.name for p in (tgt / "work/archive").glob("update-backup-*")), backups_before, label)
+
+            # Mutual exclusion: --diff-protected rejects --apply and --recover-rollback without lock or mutations.
+            for extra_flag in ("--apply", "--recover-rollback"):
+                bad = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        str(script_path),
+                        "--target",
+                        str(tgt),
+                        "--source",
+                        str(src_v2),
+                        "--diff-protected",
+                        extra_flag,
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(bad.returncode, 1, (label, extra_flag, bad.stdout))
+                bad_data = json.loads(bad.stdout)
+                self.assertEqual(bad_data["status"], "rejected", (label, extra_flag, bad_data))
+                self.assertEqual(bad_data["compatibility_reason"], "incomplete-release", (label, extra_flag, bad_data))
+                self.assertFalse((tgt / ".agents/.update.lock").exists(), (label, extra_flag))
+                self.assertEqual(snapshot(tgt), snap_before, (label, extra_flag))
+
+    def test_update_carik_skill_docs_4_stage_contract_and_public_sterility(self) -> None:
+        repo_root = Path(__file__).resolve().parents[4]
+        scripts_dir = str(repo_root / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import skill_store
+        import test_assemble_carik as tac
+
+        bad_pub_refs = (
+            "work/review/",
+            "allow-external",
+            "VAULT_ALLOW_EXTERNAL",
+            "gh api",
+            "Worker Checkpoint",
+            "pane-management",
+            "deepseek-runner",
+            "branch-scope",
+            "docs/plans/",
+            "sinkronkan dari pabrik",
+            "verify_activation.py",
+            "profiles/",
+        )
+        req_pub_words = (
+            "Python-free",
+            "read-only",
+            "verified Python updater",
+            "public_updater_sha256",
+            "--plan-digest",
+            "--recover-rollback",
+        )
+        for rel, is_pub in (
+            (".agents/skills/update-carik/SKILL.md", False),
+            ("work/build/carik-source/.agents/skills/update-carik/SKILL.md", True),
+        ):
+            p = repo_root / rel
+            text = p.read_text(encoding="utf-8")
+            lines = text.splitlines()
+            self.assertEqual(lines[0], "---", rel)
+            close = lines.index("---", 1)
+            fm_keys = [l.split(":", 1)[0].strip() for l in lines[1:close] if ":" in l]
+            self.assertEqual(fm_keys, ["name", "description"], rel)
+            meta = skill_store.parse_skill_metadata(p)
+            self.assertEqual(meta.name, "update-carik", rel)
+            self.assertLessEqual(len(meta.description), 400, rel)
+            for trig in ("Inspect", "update", "release"):
+                self.assertIn(trig, meta.description, (rel, trig))
+            self.assertEqual(lines[7], "## Purpose", rel)
+            h2s = [l for l in lines if l.startswith("## ")]
+            self.assertEqual(
+                h2s,
+                ["## Purpose", "## Procedure", "## Rules & Boundaries", "## Output & Verification"],
+                rel,
+            )
+            for tok in ("--diff-protected", "control_files_with_upstream_changes", "## Goal Contract", ".agents/Debt.md", "control-merge-pre"):
+                self.assertIn(tok, text, (rel, tok))
+            if is_pub:
+                for word in req_pub_words:
+                    self.assertIn(word, text, (rel, word))
+                for bad in bad_pub_refs:
+                    self.assertNotIn(bad, text, (rel, bad))
+                raw_skill = tac.sterility_content("carik-vault/.agents/skills/update-carik/SKILL.md", p.read_bytes())
+                for tok in tac.FORBIDDEN_HOST_TOOL_BYTES:
+                    self.assertNotIn(tok, raw_skill, (rel, tok))
+            else:
+                self.assertIn("verify_activation.py", text)
+                for cf in (
+                    ".gitignore",
+                    "AGENTS.md",
+                    "CREATIVE-LAW.md",
+                    "MULAI-DARI-SINI.md",
+                    "README.md",
+                    "WORKFLOW.md",
+                    "work/WORKFLOW.md",
+                    ".agents/SOUL.md",
+                ):
+                    self.assertIn(cf, text, (rel, cf))
+
+        pub_upd = repo_root / "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py"
+        pub_upd_bytes = pub_upd.read_bytes()
+        raw_upd = tac.sterility_content("carik-vault/.agents/skills/update-carik/scripts/update_carik.py", pub_upd_bytes)
+        for tok in tac.FORBIDDEN_HOST_TOOL_BYTES:
+            self.assertNotIn(tok, raw_upd, tok)
+        self.assertNotIn(b"APP_BUILD_CONTROL_TEMPLATE_MAP", pub_upd_bytes)
+        self.assertNotIn(b"profiles/app-build/templates/", pub_upd_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()

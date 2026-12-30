@@ -7,6 +7,7 @@ import contextlib
 import fcntl
 import ast
 import datetime as dt
+import difflib
 import fnmatch
 import hashlib
 import json
@@ -176,6 +177,27 @@ APP_BUILD_EXCLUDE_PATTERNS = ("*.test.ts", "test_*.py", "__pycache__", "*.pyc", 
 # Protected continuity/asset files a migrated child vault may lack; copied only if absent.
 SEED_IF_MISSING = ("SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md", ".agents/SOUL.md")
 APP_BUILD_SEED_IF_MISSING = (".agents/SOUL.md", ".agents/previews/style.css", ".agents/Debt.md")
+
+PUBLIC_CONTROL_FILE_PATHS = (
+    ".gitignore",
+    "AGENTS.md",
+    "CREATIVE-LAW.md",
+    "MULAI-DARI-SINI.md",
+    "README.md",
+    "WORKFLOW.md",
+    ".agents/SOUL.md",
+)
+APP_BUILD_CONTROL_TEMPLATE_MAP = {
+    ".gitignore": "profiles/app-build/templates/.gitignore",
+    "AGENTS.md": "profiles/app-build/templates/AGENTS.md",
+    "CREATIVE-LAW.md": "profiles/app-build/templates/CREATIVE-LAW.md",
+    "MULAI-DARI-SINI.md": "profiles/app-build/templates/MULAI-DARI-SINI.md",
+    "README.md": "profiles/app-build/templates/README.md",
+    "WORKFLOW.md": "profiles/app-build/WORKFLOW.md",
+    "work/WORKFLOW.md": "profiles/app-build/WORKFLOW.md",
+    ".agents/SOUL.md": ".agents/SOUL.md",
+}
+CHILD_OWNED_LEDGER_PATHS = (".agents/Debt.md",)
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -592,17 +614,118 @@ def _extract_default_preview_css(release_root: Path) -> bytes | None:
     return None
 
 
+def _resolve_control_template_source(
+    release_root: Path,
+    release_profile: str,
+    rel_posix: str,
+) -> tuple[str, bytes] | None:
+    if release_profile == "app-build":
+        mapped_rel = APP_BUILD_CONTROL_TEMPLATE_MAP.get(rel_posix)
+        if mapped_rel is None or _has_symlink(release_root, mapped_rel):
+            return None
+        mapped_path = release_root / mapped_rel
+        if mapped_path.is_file():
+            return mapped_rel, mapped_path.read_bytes()
+        templates_dir = release_root / "profiles" / "app-build" / "templates"
+        if not templates_dir.is_dir() and not templates_dir.is_symlink():
+            if not _has_symlink(release_root, rel_posix):
+                fallback_path = release_root / rel_posix
+                if fallback_path.is_file():
+                    return rel_posix, fallback_path.read_bytes()
+        return None
+    if rel_posix not in PUBLIC_CONTROL_FILE_PATHS or _has_symlink(release_root, rel_posix):
+        return None
+    src_path = release_root / rel_posix
+    if src_path.is_file():
+        return rel_posix, src_path.read_bytes()
+    return None
+
+
+def _compute_unified_diff(
+    target_root: Path,
+    rel_posix: str,
+    template_rel: str,
+    upstream_bytes: bytes,
+    locally_opted_out: bool,
+) -> dict[str, Any] | None:
+    if _has_symlink(target_root, rel_posix):
+        return None
+    dst_path = target_root / rel_posix
+    if not dst_path.is_file() or dst_path.is_symlink():
+        return None
+    target_bytes = dst_path.read_bytes()
+    is_binary = (b"\x00" in target_bytes) or (b"\x00" in upstream_bytes)
+    if is_binary:
+        diff_text: str | None = None
+    else:
+        target_lines = target_bytes.decode("utf-8", errors="replace").splitlines(keepends=True)
+        upstream_lines = upstream_bytes.decode("utf-8", errors="replace").splitlines(keepends=True)
+        diff_text = "".join(
+            difflib.unified_diff(
+                target_lines,
+                upstream_lines,
+                fromfile=f"a/{rel_posix}",
+                tofile=f"b/{template_rel}",
+            )
+        )
+    return {
+        "template_source": template_rel,
+        "target_sha256": _sha256_bytes(target_bytes),
+        "upstream_sha256": _sha256_bytes(upstream_bytes),
+        "locally_opted_out": locally_opted_out,
+        "binary": is_binary,
+        "diff": diff_text,
+    }
+
+
 def _record_protected_change(
     target_root: Path,
     rel_posix: str,
     src_bytes: bytes,
     skipped_protected: list[str],
     protected_with_upstream_changes: list[str],
+    *,
+    release_root: Path,
+    release_profile: str,
+    local_protected: list[str],
+    control_files_with_upstream_changes: list[str],
+    owner_data_protected_with_upstream_changes: list[str],
+    control_file_template_sources: dict[str, str],
+    protected_diffs: dict[str, dict[str, Any]],
+    diff_protected: bool = False,
 ) -> None:
-    skipped_protected.append(rel_posix)
+    if rel_posix not in skipped_protected:
+        skipped_protected.append(rel_posix)
+    if _matches_prefix(rel_posix, CHILD_OWNED_LEDGER_PATHS, casefold=True):
+        return
+    is_control = (
+        rel_posix in APP_BUILD_CONTROL_TEMPLATE_MAP
+        if release_profile == "app-build"
+        else rel_posix in PUBLIC_CONTROL_FILE_PATHS
+    )
+    if is_control:
+        resolved = _resolve_control_template_source(release_root, release_profile, rel_posix)
+        if resolved is None:
+            return
+        template_rel, template_bytes = resolved
+        if not _has_symlink(target_root, rel_posix):
+            dst_existing = target_root / rel_posix
+            if dst_existing.is_file() and _sha256_bytes(dst_existing.read_bytes()) != _sha256_bytes(template_bytes):
+                control_files_with_upstream_changes.append(rel_posix)
+                control_file_template_sources[rel_posix] = template_rel
+                protected_with_upstream_changes.append(rel_posix)
+                if diff_protected:
+                    locally_opted_out = _matches_prefix(rel_posix, local_protected, casefold=True)
+                    diff_entry = _compute_unified_diff(
+                        target_root, rel_posix, template_rel, template_bytes, locally_opted_out
+                    )
+                    if diff_entry is not None:
+                        protected_diffs[rel_posix] = diff_entry
+        return
     if not _has_symlink(target_root, rel_posix):
         dst_existing = target_root / rel_posix
         if dst_existing.is_file() and _sha256_bytes(dst_existing.read_bytes()) != _sha256_bytes(src_bytes):
+            owner_data_protected_with_upstream_changes.append(rel_posix)
             protected_with_upstream_changes.append(rel_posix)
 
 
@@ -1567,6 +1690,7 @@ def run_update(
     plan_digest=None,
     recover_rollback=False,
     tag=None,
+    diff_protected=False,
 ):
     root = target_root.resolve()
     report: dict[str, Any] = dict(
@@ -1587,6 +1711,7 @@ def run_update(
         target=str(root),
     )
     try:
+        require(not (diff_protected and (apply or recover_rollback)), "incomplete-release")
         require(not (root / ".agents").is_symlink(), "metadata-protected")
         require((root / ".agents").is_dir(), "metadata-missing")
         with locked(root) if apply or recover_rollback else contextlib.nullcontext():
@@ -1687,6 +1812,7 @@ def run_update(
                         apply,
                         plan_digest,
                         report,
+                        diff_protected=diff_protected,
                     )
                     report.update(result)
                     if report["status"] == "rejected":
@@ -1715,6 +1841,7 @@ def _plan(
     apply,
     expected,
     report,
+    diff_protected: bool = False,
 ):
     release_meta: dict[str, Any]
     meta_file = release_root / META
@@ -1856,6 +1983,10 @@ def _plan(
     unchanged: list[str] = []
     skipped_protected: list[str] = []
     protected_with_upstream_changes: list[str] = []
+    control_files_with_upstream_changes: list[str] = []
+    owner_data_protected_with_upstream_changes: list[str] = []
+    control_file_template_sources: dict[str, str] = {}
+    protected_diffs: dict[str, dict[str, Any]] = {}
 
     planned_writes: list[tuple[str, bytes, bool]] = []
     symlinked: list[str] = [p for p in ("work", "work/archive") if _has_symlink(target_root, p)]
@@ -1918,7 +2049,19 @@ def _plan(
                     continue
                 if _matches_prefix(rel_posix, local_protected, casefold=True) or os.path.lexists(target_root / rel_posix):
                     _record_protected_change(
-                        target_root, rel_posix, src_file.read_bytes(), skipped_protected, protected_with_upstream_changes
+                        target_root,
+                        rel_posix,
+                        src_file.read_bytes(),
+                        skipped_protected,
+                        protected_with_upstream_changes,
+                        release_root=release_root,
+                        release_profile=release_profile,
+                        local_protected=local_protected,
+                        control_files_with_upstream_changes=control_files_with_upstream_changes,
+                        owner_data_protected_with_upstream_changes=owner_data_protected_with_upstream_changes,
+                        control_file_template_sources=control_file_template_sources,
+                        protected_diffs=protected_diffs,
+                        diff_protected=diff_protected,
                     )
                 elif _has_symlink(target_root, rel_posix):
                     symlinked.append(rel_posix)
@@ -1930,7 +2073,19 @@ def _plan(
                 rel_posix, upstream_owned_paths, upstream_skills, protected_user_paths
             ):
                 _record_protected_change(
-                    target_root, rel_posix, src_file.read_bytes(), skipped_protected, protected_with_upstream_changes
+                    target_root,
+                    rel_posix,
+                    src_file.read_bytes(),
+                    skipped_protected,
+                    protected_with_upstream_changes,
+                    release_root=release_root,
+                    release_profile=release_profile,
+                    local_protected=local_protected,
+                    control_files_with_upstream_changes=control_files_with_upstream_changes,
+                    owner_data_protected_with_upstream_changes=owner_data_protected_with_upstream_changes,
+                    control_file_template_sources=control_file_template_sources,
+                    protected_diffs=protected_diffs,
+                    diff_protected=diff_protected,
                 )
                 continue
             if _has_symlink(target_root, rel_posix):
@@ -1982,7 +2137,19 @@ def _plan(
             if css_bytes is not None:
                 if _matches_prefix(rel_css, local_protected, casefold=True) or os.path.lexists(target_root / rel_css):
                     _record_protected_change(
-                        target_root, rel_css, css_bytes, skipped_protected, protected_with_upstream_changes
+                        target_root,
+                        rel_css,
+                        css_bytes,
+                        skipped_protected,
+                        protected_with_upstream_changes,
+                        release_root=release_root,
+                        release_profile=release_profile,
+                        local_protected=local_protected,
+                        control_files_with_upstream_changes=control_files_with_upstream_changes,
+                        owner_data_protected_with_upstream_changes=owner_data_protected_with_upstream_changes,
+                        control_file_template_sources=control_file_template_sources,
+                        protected_diffs=protected_diffs,
+                        diff_protected=diff_protected,
                     )
                 elif _has_symlink(target_root, rel_css):
                     symlinked.append(rel_css)
@@ -1999,13 +2166,66 @@ def _plan(
                 ).encode("utf-8")
                 if _matches_prefix(rel_debt, local_protected, casefold=True) or os.path.lexists(target_root / rel_debt):
                     _record_protected_change(
-                        target_root, rel_debt, debt_bytes, skipped_protected, protected_with_upstream_changes
+                        target_root,
+                        rel_debt,
+                        debt_bytes,
+                        skipped_protected,
+                        protected_with_upstream_changes,
+                        release_root=release_root,
+                        release_profile=release_profile,
+                        local_protected=local_protected,
+                        control_files_with_upstream_changes=control_files_with_upstream_changes,
+                        owner_data_protected_with_upstream_changes=owner_data_protected_with_upstream_changes,
+                        control_file_template_sources=control_file_template_sources,
+                        protected_diffs=protected_diffs,
+                        diff_protected=diff_protected,
                     )
                 elif _has_symlink(target_root, rel_debt):
                     symlinked.append(rel_debt)
                 else:
                     added.append(rel_debt)
                     planned_writes.append((rel_debt, debt_bytes, False))
+
+    visited_rels = set(added) | set(updated) | set(unchanged) | set(skipped_protected) | set(symlinked)
+    control_candidates = (
+        tuple(APP_BUILD_CONTROL_TEMPLATE_MAP) if release_profile == "app-build" else PUBLIC_CONTROL_FILE_PATHS
+    )
+    for rel_posix in control_candidates:
+        if rel_posix in visited_rels:
+            continue
+        if _is_upstream_allowed(rel_posix, upstream_owned_paths, upstream_skills, protected_user_paths):
+            continue
+        resolved = _resolve_control_template_source(release_root, release_profile, rel_posix)
+        if resolved is None:
+            continue
+        _record_protected_change(
+            target_root,
+            rel_posix,
+            resolved[1],
+            skipped_protected,
+            protected_with_upstream_changes,
+            release_root=release_root,
+            release_profile=release_profile,
+            local_protected=local_protected,
+            control_files_with_upstream_changes=control_files_with_upstream_changes,
+            owner_data_protected_with_upstream_changes=owner_data_protected_with_upstream_changes,
+            control_file_template_sources=control_file_template_sources,
+            protected_diffs=protected_diffs,
+            diff_protected=diff_protected,
+        )
+
+    control_files_with_upstream_changes = sorted(set(control_files_with_upstream_changes))
+    owner_data_protected_with_upstream_changes = sorted(set(owner_data_protected_with_upstream_changes))
+    protected_with_upstream_changes = sorted(
+        set(control_files_with_upstream_changes) | set(owner_data_protected_with_upstream_changes)
+    )
+    control_file_template_sources = {
+        rel: control_file_template_sources[rel] for rel in control_files_with_upstream_changes
+    }
+    if diff_protected:
+        protected_diffs = {
+            rel: protected_diffs[rel] for rel in control_files_with_upstream_changes if rel in protected_diffs
+        }
 
     if synthesized_meta:
         rel_meta = ".agents/carik-release.json"
@@ -2106,7 +2326,7 @@ def _plan(
     if not any(rel==META for rel,_,_ in planned_writes):
         planned_writes.append((META,persisted_meta_bytes,False))
     actions = inventory(target_root,planned_writes,retire)
-    dirty_git = git_check(target_root,[a['path'] for a in actions])
+    dirty_git = git_check(target_root, [] if diff_protected else [a['path'] for a in actions])
     report.update(protected_skips=skipped_protected,planned_actions=actions)
     plan = {k:report[k] for k in ('target','profile','source_trust','incoming_version','release_digest',
                                    'commit_sha','prior_version','planned_actions')}
@@ -2135,6 +2355,7 @@ def _plan(
             "unchanged": len(unchanged),
             "skipped_protected": len(skipped_protected),
             "protected_with_upstream_changes": len(protected_with_upstream_changes),
+            "control_files_with_upstream_changes": len(control_files_with_upstream_changes),
         },
         "added": added,
         "updated": updated,
@@ -2143,6 +2364,10 @@ def _plan(
         "local_protected_rules": local_protected,
         "skipped_protected": skipped_protected,
         "protected_with_upstream_changes": protected_with_upstream_changes,
+        "control_files_with_upstream_changes": control_files_with_upstream_changes,
+        "owner_data_protected_with_upstream_changes": owner_data_protected_with_upstream_changes,
+        "control_file_template_sources": control_file_template_sources,
+        **({"protected_diffs": protected_diffs} if diff_protected else {}),
         "dirty_git_warning": (
             f"Target vault has {len(dirty_git)} uncommitted Git path(s); commit or stash before --apply to keep diffs clean."
             if dirty_git
@@ -2164,12 +2389,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Override target vault profile detection (auto-detected from .agents/carik-release.json or profiles/app-build/).",
     )
     parser.add_argument("--apply", action="store_true", help="Apply update after previewing (default is dry-run).")
+    parser.add_argument(
+        "--diff-protected",
+        action="store_true",
+        help="Print read-only unified diffs for protected control files with upstream changes without mutating the target vault.",
+    )
     parser.add_argument('--plan-digest')
     parser.add_argument('--tag')
     parser.add_argument('--recover-rollback',action='store_true')
     args = parser.parse_args(argv)
     result = run_update(Path(args.target),Path(args.source) if args.source else None,args.from_github,
-                        args.url,args.apply,args.profile,args.plan_digest,args.recover_rollback,args.tag)
+                        args.url,args.apply,args.profile,args.plan_digest,args.recover_rollback,args.tag,
+                        diff_protected=args.diff_protected)
     print(json.dumps(result,indent=2,ensure_ascii=False))
     return 0 if result['status'] in ('dry-run','applied','no-op') or (args.recover_rollback and result['status']=='rolled_back') else 1
 
