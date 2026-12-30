@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2026-12-29
+updated: 2026-12-30
 type: documentation
 status: active
 tags:
@@ -17,6 +17,21 @@ All notable release changes to the Carik AI workspace factory (`eriksupit/carik-
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
 
 ## [Unreleased]
+
+## [1.1.1] - 2026-12-30
+
+- **Baseline:** `main` @ `428f8a0` (`1.1.0`, `DEBT-0022` sterile public `subagents-management` and `pane-management`).
+- **Affected profiles:** `app-build`, `public`.
+- **Changes:**
+  - Restored and locked the 4-stage **Selective Control-File Merge** pipeline (`1. Backup + Apply upstream-owned -> 2. Triage & Inspect Diff -> 3. Owner-approved ## Goal Contract for Selective Control-File Merge -> 4. Verify Diff & Consolidate`) across both `app-build` and `public` profiles:
+    - Upgraded factory `.agents/skills/update-carik/scripts/update_carik.py` with `APP_BUILD_CONTROL_TEMPLATE_MAP` (mapping all 8 `app-build` control files `.gitignore`, `AGENTS.md`, `CREATIVE-LAW.md`, `MULAI-DARI-SINI.md`, `README.md`, `WORKFLOW.md`, `work/WORKFLOW.md`, and `.agents/SOUL.md` to their exact authoritative `profiles/app-build/` templates or `.agents/SOUL.md`), `PUBLIC_CONTROL_FILE_PATHS` (7 `public` control files), and `CHILD_OWNED_LEDGER_PATHS = (".agents/Debt.md",)` so child-owned `.agents/Debt.md` stays strictly in `skipped_protected` and never pollutes merge or diff lists.
+    - Mirrored the sterile `public` control-file classification, `.agents/Debt.md` exclusion, backward-compatible additive JSON fields (`counts.control_files_with_upstream_changes`, `control_files_with_upstream_changes`, `owner_data_protected_with_upstream_changes`, `control_file_template_sources`), and read-only `--diff-protected` (`protected_diffs` via stdlib `difflib`) in `work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py` with zero forbidden tokens.
+    - Added fail-closed read-only invariants for `--diff-protected`: mutual exclusion with `--apply` and `--recover-rollback` before lock acquisition, zero target/lock/backup mutations, post-Stage-1 dirty-Git tolerance (`git_check(target_root, [])`), and symlink/binary safety.
+    - Updated both `.agents/skills/update-carik/SKILL.md` and `work/build/carik-source/.agents/skills/update-carik/SKILL.md` with the 4-stage selective control-file merge procedure, `<backup_dir>/control-merge-pre/` pre-merge backup, and deterministic Stage 3 `Evaluator`, preserving `CARIK-SKILLS-FORMAT.md` compliance, `## Purpose` at line 8, ontology triggers, public sterility, and all 6 public updater pins.
+    - Added 4 deterministic unit and integration tests in `.agents/skills/update-carik/scripts/test_update_carik.py` (88 total tests) and rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `1.1.1` with identical `ZIP_SHA256` across Python `3.14.4` and `/usr/bin/python3` `3.9.6`.
+- **Compatibility / Migration:**
+  - **Existing `1.1.0` `app-build` child vaults:** Upgrade cleanly to `1.1.1` in one hop via `update_carik.py`, gaining authoritative template classification and read-only `--diff-protected` while preserving `.agents/Debt.md` and all protected owner files byte-for-byte.
+  - **Existing `1.1.0` `public` child vaults:** Upgrade cleanly to `1.1.1` in one hop via `update_carik.py`, updating `.agents/skills/update-carik/{SKILL.md,scripts/update_carik.py}` while preserving owner files, custom skills, and `.agents/update-protect.txt` opt-outs.
 
 ## [1.1.0] - 2026-12-29
 
