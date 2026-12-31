@@ -1,6 +1,6 @@
 # Worked Goal Contracts
 
-Four task shapes, each showing the request as it arrived, the trap in it, and the
+Five task shapes, each showing the request as it arrived, the trap in it, and the
 sharpened contract. Read the sharpening, not just the result — the transformation is
 the skill.
 
@@ -106,7 +106,33 @@ the other.
 
 ---
 
-## Pattern across all four
+## 5. Constrained Knowledge Work prose deliverable
+
+**Request:** "Write a short client update in Indonesian under 250 words without promising any discount, based on the Q4 rate sheet."
+
+**Trap:** "short", "under 250 words", and "without promising any discount" leave three
+silent drift points: different counters disagree on Markdown syntax, "no discount" is
+ambiguous between a literal no-mention ban and a semantic ban (such as `"tanpa diskon"`),
+and unanchored figures can drift away from the registered source file.
+
+```markdown
+## Goal Contract
+
+- **Objective:** Draft the Indonesian Q4 client pricing update at `work/drafts/2027-01-q4-client-update.md` using the registered Q4 rate sheet.
+- **Completion condition:** The saved draft at `work/drafts/2027-01-q4-client-update.md` has `<= 250` words measured strictly by `body_plain_v1` via `check_sentences.py --count`, passes a no-mention literal ban on `diskon`, `potongan harga`, and `promo` in body text (including quoted negations), and cites the registered `raw-kb/SOURCES.md` `source_id` for every rate figure drawn from `raw-kb/user-provided/q4-rate-sheet.md` (with headings, tables, and blockquotes manually checked).
+- **Evaluator:** Post-draft verification on the saved file using `check_sentences.py --count` (`rule=body_plain_v1`), `prose_language_lint.py --rules-only=<ban-list.txt>`, and manual readback against `raw-kb/user-provided/q4-rate-sheet.md` and `raw-kb/SOURCES.md` (portable Knowledge Work check).
+- **Out of scope:** Designing new pricing tiers; editing `raw-kb/user-provided/q4-rate-sheet.md`; sending the message to clients.
+- **Ultimate goal:** Keep client pricing communication accurate, concise, and free of unauthorized discount commitments.
+```
+
+**What sharpening did:** locked **one** authoritative counter (`body_plain_v1`), declared
+a literal no-mention ban rather than leaving quoted negations ambiguous, and scoped
+`raw-kb/SOURCES.md` `source_id` traceability directly to the registered source file
+inside `Completion condition` without adding a 6th contract label.
+
+---
+
+## Pattern across all five
 
 Each `Completion condition` names something that would be **visibly false** if the work
 were incomplete: a count, an exit status, a schema, a resolving link, a moved number, a

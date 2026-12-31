@@ -15,6 +15,7 @@ rules/vault-root paths, or CLI invocation errors.
 
 Usage:
   python3 -B prose_language_lint.py <file_to_lint | -> [--rules=<file>] [--vault-root=<dir>] [--style-dir=<dir>]
+  python3 -B prose_language_lint.py <file_to_lint | -> --rules-only=<file>
   python3 -B prose_language_lint.py --self-test
 """
 from __future__ import annotations
@@ -27,6 +28,15 @@ from collections.abc import Iterable
 from pathlib import Path
 
 LINT_SKIP = re.compile(r"<!--\s*lint-ok:\s*\S[^>]*-->")
+_FRONTMATTER_RE = re.compile(r"\A\s*---[ \t]*\n(?:.*?\n)??---[ \t]*(?:\n|\Z)", re.DOTALL)
+_OPEN_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_RULES_ONLY_FOOTER = (
+    "  NOTE (--rules-only literal matcher): matches exact word-boundary terms only; "
+    "does not detect paraphrases, Indonesian affixes (e.g., didiskon/berdiskon/diskonan), "
+    "underscore-joined tokens (e.g., diskon_10), or line-broken multi-word phrases; "
+    "quoted negations match literally; fenced code blocks and <!-- lint-ok: ... --> lines "
+    "are skipped and require manual inspection when a full-file no-mention ban applies."
+)
 
 
 def _decode_strict_utf8(raw: bytes) -> str:
@@ -42,6 +52,103 @@ def _compile_phrase_pattern(phrase: str) -> re.Pattern[str]:
     prefix = r"\b" if phrase and re.match(r"\w", phrase[0]) else ""
     suffix = r"\b" if phrase and re.match(r"\w", phrase[-1]) else ""
     return re.compile(f"{prefix}{escaped}{suffix}", re.IGNORECASE)
+
+
+def _compile_rules_only_pattern(phrase: str) -> re.Pattern[str]:
+    """Compile an isolated --rules-only phrase matcher with \\s+ internal whitespace."""
+    parts = [p for p in re.split(r"\s+", phrase) if p]
+    escaped = r"\s+".join(re.escape(p) for p in parts)
+    prefix = r"\b" if phrase and re.match(r"\w", phrase[0]) else ""
+    suffix = r"\b" if phrase and re.match(r"\w", phrase[-1]) else ""
+    return re.compile(f"{prefix}{escaped}{suffix}", re.IGNORECASE)
+
+
+def load_rules_only(rules_only_path: str) -> list[tuple[str, str, re.Pattern[str]]]:
+    """Load an isolated task ban-list file without vault style directories or base calques."""
+    if not rules_only_path:
+        raise ValueError("--rules-only requires a non-empty file path")
+    path = Path(rules_only_path)
+    if not path.exists():
+        raise FileNotFoundError(f"Task rules file not found: {path}")
+    if not path.is_file():
+        raise IsADirectoryError(f"Task rules path is not a regular file: {path}")
+
+    text = _decode_strict_utf8(path.read_bytes())
+    patterns: list[tuple[str, str, re.Pattern[str]]] = []
+    seen_casefold: set[str] = set()
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if re.match(r"^!allow(?:\s|$)", line, re.IGNORECASE):
+            raise ValueError("!allow directives are not permitted in --rules-only files")
+        key = re.sub(r"\s+", " ", line).casefold()
+        if key not in seen_casefold:
+            seen_casefold.add(key)
+            patterns.append(("TASK-DENY", key, _compile_rules_only_pattern(line)))
+    return patterns
+
+
+def _split_frontmatter_for_rules_only(text: str) -> tuple[list[str], int]:
+    """Skip one well-formed leading YAML frontmatter block and return (body_lines, skipped_line_count)."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    match = _FRONTMATTER_RE.match(normalized)
+    if match:
+        skipped_lines = match.group(0).count("\n")
+        body = normalized[match.end():]
+        return body.splitlines(keepends=True), skipped_lines
+    return normalized.splitlines(keepends=True), 0
+
+
+def lint_lines_rules_only(
+    text: str,
+    label: str,
+    patterns: list[tuple[str, str, re.Pattern[str]]],
+) -> int:
+    body_lines, skipped_lines = _split_frontmatter_for_rules_only(text)
+    violations: list[tuple[int, str, str, str]] = []
+    in_code_fence = False
+    close_fence_re: re.Pattern[str] | None = None
+    has_non_whitespace = False
+
+    for idx, line in enumerate(body_lines, start=skipped_lines + 1):
+        stripped = line.strip()
+        if stripped:
+            has_non_whitespace = True
+        if not in_code_fence:
+            m_fence = _OPEN_FENCE_RE.match(line)
+            if m_fence:
+                fence = m_fence.group(1)
+                close_fence_re = re.compile(rf"^\s*{re.escape(fence[0])}{{{len(fence)},}}\s*$")
+                in_code_fence = True
+                continue
+        else:
+            if close_fence_re is not None and close_fence_re.match(line):
+                in_code_fence = False
+                close_fence_re = None
+            continue
+        if LINT_SKIP.search(line):
+            continue
+        for tier, _key, pattern in patterns:
+            for match in pattern.finditer(line):
+                violations.append((idx, tier, match.group(0), stripped))
+
+    if not has_non_whitespace:
+        print(
+            f"NO_INPUT / EMPTY: {label} contains no prose to check "
+            f"({len(patterns)} task ban-list rules loaded)."
+        )
+        return 0
+
+    if violations:
+        print(f"ADVISORY: {label} has {len(violations)} task ban-list finding(s):")
+        for line_num, tier, matched, raw_line in violations:
+            print(f'  [{tier}] Line {line_num}: "{matched}" in -> {raw_line}')
+        print(_RULES_ONLY_FOOTER)
+    else:
+        print(f"CLEAN: {label} ({len(patterns)} task ban-list rules loaded).")
+        print(_RULES_ONLY_FOOTER)
+    return 0
 
 
 def _parse_phrase_lines(path: Path) -> list[str]:
@@ -328,7 +435,40 @@ def _selftest() -> None:
         assert "Kenyataannya," in out_calque, out_calque
         assert "menyisakan satu pertanyaan mendasar:" in out_calque, out_calque
 
-    print("selftest OK (Class B prose_language_lint with flat/nested lookup and hardened stdin '-')")
+        # 6. Isolated --rules-only checks: frontmatter skip, multi-hit finditer, \s+, !allow reject
+        ban_file = root / "task-ban.txt"
+        ban_file.write_text("# comment\ndiskon\npotongan harga\n", encoding="utf-8")
+        ro_doc = both / "ro-doc.md"
+        ro_doc.write_text(
+            "---\ntitle: Promo diskon\n---\n"
+            "Banyak orang datang ke AI.\n"
+            "Ada diskon dan diskon lagi, plus potongan   harga.\n",
+            encoding="utf-8",
+        )
+        p_ro = subprocess.run(
+            [sys.executable, "-B", script_path, str(ro_doc), f"--rules-only={ban_file}"],
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        out_ro = p_ro.stdout.decode("utf-8", errors="strict")
+        assert p_ro.returncode == 0, (p_ro.returncode, p_ro.stderr)
+        assert "datang ke AI" not in out_ro, out_ro
+        assert "Line 2:" not in out_ro, out_ro
+        assert out_ro.count("[TASK-DENY] Line 5:") == 3, out_ro
+        assert "NOTE (--rules-only literal matcher):" in out_ro, out_ro
+
+        allow_ban = root / "bad-allow.txt"
+        allow_ban.write_text("!allow diskon\n", encoding="utf-8")
+        p_allow = subprocess.run(
+            [sys.executable, "-B", script_path, str(ro_doc), f"--rules-only={allow_ban}"],
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        assert p_allow.returncode == 2, p_allow.returncode
+
+    print("selftest OK (Class B prose_language_lint with flat/nested lookup, hardened stdin '-', and --rules-only)")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -338,13 +478,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not args:
         print(
-            "Usage: python3 -B prose_language_lint.py <file_to_lint | -> [--rules=<file>] [--vault-root=<dir>] [--style-dir=<dir>] | --self-test",
+            "Usage: python3 -B prose_language_lint.py <file_to_lint | -> [--rules=<file>] [--vault-root=<dir>] [--style-dir=<dir>] | --rules-only=<file> | --self-test",
             file=sys.stderr,
         )
         return 2
 
     target_arg: str | None = None
     custom_rules: str | None = None
+    rules_only: str | None = None
     vault_root_arg: str | None = None
     style_dir_arg: str | None = None
     for arg in args:
@@ -354,6 +495,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"ERROR: unexpected positional argument: {arg}", file=sys.stderr)
                 return 2
+        elif arg.startswith("--rules-only="):
+            if rules_only is not None:
+                print("ERROR: duplicate --rules-only option.", file=sys.stderr)
+                return 2
+            rules_only = arg.split("=", 1)[1]
         elif arg.startswith("--rules="):
             custom_rules = arg.split("=", 1)[1]
         elif arg.startswith("--vault-root="):
@@ -369,6 +515,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: unexpected positional argument: {arg}", file=sys.stderr)
             return 2
 
+    if rules_only is not None and any(opt is not None for opt in (custom_rules, vault_root_arg, style_dir_arg)):
+        print(
+            "ERROR: --rules-only cannot be combined with --rules, --vault-root, or --style-dir.",
+            file=sys.stderr,
+        )
+        return 2
+
     if target_arg is None:
         print("ERROR: missing target file argument.", file=sys.stderr)
         return 2
@@ -382,6 +535,38 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if not target_file.is_file():
             print(f"ERROR: target path is not a regular file: {target_file}", file=sys.stderr)
+            return 2
+
+    if rules_only is not None:
+        try:
+            patterns = load_rules_only(rules_only)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            print(f"ERROR: failed to load --rules-only file: {exc}", file=sys.stderr)
+            return 2
+        if not patterns:
+            print(
+                f"ADVISORY: zero task phrases loaded from {rules_only}: this run checked nothing.",
+                file=sys.stderr,
+            )
+            return 0
+        try:
+            if is_stdin:
+                text = _decode_strict_utf8(sys.stdin.buffer.read())
+                return lint_lines_rules_only(text, "<stdin>", patterns)
+            assert target_file is not None
+            text = _decode_strict_utf8(target_file.read_bytes())
+            return lint_lines_rules_only(text, str(target_file), patterns)
+        except UnicodeDecodeError:
+            source_name = "<stdin>" if is_stdin else str(target_file)
+            print(f"ERROR: failed to read {source_name}: invalid UTF-8 input.", file=sys.stderr)
+            return 2
+        except ValueError as exc:
+            source_name = "<stdin>" if is_stdin else str(target_file)
+            print(f"ERROR: failed to read {source_name}: {exc}.", file=sys.stderr)
+            return 2
+        except OSError as exc:
+            source_name = "<stdin>" if is_stdin else f"target file {target_file}"
+            print(f"ERROR: failed to read {source_name}: {exc}", file=sys.stderr)
             return 2
 
     skill_root = Path(__file__).resolve().parent.parent

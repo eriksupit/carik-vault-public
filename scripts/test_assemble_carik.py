@@ -1210,6 +1210,20 @@ class TestAssembleCarik(unittest.TestCase):
             members['.agents/skills/split-task/SKILL.md'] = (
                 'ab3e0c62bcb347b3766789393c59cb0f97c3e02217e2b7ae2e3cf6dd498e0a08'
             )
+            v1_3_1_kw_controls = {
+                '.agents/skills/id-prose/scripts/check_sentences.py': (
+                    '.agents/skills/id-prose/scripts/check_sentences.py',
+                    'f473a32e06d241eba9bf80cf8a413c053d8c66128ff640af50c07a2eb4249828',
+                ),
+                '.agents/skills/id-prose/scripts/prose_language_lint.py': (
+                    '.agents/skills/id-prose/scripts/prose_language_lint.py',
+                    '81179f817a3a9c449315f47e31c429f515d412a3deff87013f71c7e0f748c306',
+                ),
+            }
+            for name, (src_rel, pre_change_digest) in v1_3_1_kw_controls.items():
+                self.assertIn(name, members)
+                self.assertEqual(zf.read('carik-vault/' + name), (ROOT / src_rel).read_bytes(), name)
+                members[name] = pre_change_digest
             for name, digest in old_hashes.items():
                 self.assertIn(name, members)
                 self.assertNotEqual(members[name], digest, f'Missing Route A change: {name}')
@@ -1631,6 +1645,114 @@ class TestAssembleCarik(unittest.TestCase):
             raw = sterility_content(f"carik-vault/.agents/skills/{slug}/SKILL.md", skill_p.read_bytes())
             for ftok in FORBIDDEN_HOST_TOOL_BYTES:
                 self.assertNotIn(ftok, raw, (slug, ftok))
+
+    def test_v1_3_1_kw_controls_contracts_sterility_and_bypass(self) -> None:
+        import importlib.util
+
+        self._run_assemble()
+        touched_shipped = (
+            ".agents/skills/define-goal/SKILL.md",
+            ".agents/skills/define-goal/references/examples.md",
+            ".agents/skills/guided-goal/SKILL.md",
+            ".agents/skills/confidence/SKILL.md",
+            ".agents/skills/brave/SKILL.md",
+            ".agents/skills/id-prose/SKILL.md",
+            ".agents/skills/id-prose/scripts/check_sentences.py",
+            ".agents/skills/id-prose/scripts/prose_language_lint.py",
+            ".agents/skills/id-prose/scripts/fact_diff.py",
+        )
+        factory_only_bans = (
+            "goal-contract-gate.py",
+            ".agents/Indonesian-Logic-Language.md",
+            "scripts/prose_style_audit.py",
+        )
+        vendor_bans = ("update_steps", "TodoWrite", "update_plan", "TaskCreate", "TaskUpdate")
+
+        with zipfile.ZipFile(ZIP_OUT, "r") as zf:
+            for rel in touched_shipped:
+                target_bytes = (TARGET / rel).read_bytes()
+                zip_bytes = zf.read("carik-vault/" + rel)
+                self.assertEqual(target_bytes, zip_bytes, rel)
+                text = target_bytes.decode("utf-8")
+                for banned in factory_only_bans:
+                    self.assertNotIn(banned, text, (rel, banned))
+                raw = sterility_content("carik-vault/" + rel, target_bytes)
+                for ftok in FORBIDDEN_HOST_TOOL_BYTES:
+                    self.assertNotIn(ftok, raw, (rel, ftok))
+
+        for rel in (
+            ".agents/skills/define-goal/SKILL.md",
+            ".agents/skills/guided-goal/SKILL.md",
+            ".agents/skills/confidence/SKILL.md",
+            ".agents/skills/brave/SKILL.md",
+        ):
+            text = (TARGET / rel).read_text(encoding="utf-8")
+            for vb in vendor_bans:
+                self.assertNotIn(vb, text, (rel, vb))
+
+        # Split verification A: portable Knowledge Work schema (no runnable shell Evaluator required)
+        five_labels = ("Objective", "Completion condition", "Evaluator", "Out of scope", "Ultimate goal")
+        for rel in (
+            ".agents/skills/define-goal/SKILL.md",
+            ".agents/skills/guided-goal/SKILL.md",
+        ):
+            text = (TARGET / rel).read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"^## Goal\s*$", text, re.M), rel)
+            for label in five_labels:
+                self.assertIn(label, text, (rel, label))
+
+        ex_text = (TARGET / ".agents/skills/define-goal/references/examples.md").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"^## Goal\s*$", ex_text, re.M))
+        blocks = re.findall(r"```markdown\n(## Goal Contract\n.*?)```", ex_text, re.S)
+        self.assertEqual(len(blocks), 5)
+        for idx in (1, 2, 4):
+            self.assertIsNone(re.search(r"^## Goal\s*$", blocks[idx], re.M), idx)
+            for label in five_labels:
+                self.assertIn(f"- **{label}:**", blocks[idx], (idx, label))
+        self.assertIn("body_plain_v1", blocks[4])
+        self.assertIn("no-mention", blocks[4])
+
+        # Split verification B: factory runnable-command gate parser via goal-contract-gate.py
+        g_spec = importlib.util.spec_from_file_location("gcg", ROOT / ".agents/hooks/goal-contract-gate.py")
+        assert g_spec is not None and g_spec.loader is not None
+        gcg = importlib.util.module_from_spec(g_spec)
+        g_spec.loader.exec_module(gcg)
+        for idx in (0, 3):
+            fields = gcg._extract_contract_fields(blocks[idx])
+            self.assertTrue(gcg._evaluator_is_runnable_command(fields["evaluator"]), idx)
+        bad_6th = blocks[0].replace("- **Out of scope:**", "- **Extra label:** stray\n- **Out of scope:**")
+        self.assertFalse(gcg._evaluator_is_runnable_command(gcg._extract_contract_fields(bad_6th)["evaluator"]))
+
+        # app-build non-prose bypass check via spawn_vault.profile_skills()
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            import spawn_vault as sv
+        finally:
+            sys.path.pop(0)
+        app_manifest, _digests = sv.profile_skills(ROOT, "app-build")
+        self.assertIn("confidence", app_manifest["harness_owned"])
+        self.assertIn("brave", app_manifest["harness_owned"])
+        for rel in (".agents/skills/confidence/SKILL.md", ".agents/skills/brave/SKILL.md"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            low = text.lower()
+            for req in (
+                "post-draft mechanical verification",
+                "saved prose file",
+                "exempt",
+                "source code",
+                "scripts",
+                "test logs",
+                "runtime verification commands",
+                "casual chat q&a",
+                "unverified",
+                "fact_diff.py",
+                "headings",
+                "tables",
+                "blockquotes",
+            ):
+                self.assertIn(req, low, (rel, req))
+            self.assertNotIn("plain-language", low, rel)
+            self.assertNotIn("stop once answered", low, rel)
 
 
 class TestSpawnVaultPersonaProtection(unittest.TestCase):

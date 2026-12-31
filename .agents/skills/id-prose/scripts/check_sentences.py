@@ -32,17 +32,24 @@ blocking quotas. Meaning equivalence and clean native Indonesian hypotaxis
 
 Usage:
   python3 -B .agents/skills/id-prose/scripts/check_sentences.py <file | -> [--genre narrative|expository] [--json]
+  python3 -B .agents/skills/id-prose/scripts/check_sentences.py <file | -> --count [--json]
+  python3 -B .agents/skills/id-prose/scripts/check_sentences.py --self-test
   python3 -B .agents/skills/id-prose/scripts/check_sentences.py --help
 
-Class B under the Carik Charter: this script ALWAYS exits 0. Every finding is a
-question, never a command. Sentence-length classes, long-dominance, staircase,
-and the FORCED vocabulary list are proxies, not defects — meaning outranks
-metrics, and the agent may override any of them with a stated reason.
+Class B under the Carik Charter: normal cadence and --count runs ALWAYS exit 0.
+It exits nonzero (2) ONLY on real I/O, missing/unreadable target, invalid UTF-8/NUL,
+or CLI invocation errors. Every cadence finding is a question, never a command.
+Sentence-length classes, long-dominance, staircase, and the FORCED vocabulary list
+are proxies, not defects — meaning outranks metrics, and the agent may override any
+of them with a stated reason.
 """
+from __future__ import annotations
+
 import json
 import re
 import sys
 from collections import Counter
+from pathlib import Path
 
 # Grouped-digit figures keep their thousand/decimal separators as ONE token
 # ("3.500", "1,5") so a figure-dense sentence is not over-counted past the cap.
@@ -172,6 +179,145 @@ def strip_frontmatter(text):
 
 
 _FENCE_RE = re.compile(r"^\s*```")
+_BODY_PLAIN_RULE = "body_plain_v1"
+_FRONTMATTER_RE = re.compile(r"\A\s*---[ \t]*\n(?:.*?\n)??---[ \t]*(?:\n|\Z)", re.DOTALL)
+_OPEN_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_INLINE_CODE_RE = re.compile(r"(`+)(?!`)((?:(?!\n\n).)+?)(?<!`)\1(?!`)", re.DOTALL)
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_REF_DEF_RE = re.compile(r"(?m)^[ \t]*\[[^\]]+\]:[ \t]*\S+.*$")
+_LINK_TARGET_PAT = (
+    r"(?:<[^>\n]+>|(?:[^()\s]+|\([^()\s]*\))+)"
+    r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*"
+)
+_IMAGE_RE = re.compile(rf"!\[([^\]]*)\]\({_LINK_TARGET_PAT}\)")
+_LINK_RE = re.compile(rf"\[([^\]]*)\]\({_LINK_TARGET_PAT}\)")
+_WIKILINK_ALIAS_RE = re.compile(r"\[\[[^\]|]+\|([^\]]+)\]\]")
+_WIKILINK_PLAIN_RE = re.compile(r"\[\[([^\]]+)\]\]")
+_HR_RE = re.compile(r"^\s*(?:[-*_]\s*){3,}$")
+_TABLE_ALIGN_RE = re.compile(
+    r"^\s*(?:\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?|\|(?:\s*:?-+:?\s*\|)+)\s*$"
+)
+_BLOCKQUOTE_RE = re.compile(r"^\s*(?:>\s*)+")
+_ATX_HEADING_OPEN_RE = re.compile(r"^\s*#{1,6}\s+")
+_ATX_HEADING_CLOSE_RE = re.compile(r"\s+#+\s*$")
+_LIST_PREFIX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?")
+_EMPHASIS_PATTERNS = (
+    re.compile(r"\*\*([^\s*](?:.*?[^\s*])?)\*\*"),
+    re.compile(r"(?<!\w)__([^\s_](?:.*?[^\s_])?)__(?!\w)"),
+    re.compile(r"~~([^\s~](?:.*?[^\s~])?)~~"),
+    re.compile(r"\*([^\s*](?:.*?[^\s*])?)\*"),
+    re.compile(r"(?<!\w)_([^\s_](?:.*?[^\s_])?)_(?!\w)"),
+)
+
+
+def _decode_strict_utf8(raw: bytes) -> str:
+    if b"\x00" in raw:
+        raise ValueError("binary/NUL byte rejected")
+    return raw.decode("utf-8", errors="strict")
+
+
+def _strip_fenced_code_blocks(text: str) -> str:
+    kept: list[str] = []
+    in_fence = False
+    close_re: re.Pattern[str] | None = None
+    for line in text.split("\n"):
+        if not in_fence:
+            m = _OPEN_FENCE_RE.match(line)
+            if m:
+                fence = m.group(1)
+                close_re = re.compile(rf"^\s*{re.escape(fence[0])}{{{len(fence)},}}\s*$")
+                in_fence = True
+                continue
+            kept.append(line)
+        else:
+            if close_re is not None and close_re.match(line):
+                in_fence = False
+                close_re = None
+    return "\n".join(kept)
+
+
+def normalize_body_plain_v1(text: str) -> str:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    normalized = _FRONTMATTER_RE.sub("", normalized, count=1)
+    normalized = _strip_fenced_code_blocks(normalized)
+
+    sentinel_open = "\ue000"
+    sentinel_close = "\ue001"
+    while sentinel_open in normalized or sentinel_close in normalized:
+        sentinel_open += "\ue000"
+        sentinel_close += "\ue001"
+
+    shielded: list[str] = []
+
+    def _shield_code(match: re.Match[str]) -> str:
+        idx = len(shielded)
+        shielded.append(match.group(2))
+        return f"{sentinel_open}{idx}{sentinel_close}"
+
+    normalized = _INLINE_CODE_RE.sub(_shield_code, normalized)
+    normalized = _HTML_COMMENT_RE.sub("", normalized)
+
+    normalized = _REF_DEF_RE.sub("", normalized)
+    normalized = _IMAGE_RE.sub(r"\1", normalized)
+    normalized = _LINK_RE.sub(r"\1", normalized)
+    normalized = _WIKILINK_ALIAS_RE.sub(r"\1", normalized)
+    normalized = _WIKILINK_PLAIN_RE.sub(r"\1", normalized)
+
+    cleaned_lines: list[str] = []
+    for line in normalized.split("\n"):
+        if _HR_RE.match(line) or _TABLE_ALIGN_RE.match(line):
+            continue
+        line = _BLOCKQUOTE_RE.sub("", line)
+        if _HR_RE.match(line) or _TABLE_ALIGN_RE.match(line):
+            continue
+        line = _ATX_HEADING_OPEN_RE.sub("", line)
+        line = _ATX_HEADING_CLOSE_RE.sub("", line)
+        line = _LIST_PREFIX_RE.sub("", line)
+        if "|" in line:
+            line = line.replace("|", " ")
+        cleaned_lines.append(line)
+    normalized = "\n".join(cleaned_lines)
+
+    for _ in range(4):
+        prev = normalized
+        for pat in _EMPHASIS_PATTERNS:
+            normalized = pat.sub(r"\1", normalized)
+        if normalized == prev:
+            break
+
+    for idx, inner in enumerate(shielded):
+        normalized = normalized.replace(f"{sentinel_open}{idx}{sentinel_close}", inner)
+
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def count_body_plain_v1(text: str) -> dict[str, object]:
+    collapsed = normalize_body_plain_v1(text)
+    if not collapsed:
+        words_count = 0
+        chars_with_spaces = 0
+        chars_without_spaces = 0
+    else:
+        words_count = sum(1 for tok in collapsed.split() if any(ch.isalnum() for ch in tok))
+        chars_with_spaces = len(collapsed)
+        chars_without_spaces = sum(1 for ch in collapsed if not ch.isspace())
+    return {
+        "mode": "count",
+        "exit_code": 0,
+        "rule": _BODY_PLAIN_RULE,
+        "words": words_count,
+        "chars_with_spaces": chars_with_spaces,
+        "chars_without_spaces": chars_without_spaces,
+    }
+
+
+def format_count_line(payload: dict[str, object]) -> str:
+    return (
+        f"COUNT: words={payload['words']} "
+        f"chars_with_spaces={payload['chars_with_spaces']} "
+        f"chars_without_spaces={payload['chars_without_spaces']} "
+        f"rule={payload['rule']}"
+    )
 
 
 def paragraphs(text):
@@ -589,30 +735,157 @@ def _selftest():
     assert "metrics" in j_payload and "findings" in j_payload, "JSON payload must contain metrics & findings"
     assert "class_counts" in j_payload["metrics"]
 
-    print("selftest OK (check_sentences v5 with 5-class Prose Cadence, CV output & anti-translationese telemetry)")
+    # body_plain_v1 deterministic count checks
+    fixture = "Harga Rp175.000 untuk klien PT Maju Jaya pada 5 Januari 2026. Diskon 10 persen."
+    c_fix = count_body_plain_v1(fixture)
+    assert c_fix == {
+        "mode": "count",
+        "exit_code": 0,
+        "rule": "body_plain_v1",
+        "words": 14,
+        "chars_with_spaces": 79,
+        "chars_without_spaces": 66,
+    }, c_fix
+    assert format_count_line(c_fix) == "COUNT: words=14 chars_with_spaces=79 chars_without_spaces=66 rule=body_plain_v1"
+
+    empty_fm_with_hr = "---\n---\nHalo dunia.\n---\nTetap dihitung.\n"
+    assert count_body_plain_v1(empty_fm_with_hr)["words"] == 4
+
+    inline_comment = "Teks `<!--` tetap utuh <!-- komentar tersembunyi --> `-->` selesai."
+    assert normalize_body_plain_v1(inline_comment) == "Teks <!-- tetap utuh --> selesai."
+
+    md_sample = (
+        "---\ntitle: Contoh\n---\n"
+        "# Judul Utama\n\n"
+        "Lihat [tautan](https://example.com/a) dan [[target|alias]] serta `kode_10` **terus-menerus**.\n"
+        "| Kolom | Nilai |\n| --- | --- |\n| Satu | Rp150.000 |\n"
+        "```python\nabc def\n```\n"
+    )
+    assert count_body_plain_v1(md_sample)["words"] == 13
+
+    print("selftest OK (check_sentences v5 with 5-class Prose Cadence, CV output, anti-translationese telemetry & body_plain_v1 --count)")
 
 
-if __name__ == "__main__":
-    args = [a for a in sys.argv[1:]]
-    if "--help" in args or "-h" in args:
-        print(__doc__.strip())
-        sys.exit(0)
-    genre = "narrative"
-    json_mode = "--json" in args
-    if json_mode:
-        args.remove("--json")
-    if "--genre" in args:
-        i = args.index("--genre")
-        genre = args[i + 1]
-        del args[i:i + 2]
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
     if not args:
         _selftest()
-        sys.exit(0)
-    src = args[0]
-    text = sys.stdin.read() if src == "-" else open(src, encoding="utf-8").read()
-    rep, ok, payload = analyze(text, genre)
+        return 0
+    if "--self-test" in args:
+        if args != ["--self-test"]:
+            print("ERROR: --self-test cannot be combined with other arguments.", file=sys.stderr)
+            return 2
+        _selftest()
+        return 0
+    if "--help" in args or "-h" in args:
+        print(__doc__.strip())
+        return 0
+
+    count_mode = False
+    json_mode = False
+    genre: str | None = None
+    target_arg: str | None = None
+
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--count":
+            count_mode = True
+            i += 1
+        elif arg == "--json":
+            json_mode = True
+            i += 1
+        elif arg == "--genre":
+            if i + 1 >= len(args):
+                print("ERROR: --genre requires a value (narrative or expository).", file=sys.stderr)
+                return 2
+            val = args[i + 1]
+            if val.startswith("-"):
+                print(f"ERROR: invalid --genre value: {val}", file=sys.stderr)
+                return 2
+            if genre is not None:
+                print("ERROR: duplicate --genre option.", file=sys.stderr)
+                return 2
+            genre = val
+            i += 2
+        elif arg.startswith("--genre="):
+            if genre is not None:
+                print("ERROR: duplicate --genre option.", file=sys.stderr)
+                return 2
+            genre = arg.split("=", 1)[1]
+            i += 1
+        elif arg == "-":
+            if target_arg is not None:
+                print(f"ERROR: unexpected positional argument: {arg}", file=sys.stderr)
+                return 2
+            target_arg = "-"
+            i += 1
+        elif arg.startswith("-"):
+            print(f"ERROR: unknown option: {arg}", file=sys.stderr)
+            return 2
+        else:
+            if target_arg is not None:
+                print(f"ERROR: unexpected positional argument: {arg}", file=sys.stderr)
+                return 2
+            target_arg = arg
+            i += 1
+
+    if genre is not None and genre not in CAP:
+        print(f"ERROR: invalid genre '{genre}' (expected narrative or expository).", file=sys.stderr)
+        return 2
+    if count_mode and genre is not None:
+        print("ERROR: --count cannot be combined with --genre.", file=sys.stderr)
+        return 2
+    if target_arg is None:
+        print("ERROR: missing target file argument.", file=sys.stderr)
+        return 2
+
+    is_stdin = target_arg == "-"
+    target_path: Path | None = None
+    if not is_stdin:
+        target_path = Path(target_arg)
+        if not target_path.exists():
+            print(f"ERROR: target file not found: {target_path}", file=sys.stderr)
+            return 2
+        if not target_path.is_file():
+            print(f"ERROR: target path is not a regular file: {target_path}", file=sys.stderr)
+            return 2
+
+    try:
+        if is_stdin:
+            raw_bytes = sys.stdin.buffer.read()
+        else:
+            assert target_path is not None
+            raw_bytes = target_path.read_bytes()
+        text = _decode_strict_utf8(raw_bytes)
+    except UnicodeDecodeError:
+        source_name = "<stdin>" if is_stdin else str(target_path)
+        print(f"ERROR: failed to read {source_name}: invalid UTF-8 input.", file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        source_name = "<stdin>" if is_stdin else str(target_path)
+        print(f"ERROR: failed to read {source_name}: {exc}.", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        source_name = "<stdin>" if is_stdin else f"target file {target_path}"
+        print(f"ERROR: failed to read {source_name}: {exc}", file=sys.stderr)
+        return 2
+
+    if count_mode:
+        payload = count_body_plain_v1(text)
+        if json_mode:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            print(format_count_line(payload))
+        return 0
+
+    rep, _ok, payload = analyze(text, genre or "narrative")
     if json_mode:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
         print(rep)
-    sys.exit(0)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
