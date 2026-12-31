@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2026-12-31
+updated: 2027-01-01
 type: documentation
 status: active
 tags:
@@ -17,6 +17,18 @@ All notable release changes to the Carik AI workspace factory (`eriksupit/carik-
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
 
 ## [Unreleased]
+
+## [1.3.1] - 2027-01-01
+
+- **Baseline:** `main` @ `d7234d9` (`1.3.0`, unified goal skills and Adaptive TODO).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - **`M1` (`define-goal`, `examples.md`, `guided-goal`):** Added structured prose-constraint clause patterns inside `Completion condition` across both factory `.agents/skills/define-goal/SKILL.md` and sterile public override `work/build/carik-source/.agents/skills/define-goal/SKILL.md` (explicit no-mention literal ban vs. semantic ban, one authoritative counting rule + numeric bound, and scoped `raw-kb/SOURCES.md` `source_id` traceability strictly for `raw-kb/`-backed claims) while keeping all five literal English labels fixed and prohibiting any 6th label; appended worked Example 5 to `.agents/skills/define-goal/references/examples.md`; aligned `.agents/skills/guided-goal/SKILL.md` Dimensions 3 and 4 without adding turns or file writes.
+  - **`M2`–`M4` (`confidence`, `brave`):** Added strictly artifact- and constraint-scoped **Post-Draft Mechanical Verification** to shared `.agents/skills/confidence/SKILL.md` and `.agents/skills/brave/SKILL.md` (activating only on saved prose files with declared mechanical clauses in `Completion condition`; explicitly exempting source code, scripts, config/manifest diffs, test logs, runtime verification commands, casual Q&A, and unconstrained prose drafts), enforcing a single authoritative counter, a Python-free-first 3-tier lookup order without unconditional `python3` probes, `UNVERIFIED` stop semantics (`confidence` Case 4 / `brave` Class 3), and a `fact_diff.py` Markdown blind-spot reminder while preserving post-edit `E3 -> E2` demotion (`confidence:17`) with zero overthinking override and zero `plain-language` mis-citations.
+  - **`M5` (`check_sentences.py --count`):** Added deterministic `body_plain_v1` counting (`--count`, `--count --json`, `COUNT:` output) with hardened leading YAML frontmatter removal, fenced code removal, inline-code shielding prior to HTML comment stripping, Markdown link/wikilink/block/emphasis normalization, and strict `exit 2` CLI/I/O validation (Class B `exit 0` for normal cadence and count runs), leaving cadence analysis unchanged.
+  - **`M6` (`prose_language_lint.py --rules-only=<file>`):** Added isolated `TASK-DENY` ban-list scanning skipping vault style directories and leading YAML frontmatter (preserving exact 1-based original line numbers), reporting every hit per line via `finditer()`, matching multi-word phrases across `\s+`, rejecting `!allow ` and conflicting flags with `exit 2`, and printing a literal-matcher limit footer, while keeping `--rules=<file>` 100% backward compatible.
+  - **`M7` (`id-prose/SKILL.md` override pair & `fact_diff.py` freeze):** Updated Step 6 in both `.agents/skills/id-prose/SKILL.md` and sterile `work/build/carik-source/.agents/skills/id-prose/SKILL.md` with `--count`, `--rules-only=`, unified Class B exit `0`/`2` semantics, literal-matcher limits, and explicit `fact_diff.py` blind-spot disclosures (`#` headings, `|` tables, `>` blockquotes, swapped entity-value pairings, currency tokenization) while leaving `fact_diff.py` byte-identical (`631693cb...`) and preserving all seven frontmatter `description` fields verbatim (`<= 400` chars, `## Purpose` at line `9`).
+  - **`M8` (Tests & deterministic release build):** Added dual-runtime (`Python 3.14.4` and `3.9.6`) stdlib suite `scripts/test_id_prose_controls.py`, added `v1_3_1_kw_controls` pre-change `HEAD d7234d9` SHA-256 digest normalization and `test_v1_3_1_kw_controls_contracts_sterility_and_bypass()` in `scripts/test_assemble_carik.py`, and rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `1.3.1`.
 
 ## [1.3.0] - 2026-12-31
 
