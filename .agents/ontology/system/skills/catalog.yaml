@@ -132,12 +132,15 @@ entities:
       - factory
       - app-build
       - public
-    definition: Enforce full end-to-end workflow completion without shortcuts, symptom patches, or mid-loop quitting, framing every step around user and product impact.
+    definition: "Enforce end-to-end completion without shortcuts, symptom patches, or mid-loop quitting around user and product impact; lock Completion condition verbatim, classify unmet gaps (Class 1/2/3) with 4-part Class 3 escalation, and keep approved Adaptive TODO synchronized."
     triggers:
       - kerjakan sampai tuntas
       - pantang menyerah
       - jangan cari gampangnya
       - selesaikan sampai beres
+      - kerjakan sampai beres
+      - jangan berhenti sampai
+      - ulang sampai tuntas
     provenance: agent_inference
     review_status: "proposed"
     anchors:
@@ -199,15 +202,15 @@ entities:
     approval_evidence: []
     supersedes: []
     superseded_by: null
-  - id: sys:skills:skill:carik-guided-goal
+  - id: sys:skills:skill:guided-goal
     kind: skill
-    name: carik-guided-goal
+    name: guided-goal
     category: knowledge-work
     profiles:
       - factory
       - app-build
       - public
-    definition: "Guide non-technical owners through a short one-question-per-turn interview to turn a vague request into a checkable ## Goal Contract without writing any files."
+    definition: "Guide non-technical owners through a short one-question-per-turn interview to turn a vague request into a checkable ## Goal Contract and optional Adaptive TODO without writing any files."
     triggers:
       - mulai dari mana
       - rumuskan tugas
@@ -215,11 +218,11 @@ entities:
     provenance: agent_inference
     review_status: "proposed"
     anchors:
-      - path: .agents/skills/carik-guided-goal/SKILL.md
+      - path: .agents/skills/guided-goal/SKILL.md
         heading: Purpose
         line_hint: 9
       - path: .agents/skills/manifest.json
-        symbol: harness_owned.carik-guided-goal
+        symbol: harness_owned.guided-goal
     approval_evidence: []
     supersedes: []
     superseded_by: null
@@ -461,31 +464,6 @@ entities:
         line_hint: 9
       - path: .agents/skills/manifest.json
         symbol: harness_owned.extract-taste
-    approval_evidence: []
-    supersedes: []
-    superseded_by: null
-  - id: sys:skills:skill:goal
-    kind: skill
-    name: goal
-    category: behavior
-    profiles:
-      - factory
-      - app-build
-      - public
-    definition: Drive a task across repeated passes until the verbatim Completion condition from define-goal holds, classifying each gap as self-closable or owner-only before iterating or escalating.
-    triggers:
-      - /goal
-      - kerjakan sampai beres
-      - jangan berhenti sampai
-      - ulang sampai tuntas
-    provenance: agent_inference
-    review_status: "proposed"
-    anchors:
-      - path: .agents/skills/goal/SKILL.md
-        heading: Purpose
-        line_hint: 9
-      - path: .agents/skills/manifest.json
-        symbol: harness_owned.goal
     approval_evidence: []
     supersedes: []
     superseded_by: null

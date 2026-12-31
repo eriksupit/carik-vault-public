@@ -404,9 +404,32 @@ def _populate_staging(
                                   '.agents/Lessons.md', '.agents/SOUL.md']
     inventory = staging_dir / '.agents/skills/manifest.json'
     try:
-        release_meta['retired_skills'] = sorted(json.loads(inventory.read_bytes()).get('retired', [])) if inventory.exists() else []
+        inv_data = json.loads(inventory.read_bytes()) if inventory.exists() else {}
     except (ValueError, OSError) as exc:
         raise ValueError('Invalid staged skill inventory') from exc
+    release_meta['retired_skills'] = sorted(inv_data.get('retired', []))
+    raw_retired_digests = inv_data.get('retired_digests')
+    if raw_retired_digests is not None:
+        if not isinstance(raw_retired_digests, dict):
+            raise ValueError('Invalid retired_digests in staged skill inventory')
+        retired_set = set(release_meta['retired_skills'])
+        upstream_set = set(release_meta['upstream_skills'])
+        normalized_digests: dict[str, list[str]] = {}
+        for slug, digests in sorted(raw_retired_digests.items()):
+            if (
+                not isinstance(slug, str)
+                or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', slug)
+                or slug not in retired_set
+                or slug in upstream_set
+            ):
+                raise ValueError(f'Invalid retired_digests slug: {slug!r}')
+            if not isinstance(digests, list) or not digests or not all(
+                isinstance(d, str) and re.fullmatch(r'[0-9a-f]{64}', d) for d in digests
+            ):
+                raise ValueError(f'Invalid retired_digests entries for {slug!r}')
+            normalized_digests[slug] = sorted(set(digests))
+        if normalized_digests:
+            release_meta['retired_skill_digests'] = normalized_digests
     release_meta['release_digest'] = public_release_digest(staging_dir, release_meta)
     release_meta_path = staging_dir / ".agents" / "carik-release.json"
     release_meta_path.parent.mkdir(parents=True, exist_ok=True)
@@ -430,6 +453,8 @@ def _is_protected_release_path(rel: str, protected: list) -> bool:
 def public_release_digest(root: Path, metadata: dict) -> str:
     policy = {key: metadata[key] for key in ('schema_version', 'release_version', 'profile',
               'upstream_skills', 'upstream_owned_paths', 'protected_user_paths', 'seed_files', 'retired_skills')}
+    if 'retired_skill_digests' in metadata:
+        policy['retired_skill_digests'] = metadata['retired_skill_digests']
     rules = policy['upstream_owned_paths'] + policy['seed_files'] + [
         f'.agents/skills/{name}/' for name in policy['upstream_skills']]
     prefixes = tuple(rule for rule in rules if rule.endswith('/'))

@@ -1,5 +1,5 @@
 ---
-title: Katalog Lengkap 41 Skill Carik Vault dan Cara Pakainya
+title: Katalog Lengkap 40 Skill Carik Vault dan Cara Pakainya
 date: 2026-11-26
 updated: 2026-12-05
 type: guide
@@ -10,11 +10,11 @@ tags:
   - carik-vault
 ---
 
-# Katalog Lengkap 41 Skill Carik Vault dan Cara Pakainya
+# Katalog Lengkap 40 Skill Carik Vault dan Cara Pakainya
 
-Cara memanggil skill bergantung pada aplikasi. Di Codex Desktop, ketik `$carik-guided-goal` dan pilih **Project**. Di Claude Code Desktop, minta `harness-aware fit`, setujui salinan lokal setelah memeriksanya, lalu coba `/carik-guided-goal` di sesi baru. Di Claude Cowork, pemilik dapat mengunggah ZIP plugin lewat **Plugins → Add → Upload plugin**. Di ChatGPT Work, gunakan Codex Desktop atau minta AI membaca `.agents/skills/carik-guided-goal/SKILL.md` secara langsung. Lihat panduan aplikasi untuk langkah lengkap.
+Cara memanggil skill bergantung pada aplikasi. Di Codex Desktop, ketik `$guided-goal` dan pilih **Project**. Di Claude Code Desktop, minta `harness-aware fit`, setujui salinan lokal setelah memeriksanya, lalu coba `/guided-goal` di sesi baru. Di Claude Cowork, pemilik dapat mengunggah ZIP plugin lewat **Plugins → Add → Upload plugin**. Di ChatGPT Work, gunakan Codex Desktop atau minta AI membaca `.agents/skills/guided-goal/SKILL.md` secara langsung. Lihat panduan aplikasi untuk langkah lengkap.
 
-Seluruh 41 skill di dalam `.agents/skills/` adalah panduan kerja terstruktur yang dibaca agen AI hanya saat relevan dengan permintaan Anda. Sebanyak 38 skill teks, ingatan, dan delegasi Tier 2 berjalan penuh tanpa Python maupun terminal, sedangkan 3 skill opsional (`pdf-read`, `pdf-ocr`, dan `pane-management` di macOS Herdr) membutuhkan `python3` dan alat lokal. Anda tidak perlu menghafal nama teknis skill. Cukup tulis kebutuhan Anda dalam Bahasa Indonesia sehari-hari, lalu agen memilih dan menjalankan prosedur skill yang sesuai.
+Seluruh 40 skill di dalam `.agents/skills/` adalah panduan kerja terstruktur yang dibaca agen AI hanya saat relevan dengan permintaan Anda. Sebanyak 37 skill teks, ingatan, dan delegasi Tier 2 berjalan penuh tanpa Python maupun terminal, sedangkan 3 skill opsional (`pdf-read`, `pdf-ocr`, dan `pane-management` di macOS Herdr) membutuhkan `python3` dan alat lokal. Anda tidak perlu menghafal nama teknis skill. Cukup tulis kebutuhan Anda dalam Bahasa Indonesia sehari-hari, lalu agen memilih dan menjalankan prosedur skill yang sesuai.
 
 Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 
@@ -24,7 +24,7 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 
 ## Kelompok 1: Kerja Harian (12 Skill)
 
-### 1. `carik-guided-goal` `[Harian]`
+### 1. `guided-goal` `[Harian]`
 - **Fungsi:** Mewawancarai Anda satu pertanyaan per giliran untuk mengubah ide yang masih kabur menjadi tujuan kerja yang terukur tanpa langsung menulis berkas.
 - **Kapan dipakai:** Saat Anda baru mulai dan belum yakin harus mengerjakan apa lebih dulu.
 - **Contoh kalimat pemicu:** `"Saya belum tahu mulai dari mana, bantu saya merumuskan tugas ini."`
@@ -80,54 +80,49 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **Contoh kalimat pemicu:** `"/incident"` atau `"Catat insiden: agen meninjau draf sebelum memastikan berkas mana yang saya maksud."`
 - **Batas pengaman:** Pencatatan dan pembacaan aturan tidak memerlukan Python atau terminal. Di aplikasi tanpa hook, agen membaca aturan sebagai teks dan tidak ada pemblokiran otomatis. Di CLI atau editor yang menjalankan hook `PreToolUse` dengan Python, pemblokiran hanya berlaku jika panggilan alat cocok dengan kondisi teknis perintah atau jalur yang telah Anda setujui. Catatan teks biasa tidak memblokir tindakan.
 
-### 11b. `harness-aware` `[Berkala]`
+### 12. `harness-aware` `[Berkala]`
 - **Fungsi:** Agen mengenali aplikasi yang aktif dan membaca satu kartu referensi tanpa mengubah berkas. Mode `harness-aware fit` memeriksa sembilan aspek kecocokan, lalu meminta persetujuanmu untuk setiap perubahan lokal, termasuk catatan di `.agents/harness/<host>.md`. Kedua mode bisa berjalan tanpa Python.
 - **Kapan dipakai:** Saat memulai sesi atau berganti aplikasi. Gunakan `fit` jika ingin memeriksa dan menyesuaikan vault dengan aplikasi itu.
 - **Contoh kalimat pemicu:** `"Cek harness: aplikasi apa ini?"` atau `"Jalankan harness-aware fit dan tunjukkan usulan perubahannya."`
 
 ## Kelompok 2: Tuas Penalaran Inti (5 Skill)
 
-### 12. `clarify` `[Otomatis / Koreksi Agen]`
+### 13. `clarify` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Menghentikan penulisan berkas ketika ada kalimat rancu, konteks kurang, atau tafsir ganda, lalu mengajukan pertanyaan penentu sebelum bertindak.
 - **Kapan dipakai:** Saat Anda ingin memastikan agen tidak menebak-nebak instruksi yang masih belum lengkap.
 - **Contoh kalimat pemicu:** `"Jangan menebak, klarifikasi dulu bagian yang masih rancu sebelum mulai menulis."`
 
-### 13. `brave` `[Otomatis / Koreksi Agen]`
-- **Fungsi:** Mendorong agen menuntaskan pekerjaan dari awal sampai selesai tanpa jalan pintas atau tambalan setengah jadi.
-- **Kapan dipakai:** Saat tugas bertahap mulai melebar dan Anda ingin agen menyelesaikannya secara tuntas.
-- **Contoh kalimat pemicu:** `"Kerjakan sampai tuntas tanpa jalan pintas sampai seluruh bagiannya selesai."`
+### 14. `brave` `[Otomatis / Koreksi Agen]`
+- **Fungsi:** Mendorong agen menuntaskan pekerjaan berulang kali hingga syarat selesai terpenuhi tanpa jalan pintas atau tambalan setengah jadi, mengelompokkan hambatan (mandiri, eksternal, atau khusus pemilik dengan eskalasi 4 bagian), serta menyinkronkan `### Adaptive TODO` yang disetujui.
+- **Kapan dipakai:** Saat tugas bertahap mulai melebar atau perlu beberapa putaran hingga syarat selesai benar-benar tuntas.
+- **Contoh kalimat pemicu:** `"Kerjakan sampai tuntas tanpa jalan pintas sampai seluruh bagiannya selesai."` atau `"Jangan berhenti sampai syarat selesai terpenuhi."`
 
-### 14. `confidence` `[Otomatis / Koreksi Agen]`
+### 15. `confidence` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Memastikan agen hanya menyampaikan klaim atau rencana substantif berdasarkan rubrik bukti primer yang terverifikasi (berhenti dan menyebut celah bila tak ada cek sah yang tersisa).
 - **Kapan dipakai:** Saat Anda ingin menguji apakah angka, fakta, atau kesimpulan agen benar-benar ditopang bukti.
 - **Contoh kalimat pemicu:** `"Kamu yakin dengan angka ini? Cek lagi datanya dari berkas sumber."`
 
-### 15. `recommend` `[Otomatis / Koreksi Agen]`
+### 16. `recommend` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Menyaring pilihan lewat perbandingan kelebihan, risiko, dan kecocokan, lalu menutup pada satu rekomendasi terbaik tanpa melempar menu opsi yang membingungkan.
 - **Kapan dipakai:** Saat Anda punya dua atau lebih pilihan dan butuh satu keputusan terbaik beserta alasannya.
 - **Contoh kalimat pemicu:** `"Dari dua pendekatan ini, pilihkan yang terbaik dan jelaskan alasannya."`
 
-### 16. `simplify` `[Otomatis / Koreksi Agen]`
+### 17. `simplify` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Memilih perubahan atau struktur paling sederhana yang tetap lengkap tanpa membuang syarat penting maupun verifikasi.
 - **Kapan dipakai:** Saat rancangan, dokumen, atau alur yang disusun agen terasa terlalu rumit.
 - **Contoh kalimat pemicu:** `"Jangan bikin ribet, sederhanakan strukturnya supaya lebih ringkas."`
 
-## Kelompok 3: Integritas dan Eksekusi (4 Skill)
+## Kelompok 3: Integritas dan Eksekusi (3 Skill)
 
-### 17. `anti-sycophancy` `[Otomatis / Koreksi Agen]`
+### 18. `anti-sycophancy` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Mencegah agen asal mengiyakan pendapat Anda; agen wajib memeriksa bukti primer dan berani menyanggah bila ada premis yang keliru.
 - **Kapan dipakai:** Saat Anda ingin masukan jujur atas gagasan, rencana, atau draf Anda.
 - **Contoh kalimat pemicu:** `"Jangan asal setuju, cek dulu buktinya dan beri penilaian jujur atas rencana ini."`
 
-### 18. `define-goal` `[Harian]`
-- **Fungsi:** Merumuskan blok `## Goal Contract` di awal percakapan berisi tujuan, syarat selesai, cara evaluasi, dan hal di luar cakupan sebelum pekerjaan dimulai.
+### 19. `define-goal` `[Harian]`
+- **Fungsi:** Merumuskan blok `## Goal Contract` di awal percakapan (plus `### Adaptive TODO` terpisah bila butuh 3 langkah atau lebih) berisi tujuan, syarat selesai, cara evaluasi, dan hal di luar cakupan sebelum pekerjaan dimulai.
 - **Kapan dipakai:** Sebelum memulai tugas besar atau multi-langkah agar arah kerja tidak melenceng.
 - **Contoh kalimat pemicu:** `"Tentukan goal dulu sebelum kita mulai menulis laporan ini."`
-
-### 19. `goal` `[Berkala]`
-- **Fungsi:** Menjalankan iterasi berulang sampai syarat selesai dari `define-goal` benar-benar terpenuhi, atau melaporkan hambatan spesifik yang membutuhkan keputusan Anda.
-- **Kapan dipakai:** Saat sebuah tugas perlu diulang dan diperbaiki beberapa putaran hingga tuntas.
-- **Contoh kalimat pemicu:** `"Kerjakan sampai beres sesuai syarat selesai yang tadi kita sepakati."`
 
 ### 20. `debate` `[Berkala]`
 - **Fungsi:** Menggelar evaluasi multi-perspektif dengan sudut pandang kritis (red-team) untuk menguji keputusan strategis atau memecah kebuntuan setelah kesalahan berulang.
@@ -157,7 +152,7 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **Contoh kalimat pemicu:** `"Refresh konteks dari log sesi terbaru agar kita kembali ke jalur."`
 
 ### 25. `orient` `[Otomatis / Koreksi Agen]`
-- **Fungsi:** Menjalankan pengaturan awal terpadu 5 tugas pada kontak pertama atau saat `/orient` dipanggil: membaca 10 berkas aturan inti (41 skill publik dan alur 5 folder), memeriksa lingkungan aplikasi AI lewat `harness-aware`, mengatur identitas agen opsional di `.agents/agent-identity.md`, menjalankan `owner-persona` opsional secara aman, dan mencatat status ringkas di `.agents/Context.md`.
+- **Fungsi:** Menjalankan pengaturan awal terpadu 5 tugas pada kontak pertama atau saat `/orient` dipanggil: membaca 10 berkas aturan inti (40 skill publik dan alur 5 folder), memeriksa lingkungan aplikasi AI lewat `harness-aware`, mengatur identitas agen opsional di `.agents/agent-identity.md`, menjalankan `owner-persona` opsional secara aman, dan mencatat status ringkas di `.agents/Context.md`.
 - **Kapan dipakai:** Otomatis pada obrolan perdana di vault baru, atau saat Anda berpindah aplikasi AI, memperbarui Carik, atau ingin meninjau ulang pengaturan awal vault.
 - **Contoh kalimat pemicu:** `"/orient"` atau `"Pahami vault ini dulu lewat orientasi awal."`
 

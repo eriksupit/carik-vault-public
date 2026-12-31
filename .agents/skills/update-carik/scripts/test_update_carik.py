@@ -203,8 +203,13 @@ class UpdateCarikTest(unittest.TestCase):
         expected = set(json.loads(meta.read_bytes())['upstream_skills'])
         self.assertEqual(len(expected), 43)
         self.assertFalse(kw & expected)
+        expected = (expected - {'carik-guided-goal', 'goal'}) | {'guided-goal'}
         expected.update(json.loads((root / 'profiles/app-build/vendor/manifest.json').read_bytes())['skills'])
         expected.update(('skill-eval', 'restate-goal'))
+
+        # Legacy c7a7db0 child updater predates v1.3.0 retired_skill_digests; archive pre-v1.3.0 retired dirs before Hop 1.
+        for _retired_slug in ('carik-guided-goal', 'goal'):
+            shutil.rmtree(skills / _retired_slug, ignore_errors=True)
 
         source = self.vendor_source()
 
@@ -260,7 +265,7 @@ class UpdateCarikTest(unittest.TestCase):
         check = subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--check'], cwd=child,
                                capture_output=True, text=True)
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-        self.assertIn('project=108', check.stdout)
+        self.assertIn('project=107', check.stdout)
         self.assertIn('errors=0', check.stdout)
         self.assertTrue(all((backup / '.agents/skills' / slug / 'SKILL.md').is_file() for slug in kw_excluded))
         self.assertFalse((backup / '.agents/skills/restate-goal/SKILL.md').exists())
@@ -313,8 +318,8 @@ class UpdateCarikTest(unittest.TestCase):
         skills = self.target / '.agents/skills'
         names = {p.parent.name for p in skills.glob('*/SKILL.md')}
         self.assertEqual(names, set(json.loads((skills / 'manifest.json').read_bytes())['harness_owned']))
-        self.assertEqual(len(names), 108)
-        self.assertIn('carik-guided-goal', names)
+        self.assertEqual(len(names), 107)
+        self.assertIn('guided-goal', names)
         self.assertIn('restate-goal', names)
         self.assertFalse(names.intersection('catch-up plain-language reframe-problem sharpen-brief test-premise'.split()))
         self.assertFalse((self.target / 'profiles/app-build/vendor').exists())
@@ -1808,13 +1813,13 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIn("alpha", rel_meta["upstream_skills"])
         self.assertNotIn("orca-bots", rel_meta["upstream_skills"])
 
-        # Verify live repository public manifest remains isolated with retired: [] and 41 skills
+        # Verify live repository public manifest remains isolated with retired: ["carik-guided-goal", "goal"] and 40 skills
         repo_root = Path(__file__).resolve().parents[4]
         public_manifest = repo_root / "work/build/carik-source/.agents/skills/manifest.json"
         if public_manifest.is_file():
             pub_data = json.loads(public_manifest.read_text(encoding="utf-8"))
-            self.assertEqual(pub_data.get("retired"), [])
-            self.assertEqual(len(pub_data.get("harness_owned", {})), 41)
+            self.assertEqual(pub_data.get("retired"), ["carik-guided-goal", "goal"])
+            self.assertEqual(len(pub_data.get("harness_owned", {})), 40)
             self.assertIn("subagents-management", pub_data.get("harness_owned", {}))
             self.assertIn("pane-management", pub_data.get("harness_owned", {}))
             self.assertNotIn("orca-bots", pub_data.get("harness_owned", {}))
@@ -2653,6 +2658,9 @@ class UpdateCarikTest(unittest.TestCase):
         )
         fresh_digest = json.loads((fresh_0910 / ".agents/carik-release.json").read_text())["release_digest"]
 
+        # Pre-v1.3.0 child updater predates retired_skill_digests; clear v1.3.0 retired dirs before synthetic 0.9.x Hop 1.
+        for _retired_slug in ("carik-guided-goal", "goal"):
+            shutil.rmtree(child / ".agents/skills" / _retired_slug, ignore_errors=True)
         child_upd = child / ".agents/skills/update-carik/scripts/update_carik.py"
         h1_prev = json.loads(
             subprocess.check_output(
@@ -2817,6 +2825,9 @@ class UpdateCarikTest(unittest.TestCase):
             capture_output=True,
         )
 
+        # Pre-v1.3.0 child updater predates retired_skill_digests; clear v1.3.0 retired dirs before synthetic 0.9.x Hop 1.
+        for _retired_slug in ("carik-guided-goal", "goal"):
+            shutil.rmtree(child / ".agents/skills" / _retired_slug, ignore_errors=True)
         child_upd = child / ".agents/skills/update-carik/scripts/update_carik.py"
         h1_prev = json.loads(
             subprocess.check_output(
@@ -2932,6 +2943,9 @@ class UpdateCarikTest(unittest.TestCase):
         for rel, body in seeded.items():
             write(child / rel, body)
 
+        # Pre-v1.3.0 child updater predates retired_skill_digests; clear v1.3.0 retired dirs before synthetic 0.9.x Hop 1.
+        for _retired_slug in ("carik-guided-goal", "goal"):
+            shutil.rmtree(child / ".agents/skills" / _retired_slug, ignore_errors=True)
         child_upd = child / ".agents/skills/update-carik/scripts/update_carik.py"
         for expected_compat in ("upgrade", "idempotent-repair"):
             prev = json.loads(
@@ -3071,6 +3085,9 @@ class UpdateCarikTest(unittest.TestCase):
         for rel, body in seeded.items():
             write(child / rel, body)
 
+        # Pre-v1.3.0 child updater predates retired_skill_digests; clear v1.3.0 retired dirs before synthetic 0.9.x Hop 1.
+        for _retired_slug in ("carik-guided-goal", "goal"):
+            shutil.rmtree(child / ".agents/skills" / _retired_slug, ignore_errors=True)
         child_upd = child / ".agents/skills/update-carik/scripts/update_carik.py"
         h1_prev = json.loads(
             subprocess.check_output(
@@ -3331,6 +3348,9 @@ class UpdateCarikTest(unittest.TestCase):
             }
             for rel, body in seeded.items():
                 write(child / rel, body)
+            # Pre-v1.3.0 child updater predates retired_skill_digests; clear v1.3.0 retired dirs before synthetic 0.9.x Hop 1.
+            for _retired_slug in ("carik-guided-goal", "goal"):
+                shutil.rmtree(child / ".agents/skills" / _retired_slug, ignore_errors=True)
             child_upd = child / ".agents/skills/update-carik/scripts/update_carik.py"
             for expected_compat in ("upgrade", "idempotent-repair"):
                 prev = json.loads(
@@ -3416,6 +3436,9 @@ class UpdateCarikTest(unittest.TestCase):
         for rel, body in seeded.items():
             write(child / rel, body)
 
+        # Pre-v1.3.0 child updater predates retired_skill_digests; clear v1.3.0 retired dirs before synthetic 0.9.x Hop 1.
+        for _retired_slug in ("carik-guided-goal", "goal"):
+            shutil.rmtree(child / ".agents/skills" / _retired_slug, ignore_errors=True)
         child_upd = child / ".agents/skills/update-carik/scripts/update_carik.py"
         h1_prev = json.loads(
             subprocess.check_output(
@@ -3578,6 +3601,9 @@ class UpdateCarikTest(unittest.TestCase):
             }
             for rel, body in seeded.items():
                 write(child / rel, body)
+            # Pre-v1.3.0 child updater predates retired_skill_digests; clear v1.3.0 retired dirs before synthetic 0.9.x Hop 1.
+            for _retired_slug in ("carik-guided-goal", "goal"):
+                shutil.rmtree(child / ".agents/skills" / _retired_slug, ignore_errors=True)
             child_upd = child / ".agents/skills/update-carik/scripts/update_carik.py"
             for expected_compat in ("upgrade", "idempotent-repair"):
                 prev = json.loads(
@@ -3679,7 +3705,7 @@ class UpdateCarikTest(unittest.TestCase):
         (pub_vault / ".agents/index/vault-fts5.sqlite").write_bytes(seeded_idx_bytes)
 
         rel_100_zip = repo_root / "work/build/carik-vault-release.zip"
-        pub_upd = pub_vault / ".agents/skills/update-carik/scripts/update_carik.py"
+        pub_upd = repo_root / "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py"
         p_prev = json.loads(
             subprocess.check_output(
                 [sys.executable, "-B", str(pub_upd), "--target", str(pub_vault), "--source", str(rel_100_zip)],
@@ -3689,6 +3715,11 @@ class UpdateCarikTest(unittest.TestCase):
         )
         self.assertEqual(p_prev["status"], "dry-run", p_prev)
         self.assertEqual(p_prev["compatibility_status"], "upgrade", p_prev)
+        self.assertEqual(
+            p_prev.get("retired_to_backup"),
+            [".agents/skills/carik-guided-goal", ".agents/skills/goal"],
+            p_prev,
+        )
         p_app = json.loads(
             subprocess.check_output(
                 [sys.executable, "-B", str(pub_upd), "--target", str(pub_vault), "--source", str(rel_100_zip), "--apply", "--plan-digest", p_prev["plan_digest"]],
@@ -3699,6 +3730,17 @@ class UpdateCarikTest(unittest.TestCase):
         expected_version = json.loads((repo_root / "work/build/carik-manifest.json").read_text(encoding="utf-8"))["release_version"]
         self.assertEqual(p_app["status"], "applied", p_app)
         self.assertEqual(p_app["post_version"], expected_version, p_app)
+        self.assertEqual(
+            p_app.get("retired_to_backup"),
+            [".agents/skills/carik-guided-goal", ".agents/skills/goal"],
+            p_app,
+        )
+        self.assertTrue((pub_vault / ".agents/skills/guided-goal/SKILL.md").is_file())
+        self.assertFalse((pub_vault / ".agents/skills/carik-guided-goal").exists())
+        self.assertFalse((pub_vault / ".agents/skills/goal").exists())
+        p_backup = pub_vault / p_app["backup_dir"]
+        self.assertTrue((p_backup / ".agents/skills/carik-guided-goal/SKILL.md").is_file())
+        self.assertTrue((p_backup / ".agents/skills/goal/SKILL.md").is_file())
         pub_meta = json.loads((pub_vault / ".agents/carik-release.json").read_text(encoding="utf-8"))
         self.assertIn(".agents/index/", pub_meta["protected_user_paths"])
         self.assertIn(".agents/index/", (pub_vault / ".agents/skills/backup-drive/SKILL.md").read_text(encoding="utf-8"))
@@ -4255,6 +4297,290 @@ class UpdateCarikTest(unittest.TestCase):
             applied = self.checked_update(child, src, False, None, True)
             self.assertEqual(applied["status"], "applied", applied)
             self.assertEqual((child / ".agents/agent-identity.md").read_text(encoding="utf-8"), custom_identity)
+
+
+class TestDigestVerifiedRetiredSkillsCleanup(unittest.TestCase):
+    """Fail-closed digest-verified retired_skills cleanup across factory and standalone public updaters."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="carik-retired-cleanup-")
+        self.root = Path(self.tmp.name)
+        self.repo_root = Path(__file__).resolve().parents[4]
+        self.pub_updater_src = (
+            self.repo_root / "work/build/carik-source/.agents/skills/update-carik/scripts/update_carik.py"
+        )
+        self.standalone_pub_updater = self.root / "standalone_update_carik.py"
+        shutil.copy2(self.pub_updater_src, self.standalone_pub_updater)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _run_updater(self, updater: Path, target: Path, source: Path, *, apply: bool = False, plan_digest: str | None = None) -> dict:
+        cmd = [sys.executable, "-B", str(updater), "--target", str(target), "--source", str(source)]
+        if apply:
+            cmd.extend(["--apply", "--plan-digest", str(plan_digest or "")])
+        proc = subprocess.run(cmd, cwd=self.root, capture_output=True, text=True, check=False)
+        return json.loads(proc.stdout)
+
+    def _make_skill_tree(self, base: Path, slug: str, body: str) -> str:
+        sdir = base / ".agents/skills" / slug
+        write(sdir / "SKILL.md", body)
+        return update_carik.implementation_digest(sdir)
+
+    def _build_public_pair(
+        self,
+        name: str,
+        *,
+        goal_body_v1: str = "---\nname: goal\ndescription: v1 goal\n---\n\n# goal\n\n## Purpose\n\nv1\n",
+        goal_body_v2_alt: str = "---\nname: goal\ndescription: v0.9 goal\n---\n\n# goal\n\n## Purpose\n\nv09\n",
+        cgg_body: str = "---\nname: carik-guided-goal\ndescription: v1 cgg\n---\n\n# carik-guided-goal\n\n## Purpose\n\nv1\n",
+        include_unbaselined: bool = False,
+    ) -> tuple[Path, Path, dict[str, list[str]]]:
+        child = self.root / f"{name}-child"
+        rel = self.root / f"{name}-rel"
+        d_cgg = self._make_skill_tree(child, "carik-guided-goal", cgg_body)
+        d_goal_v1 = self._make_skill_tree(child, "goal", goal_body_v1)
+        alt_dir = self.root / f"{name}-alt-goal"
+        write(alt_dir / "SKILL.md", goal_body_v2_alt)
+        d_goal_alt = update_carik.implementation_digest(alt_dir)
+        self._make_skill_tree(child, "brave", "---\nname: brave\ndescription: brave v1\n---\n\n# brave\n")
+        write(child / "AGENTS.md", "# Child AGENTS\n")
+        write(child / "CARIK-CHARTER.md", "# Charter v1\n")
+        write(child / "SCOPE.md", "# Owner Scope\n")
+        write(child / ".agents/Memory.md", "# Memory\n")
+        write(child / ".agents/Context.md", "# Context\n")
+        write(child / ".agents/Lessons.md", "# Lessons\n")
+        write(child / ".agents/SOUL.md", "# Soul\n")
+        child_manifest = {
+            "schema_version": 1,
+            "global_only": [],
+            "harness_owned": {
+                "brave": {"category": "behavior", "generated": "universal", "live_data": [], "publish_user": False},
+                "carik-guided-goal": {"category": "knowledge-work", "generated": "universal", "live_data": [], "publish_user": False},
+                "goal": {"category": "behavior", "generated": "universal", "live_data": [], "publish_user": False},
+            },
+            "retired": [],
+        }
+        write(child / ".agents/skills/manifest.json", json.dumps(child_manifest, indent=2) + "\n")
+        child_meta = {
+            "schema_version": 1,
+            "release_version": "1.2.0",
+            "profile": "public",
+            "built_date": "2026-12-31",
+            "upstream_skills": ["brave", "carik-guided-goal", "goal"],
+            "upstream_owned_paths": ["CARIK-CHARTER.md", ".agents/carik-release.json", ".agents/skills/manifest.json"],
+            "protected_user_paths": list(update_carik.DEFAULT_PROTECTED_USER_PATHS),
+            "seed_files": ["SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md", ".agents/SOUL.md"],
+            "retired_skills": [],
+            "releases_api_url": update_carik.API + "/releases/latest",
+        }
+        child_meta["release_digest"] = update_carik.public_release_digest(child, child_meta)
+        write(child / ".agents/carik-release.json", json.dumps(child_meta, indent=2) + "\n")
+
+        self._make_skill_tree(rel, "brave", "---\nname: brave\ndescription: brave v2\n---\n\n# brave\n")
+        self._make_skill_tree(rel, "guided-goal", "---\nname: guided-goal\ndescription: gg v2\n---\n\n# guided-goal\n")
+        write(rel / "CARIK-CHARTER.md", "# Charter v2\n")
+        write(rel / "SCOPE.md", "# Seed Scope\n")
+        write(rel / ".agents/Memory.md", "# Seed Memory\n")
+        write(rel / ".agents/Context.md", "# Seed Context\n")
+        write(rel / ".agents/Lessons.md", "# Seed Lessons\n")
+        write(rel / ".agents/SOUL.md", "# Seed Soul\n")
+        retired_list = ["carik-guided-goal", "goal"] + (["anti-translationese"] if include_unbaselined else [])
+        retired_digests = {
+            "carik-guided-goal": [d_cgg],
+            "goal": sorted({d_goal_v1, d_goal_alt}),
+        }
+        rel_manifest = {
+            "schema_version": 1,
+            "global_only": [],
+            "harness_owned": {
+                "brave": {"category": "behavior", "generated": "universal", "live_data": [], "publish_user": False},
+                "guided-goal": {"category": "knowledge-work", "generated": "universal", "live_data": [], "publish_user": False},
+            },
+            "retired": retired_list,
+            "retired_digests": retired_digests,
+        }
+        write(rel / ".agents/skills/manifest.json", json.dumps(rel_manifest, indent=2) + "\n")
+        rel_meta = {
+            "schema_version": 1,
+            "release_version": "1.3.0",
+            "profile": "public",
+            "built_date": "2026-12-31",
+            "upstream_skills": ["brave", "guided-goal"],
+            "upstream_owned_paths": ["CARIK-CHARTER.md", ".agents/carik-release.json", ".agents/skills/manifest.json"],
+            "protected_user_paths": list(update_carik.DEFAULT_PROTECTED_USER_PATHS),
+            "seed_files": ["SCOPE.md", ".agents/Memory.md", ".agents/Context.md", ".agents/Lessons.md", ".agents/SOUL.md"],
+            "retired_skills": sorted(retired_list),
+            "retired_skill_digests": retired_digests,
+            "releases_api_url": update_carik.API + "/releases/latest",
+        }
+        rel_meta["release_digest"] = update_carik.public_release_digest(rel, rel_meta)
+        write(rel / ".agents/carik-release.json", json.dumps(rel_meta, indent=2) + "\n")
+        return child, rel, retired_digests
+
+    def test_public_and_factory_happy_path_and_idempotent_second_run(self) -> None:
+        factory_updater = self.repo_root / ".agents/skills/update-carik/scripts/update_carik.py"
+        for label, updater in (("standalone-public", self.standalone_pub_updater), ("factory", factory_updater)):
+            with self.subTest(updater=label):
+                child, rel, _ = self._build_public_pair(f"happy-{label}")
+                prev = self._run_updater(updater, child, rel)
+                self.assertEqual(prev["status"], "dry-run", prev)
+                self.assertEqual(
+                    prev["retired_to_backup"],
+                    [".agents/skills/carik-guided-goal", ".agents/skills/goal"],
+                )
+                self.assertEqual(prev["preserved_user_skills"], [])
+
+                app = self._run_updater(updater, child, rel, apply=True, plan_digest=prev["plan_digest"])
+                self.assertEqual(app["status"], "applied", app)
+                self.assertEqual(
+                    app["retired_to_backup"],
+                    [".agents/skills/carik-guided-goal", ".agents/skills/goal"],
+                )
+                self.assertFalse((child / ".agents/skills/carik-guided-goal").exists())
+                self.assertFalse((child / ".agents/skills/goal").exists())
+                self.assertTrue((child / ".agents/skills/guided-goal/SKILL.md").is_file())
+                bdir = child / app["backup_dir"]
+                self.assertTrue((bdir / ".agents/skills/carik-guided-goal/SKILL.md").is_file())
+                self.assertTrue((bdir / ".agents/skills/goal/SKILL.md").is_file())
+                merged_m = json.loads((child / ".agents/skills/manifest.json").read_text(encoding="utf-8"))
+                self.assertNotIn("carik-guided-goal", merged_m["harness_owned"])
+                self.assertNotIn("goal", merged_m["harness_owned"])
+                self.assertIn("guided-goal", merged_m["harness_owned"])
+                self.assertIn("carik-guided-goal", merged_m["retired"])
+                self.assertIn("goal", merged_m["retired"])
+
+                rep = self._run_updater(updater, child, rel)
+                self.assertEqual(rep["status"], "dry-run", rep)
+                self.assertEqual(rep["compatibility_status"], "idempotent-repair", rep)
+                self.assertEqual(rep["retired_to_backup"], [])
+                self.assertEqual(rep["added"], [])
+                self.assertEqual(rep["updated"], [])
+
+    def test_rollback_restores_retired_skills_byte_for_byte(self) -> None:
+        factory_updater = self.repo_root / ".agents/skills/update-carik/scripts/update_carik.py"
+        for label, updater in (("standalone-public", self.standalone_pub_updater), ("factory", factory_updater)):
+            with self.subTest(updater=label):
+                child, rel, _ = self._build_public_pair(f"rollback-{label}")
+                orig_cgg = (child / ".agents/skills/carik-guided-goal/SKILL.md").read_bytes()
+                orig_goal = (child / ".agents/skills/goal/SKILL.md").read_bytes()
+                prev = self._run_updater(updater, child, rel)
+                self.assertEqual(prev["status"], "dry-run", prev)
+                app = self._run_updater(updater, child, rel, apply=True, plan_digest=prev["plan_digest"])
+                self.assertEqual(app["status"], "applied", app)
+
+                # Simulate mid-commit crash after retiring skills & adding guided-goal, before final metadata commit
+                backup_dir = child / app["backup_dir"]
+                shutil.copy2(backup_dir / update_carik.META, child / update_carik.META)
+                shutil.copy2(backup_dir / "inventory.json", child / update_carik.JOURNAL)
+                rec = subprocess.run(
+                    [sys.executable, "-B", str(updater), "--target", str(child), "--recover-rollback"],
+                    cwd=self.root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                rec_out = json.loads(rec.stdout)
+                self.assertEqual(rec_out["status"], "rolled_back", rec_out)
+                self.assertEqual((child / ".agents/skills/carik-guided-goal/SKILL.md").read_bytes(), orig_cgg)
+                self.assertEqual((child / ".agents/skills/goal/SKILL.md").read_bytes(), orig_goal)
+                self.assertFalse((child / ".agents/skills/guided-goal").exists())
+
+    def test_fail_closed_negative_cases_make_zero_target_mutations(self) -> None:
+        factory_updater = self.repo_root / ".agents/skills/update-carik/scripts/update_carik.py"
+        cases = (
+            "owner-modified",
+            "crlf-drift",
+            "extra-file",
+            "empty-subdir",
+            "hardlink",
+            "top-symlink",
+            "nested-symlink",
+            "protected-skill",
+            "protected-manifest",
+            "unbaselined-retired",
+            "dirty-git",
+            "plan-drift",
+            "malformed-digests",
+            "tampered-digests",
+        )
+        for label, updater in (("standalone-public", self.standalone_pub_updater), ("factory", factory_updater)):
+            for case in cases:
+                with self.subTest(updater=label, case=case):
+                    child, rel, _ = self._build_public_pair(
+                        f"neg-{label}-{case}",
+                        include_unbaselined=(case == "unbaselined-retired"),
+                    )
+                    if case == "owner-modified":
+                        write(child / ".agents/skills/goal/SKILL.md", "owner edited goal\n")
+                    elif case == "crlf-drift":
+                        p = child / ".agents/skills/goal/SKILL.md"
+                        p.write_bytes(p.read_bytes().replace(b"\n", b"\r\n"))
+                    elif case == "extra-file":
+                        write(child / ".agents/skills/goal/notes.txt", "owner note\n")
+                    elif case == "empty-subdir":
+                        (child / ".agents/skills/goal/empty-sub").mkdir(parents=True)
+                    elif case == "hardlink":
+                        os.link(child / ".agents/skills/goal/SKILL.md", self.root / f"hardlink-{label}-{case}.md")
+                    elif case == "top-symlink":
+                        shutil.rmtree(child / ".agents/skills/goal")
+                        ext = self.root / f"ext-goal-{label}-{case}"
+                        write(ext / "SKILL.md", "external\n")
+                        (child / ".agents/skills/goal").symlink_to(ext, target_is_directory=True)
+                    elif case == "nested-symlink":
+                        (child / ".agents/skills/goal/link.md").symlink_to(child / "AGENTS.md")
+                    elif case == "protected-skill":
+                        write(child / ".agents/update-protect.txt", ".agents/skills/goal/\n")
+                    elif case == "protected-manifest":
+                        write(child / ".agents/update-protect.txt", ".agents/skills/manifest.json\n")
+                    elif case == "unbaselined-retired":
+                        self._make_skill_tree(child, "anti-translationese", "---\nname: anti-translationese\ndescription: old\n---\n")
+                    elif case == "dirty-git":
+                        subprocess.run(["git", "init", "-q"], cwd=child, check=True)
+                        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=child, check=True)
+                        subprocess.run(["git", "config", "user.name", "Test"], cwd=child, check=True)
+                        subprocess.run(["git", "add", "."], cwd=child, check=True)
+                        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=child, check=True)
+                        (child / ".agents/skills/goal/SKILL.md").chmod(0o755)
+                    elif case == "malformed-digests":
+                        mp = rel / ".agents/carik-release.json"
+                        mdata = json.loads(mp.read_text(encoding="utf-8"))
+                        mdata["retired_skill_digests"] = {"goal": ["not-a-sha256"]}
+                        mdata["release_digest"] = update_carik.public_release_digest(rel, mdata)
+                        write(mp, json.dumps(mdata, indent=2) + "\n")
+                    elif case == "tampered-digests":
+                        mp = rel / ".agents/carik-release.json"
+                        mdata = json.loads(mp.read_text(encoding="utf-8"))
+                        mdata["retired_skill_digests"]["goal"] = ["0" * 64]
+                        write(mp, json.dumps(mdata, indent=2) + "\n")
+
+                    if case == "plan-drift":
+                        prev = self._run_updater(updater, child, rel)
+                        self.assertEqual(prev["status"], "dry-run", prev)
+                        write(child / ".agents/skills/goal/SKILL.md", "mid-flight edit\n")
+                        before = snapshot(child)
+                        res = self._run_updater(updater, child, rel, apply=True, plan_digest=prev["plan_digest"])
+                        self.assertEqual(res["status"], "rejected", res)
+                        self.assertEqual(snapshot(child), before)
+                    elif case == "dirty-git":
+                        before = snapshot(child)
+                        prev = self._run_updater(updater, child, rel)
+                        self.assertEqual(prev["status"], "rejected", prev)
+                        self.assertEqual(prev.get("reason"), "dirty-affected-path", prev)
+                        self.assertEqual(snapshot(child), before)
+                    else:
+                        before = snapshot(child)
+                        res = self._run_updater(updater, child, rel)
+                        self.assertEqual(res["status"], "rejected", (label, case, res))
+                        if case in ("top-symlink", "nested-symlink"):
+                            self.assertIn("symlink", res.get("reason", "").lower(), res)
+                        elif case == "malformed-digests":
+                            self.assertEqual(res.get("reason"), "incomplete-release", res)
+                        elif case == "tampered-digests":
+                            self.assertEqual(res.get("reason"), "checksum-mismatch", res)
+                        else:
+                            self.assertIn("retirement-conflict", res.get("reason", ""), (label, case, res))
+                        self.assertEqual(snapshot(child), before)
 
 
 if __name__ == "__main__":

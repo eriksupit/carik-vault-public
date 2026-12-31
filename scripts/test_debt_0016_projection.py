@@ -33,7 +33,7 @@ class Projection(unittest.TestCase):
         self.src = self.root / '.agents/skills'
         self.dst = self.root / '.claude/skills'
         self.manifest = self.dst / '.carik-projection.json'
-        self.file = self.dst / 'carik-guided-goal/SKILL.md'
+        self.file = self.dst / 'guided-goal/SKILL.md'
 
     def call(self, *args, rc=0, root=None):
         root = root or self.root
@@ -142,7 +142,7 @@ class Projection(unittest.TestCase):
         self.assertEqual(self.file.read_text(), 'owner change')
 
     def test_retire_and_binary(self):
-        skill = self.src / 'carik-guided-goal'
+        skill = self.src / 'guided-goal'
         for i, raw in enumerate([b'\x00\r\n', b'\xff\r\n']):
             (skill / str(i)).write_bytes(raw)
             self.apply()
@@ -212,7 +212,7 @@ class Projection(unittest.TestCase):
         self.assertEqual(data, output.read_bytes())
         with zipfile.ZipFile(output) as z, zipfile.ZipFile(ROOT / 'work/build/carik-vault-release.zip') as release:
             plugin_skills = {n.split('/')[1] for n in z.namelist() if n.startswith('skills/')}
-            self.assertEqual(len(plugin_skills), 41)
+            self.assertEqual(len(plugin_skills), 40)
             self.assertIn('pane-management', plugin_skills)
             self.assertIn('subagents-management', plugin_skills)
             self.assertFalse(any(n.startswith('skills/pane-management/scripts/') for n in z.namelist()))
@@ -222,7 +222,7 @@ class Projection(unittest.TestCase):
                     self.assertTrue(info.filename.startswith('skills/'))
                     self.assertNotRegex(info.filename, r'/(sessions|incidents|harness|private)/')
                     self.assertEqual(z.read(info), release.read('carik-vault/.agents/' + info.filename), info.filename)
-        skill = self.src / 'carik-guided-goal/SKILL.md'
+        skill = self.src / 'guided-goal/SKILL.md'
         skill.write_text(skill.read_text() + '\nBody placeholder <topic> is allowed.\n')
         self.assertNotEqual(first, build())
         (self.root / '.agents/carik-release.json').write_text('{"profile":"public"}')

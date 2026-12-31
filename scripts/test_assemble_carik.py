@@ -215,19 +215,19 @@ class TestAssembleCarik(unittest.TestCase):
             for bad in FORBIDDEN_TOKENS:
                 self.assertNotIn(bad, rp, f"Forbidden artifact in work/build/carik/: {rp}")
 
-        # Verify exact 41 skills, 5 commands, 5 hooks, 3 scripts
+        # Verify exact 40 skills, 5 commands, 5 hooks, 3 scripts
         skills = sorted(
             d.name for d in (TARGET / ".agents/skills").iterdir()
             if d.is_dir() and (d / "SKILL.md").is_file()
         )
-        self.assertEqual(len(skills), 41)
+        self.assertEqual(len(skills), 40)
         self.assertIn("pane-management", skills)
         self.assertIn("subagents-management", skills)
         self.assertIn("harness-aware", skills)
         self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "claude-code.md").is_file())
         self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "chatgpt-desktop.md").is_file())
         self.assertTrue((TARGET / ".agents" / "skills" / "harness-aware" / "references" / "orca-desktop.md").is_file())
-        self.assertIn("carik-guided-goal", skills)
+        self.assertIn("guided-goal", skills)
         self.assertIn("incident", skills)
         self.assertIn("owner-persona", skills)
         self.assertIn("scratchpad", skills)
@@ -263,7 +263,7 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertIn("carik-vault/work/canon/", names)
             self.assertIn("carik-vault/.agents/skills/id-prose/scripts/fact_diff.py", names)
             self.assertIn("carik-vault/.agents/skills/id-prose/scripts/check_sentences.py", names)
-            self.assertIn("carik-vault/.agents/skills/carik-guided-goal/SKILL.md", names)
+            self.assertIn("carik-vault/.agents/skills/guided-goal/SKILL.md", names)
             self.assertIn("carik-vault/.agents/skills/incident/SKILL.md", names)
             self.assertIn("carik-vault/.agents/commands/incident.md", names)
             self.assertIn("carik-vault/.agents/hooks/incident-gate.py", names)
@@ -362,7 +362,7 @@ class TestAssembleCarik(unittest.TestCase):
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("CHECK project=41 ", res.stdout)
+        self.assertIn("CHECK project=40 ", res.stdout)
         self.assertIn("errors=0", res.stdout)
 
     def test_public_pretool_hook_runs_inside_assembled_package(self) -> None:
@@ -813,7 +813,7 @@ class TestAssembleCarik(unittest.TestCase):
 
     def test_route_a_member_delta_and_public_updater_pin(self) -> None:
         manifest = json.loads((ROOT / "work" / "build" / "carik-manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(manifest["skills"]), 41)
+        self.assertEqual(len(manifest["skills"]), 40)
         self.assertIn("subagents-management", manifest["skills"])
         self.assertIn("pane-management", manifest["skills"])
         self.assertNotIn("orca-bots", manifest["skills"])
@@ -875,7 +875,7 @@ class TestAssembleCarik(unittest.TestCase):
             names = zf.namelist()
             self.assertEqual(len(names), len(set(names)), "Rebuilt ZIP must contain no duplicate entries")
             skill_mds = [n for n in names if n.startswith("carik-vault/.agents/skills/") and n.endswith("/SKILL.md")]
-            self.assertEqual(len(skill_mds), 41)
+            self.assertEqual(len(skill_mds), 40)
             self.assertEqual({n.split('/')[3] for n in skill_mds}, set(manifest['skills']))
             self.assertTrue(all(n.startswith('carik-vault/') for n in names))
             members = {n.removeprefix('carik-vault/'): hashlib.sha256(zf.read(n)).hexdigest() for n in names}
@@ -896,7 +896,8 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertEqual(meta['upstream_skills'], sorted(manifest['skills']))
             self.assertEqual(meta['release_version'], manifest['release_version'])
             self.assertRegex(meta['release_digest'], r'^[0-9a-f]{64}$')
-            for key in ('release_version', 'release_digest', 'seed_files', 'retired_skills'):
+            self.assertEqual(set(meta['retired_skill_digests'].keys()), {'carik-guided-goal', 'goal'})
+            for key in ('release_version', 'release_digest', 'seed_files', 'retired_skills', 'retired_skill_digests'):
                 del meta[key]
             meta['protected_user_paths'] = [
                 rule for rule in meta['protected_user_paths']
@@ -919,8 +920,12 @@ class TestAssembleCarik(unittest.TestCase):
             ]
             meta = {('release_zip_url' if key == 'releases_api_url' else key): value for key, value in meta.items()}
             meta['release_zip_url'] = 'https://raw.githubusercontent.com/eriksupit/carik-vault-public/main/work/build/carik-vault-release.zip'
+            restored_t0_skills = {
+                ('carik-guided-goal' if s == 'guided-goal' else s)
+                for s in meta['upstream_skills']
+            } | {'goal'}
             meta['upstream_skills'] = sorted(
-                set(meta['upstream_skills']) - new_skills - {'pane-management', 'subagents-management'}
+                restored_t0_skills - new_skills - {'pane-management', 'subagents-management'}
             )
             members[release] = hashlib.sha256((json.dumps(meta, indent=2) + '\n').encode()).hexdigest()
             # Controlled OQ2 promotion (DEBT-0011 Stage 2, release 0.9.11) intentionally adds sterile
@@ -949,6 +954,7 @@ class TestAssembleCarik(unittest.TestCase):
                 '.agents/ontology/system/harness/links.yaml',
                 '.agents/ontology/system/skills/catalog.yaml',
                 '.agents/ontology/system/skills/links.yaml',
+                '.agents/ontology/system/skills/retired.yaml',
             )
             for yrel in expected_ont_yamls:
                 self.assertIn(yrel, members, yrel)
@@ -1053,10 +1059,6 @@ class TestAssembleCarik(unittest.TestCase):
                 '.agents/skills/anti-sycophancy/SKILL.md': (
                     '.agents/skills/anti-sycophancy/SKILL.md',
                     '129f749a4dd8b616f1f977365d891472b17b7fb4e30caa7d24c2295d9fbcabfa',
-                ),
-                '.agents/skills/goal/SKILL.md': (
-                    '.agents/skills/goal/SKILL.md',
-                    '4ee995ff841808faff4a5a409bd1b2d56875acdbf0cf9c81b143efbf8a5bad4c',
                 ),
                 '.agents/skills/debate/SKILL.md': (
                     '.agents/skills/debate/SKILL.md',
@@ -1175,6 +1177,38 @@ class TestAssembleCarik(unittest.TestCase):
             )
             members['.agents/commands/orient.md'] = (
                 '17c5c1024ccd72cc04b7e8d5c2efd4bbdae670dc3cd37c052d32e6f392b47528'
+            )
+            # v1.3.0 goal skills rename (carik-guided-goal -> guided-goal), retirement (goal -> brave),
+            # and Adaptive TODO update to split-task/SKILL.md.
+            self.assertNotIn('.agents/skills/goal/', members)
+            self.assertNotIn('.agents/skills/goal/SKILL.md', members)
+            members['.agents/skills/goal/'] = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+            members['.agents/skills/goal/SKILL.md'] = (
+                '4ee995ff841808faff4a5a409bd1b2d56875acdbf0cf9c81b143efbf8a5bad4c'
+            )
+            self.assertNotIn('.agents/skills/carik-guided-goal/', members)
+            self.assertNotIn('.agents/skills/carik-guided-goal/SKILL.md', members)
+            self.assertEqual(
+                members.pop('.agents/skills/guided-goal/'),
+                'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+            )
+            self.assertEqual(
+                zf.read('carik-vault/.agents/skills/guided-goal/SKILL.md'),
+                (ROOT / '.agents/skills/guided-goal/SKILL.md').read_bytes(),
+            )
+            members.pop('.agents/skills/guided-goal/SKILL.md')
+            members['.agents/skills/carik-guided-goal/'] = (
+                'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+            )
+            members['.agents/skills/carik-guided-goal/SKILL.md'] = (
+                'f1b9765b0b907882c196a4cd08219e6a6621fd0b5ec9751854b44034897f2baf'
+            )
+            self.assertEqual(
+                zf.read('carik-vault/.agents/skills/split-task/SKILL.md'),
+                (ROOT / '.agents/skills/split-task/SKILL.md').read_bytes(),
+            )
+            members['.agents/skills/split-task/SKILL.md'] = (
+                'ab3e0c62bcb347b3766789393c59cb0f97c3e02217e2b7ae2e3cf6dd498e0a08'
             )
             for name, digest in old_hashes.items():
                 self.assertIn(name, members)
@@ -1338,7 +1372,18 @@ class TestAssembleCarik(unittest.TestCase):
                 zf.read("carik-vault/.agents/ontology/README.md"),
                 (ROOT / "work/build/carik-source/.agents/ontology/README.md").read_bytes(),
             )
-            self.assertNotIn("carik-vault/.agents/ontology/system/skills/retired.yaml", names)
+            self.assertIn("carik-vault/.agents/ontology/system/skills/retired.yaml", names)
+            shipped_retired_doc = oc.parse_ontology_yaml(
+                zf.read("carik-vault/.agents/ontology/system/skills/retired.yaml").decode("utf-8")
+            )
+            self.assertEqual(
+                {e["id"] for e in shipped_retired_doc.get("entities", [])},
+                {"sys:skills:skill:carik-guided-goal", "sys:skills:skill:goal"},
+            )
+            self.assertEqual(
+                {lk["id"] for lk in shipped_retired_doc.get("links", [])},
+                {"sys:skills:link:guided-goal-replaces-carik-guided-goal", "sys:skills:link:brave-replaces-goal"},
+            )
             for bad_prefix in (
                 "carik-vault/.agents/ontology/private/",
                 "carik-vault/.agents/ontology/workspace/",
@@ -1364,13 +1409,16 @@ class TestAssembleCarik(unittest.TestCase):
                 )
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                 payload = json.loads(res.stdout)
-                self.assertEqual(payload["files_checked"], 8, payload)
+                self.assertEqual(payload["files_checked"], 9, payload)
                 self.assertEqual(payload["class_c_count"], 0, payload)
                 self.assertEqual(payload["class_b_count"], 0, payload)
 
                 recs = oc.load_ontology_records(extracted)
                 skill_recs = [r for r in recs if str(r.get("id", "")).startswith("sys:skills:skill:")]
-                self.assertEqual(len(skill_recs), 41)
+                active_skill_recs = [r for r in skill_recs if r.get("review_status") != "retired"]
+                retired_skill_recs = [r for r in skill_recs if r.get("review_status") == "retired"]
+                self.assertEqual(len(active_skill_recs), 40)
+                self.assertEqual(len(retired_skill_recs), 2)
 
                 gov_rules_doc = oc.parse_ontology_yaml(
                     (extracted / ".agents/ontology/system/governance/rules.yaml").read_text(encoding="utf-8")
@@ -1466,7 +1514,7 @@ class TestAssembleCarik(unittest.TestCase):
                                 break
                     return " ".join(parts)
 
-                for rec in skill_recs:
+                for rec in active_skill_recs:
                     slug = str(rec["id"]).split(":")[-1]
                     shipped_desc = extract_desc(extracted / ".agents/skills" / slug / "SKILL.md")
                     factory_desc = extract_desc(ROOT / ".agents/skills" / slug / "SKILL.md")
@@ -1523,7 +1571,7 @@ class TestAssembleCarik(unittest.TestCase):
             [l for l in orient_lines if l.startswith("## ")],
             ["## Purpose", "## Procedure", "## Rules & Boundaries", "## Output & Verification"],
         )
-        self.assertIn("41 public skills", orient_text)
+        self.assertIn("40 public skills", orient_text)
         self.assertNotIn("32 public skills", orient_text)
         self.assertIn("10 core files", orient_text)
         self.assertNotIn("9 core files", orient_text)
@@ -1555,6 +1603,34 @@ class TestAssembleCarik(unittest.TestCase):
         raw_ha = sterility_content("carik-vault/.agents/skills/harness-aware/SKILL.md", ha_path.read_bytes())
         for tok in FORBIDDEN_HOST_TOOL_BYTES:
             self.assertNotIn(tok, raw_ha, tok)
+
+    def test_v1_3_0_goal_skills_adaptive_todo_and_retired_digests_contracts(self) -> None:
+        self._run_assemble()
+        ac = self._import_assembler()
+        meta = json.loads((TARGET / ".agents/carik-release.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["retired_skills"], ["carik-guided-goal", "goal"])
+        self.assertEqual(set(meta["retired_skill_digests"].keys()), {"carik-guided-goal", "goal"})
+        self.assertEqual(ac.public_release_digest(TARGET, meta), meta["release_digest"])
+        mutated = json.loads(json.dumps(meta))
+        mutated["retired_skill_digests"]["goal"] = ["0" * 64]
+        self.assertNotEqual(ac.public_release_digest(TARGET, mutated), meta["release_digest"])
+
+        vendor_bans = ("update_steps", "TodoWrite", "update_plan", "TaskCreate", "TaskUpdate")
+        for slug, token in (
+            ("guided-goal", "### Adaptive TODO"),
+            ("brave", "### Adaptive TODO"),
+            ("define-goal", "### Adaptive TODO"),
+            ("split-task", "built-in checklist/todo tool"),
+        ):
+            skill_p = TARGET / ".agents/skills" / slug / "SKILL.md"
+            self.assertTrue(skill_p.is_file(), slug)
+            text = skill_p.read_text(encoding="utf-8")
+            self.assertIn(token, text, slug)
+            for vb in vendor_bans:
+                self.assertNotIn(vb, text, (slug, vb))
+            raw = sterility_content(f"carik-vault/.agents/skills/{slug}/SKILL.md", skill_p.read_bytes())
+            for ftok in FORBIDDEN_HOST_TOOL_BYTES:
+                self.assertNotIn(ftok, raw, (slug, ftok))
 
 
 class TestSpawnVaultPersonaProtection(unittest.TestCase):

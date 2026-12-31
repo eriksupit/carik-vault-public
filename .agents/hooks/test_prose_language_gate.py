@@ -15,7 +15,7 @@ SESSION = "test-session-0001"
 
 def make_root(skills_logged: list[str]) -> Path:
     root = Path(tempfile.mkdtemp(prefix="prose-gate-test-"))
-    for directory in ("work/scenes", "raw-kb/agent-acquired", "writing-style", "handoff", ".agents/skills/goal", "docs"):
+    for directory in ("work/scenes", "raw-kb/agent-acquired", "writing-style", "handoff", ".agents/skills/brave", "docs"):
         (root / directory).mkdir(parents=True, exist_ok=True)
     log = root / ".agents" / "telemetry" / "skill-usage.jsonl"
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -63,7 +63,7 @@ def main() -> int:
         ("advises a different session_id sharing the log", run(ran, f"{ran}/work/concept/draft.md", "other-session"), 0, True),
         ("suppresses warning once id-prose ran in matching session", run(ran, f"{ran}/work/concept/draft.md"), 0, False),
         ("allows AGENTS.md", run(clean, f"{clean}/AGENTS.md"), 0, False),
-        ("allows a SKILL.md", run(clean, f"{clean}/.agents/skills/goal/SKILL.md"), 0, False),
+        ("allows a SKILL.md", run(clean, f"{clean}/.agents/skills/brave/SKILL.md"), 0, False),
         ("allows a handoff document", run(clean, f"{clean}/handoff/HANDOFF-x.md"), 0, False),
         ("allows a python file under work/", run(clean, f"{clean}/work/script.py"), 0, False),
         ("allows a doc outside the prose roots", run(clean, f"{clean}/docs/design/note.md"), 0, False),

@@ -55,7 +55,7 @@ CASES: list[tuple[str, dict, int, dict | None]] = [
     # --- writes outside the vault: the prohibition the guard exists for ----------
     (
         "blocks a copy into the user-global skill store (SCOPE.md names user-global stores)",
-        bash(f"cp -R .agents/skills/goal {_HOME}/.agents/skills/goal"),
+        bash(f"cp -R .agents/skills/brave {_HOME}/.agents/skills/brave"),
         2,
         None,
     ),
@@ -248,25 +248,25 @@ CASES: list[tuple[str, dict, int, dict | None]] = [
     ("allows a tool call with no path at all", bash("git status --short"), 0, None),
     (
         "allows an external WRITE target the owner named via VAULT_ALLOW_EXTERNAL",
-        bash(f"cp -R .agents/skills/goal {_HOME}/Documents/another-vault/goal"),
+        bash(f"cp -R .agents/skills/brave {_HOME}/Documents/another-vault/brave"),
         0,
         {"VAULT_ALLOW_EXTERNAL": f"{_HOME}/Documents/another-vault"},
     ),
     (
         "still blocks a DIFFERENT write target when one target is authorized",
-        bash(f"cp -R .agents/skills/goal {_HOME}/Documents/some-third-vault/goal"),
+        bash(f"cp -R .agents/skills/brave {_HOME}/Documents/some-third-vault/brave"),
         2,
         {"VAULT_ALLOW_EXTERNAL": f"{_HOME}/Documents/another-vault"},
     ),
     (
         "splits VAULT_ALLOW_EXTERNAL on os.pathsep and honours every absolute entry",
-        bash(f"cp -R .agents/skills/goal {_HOME}/Documents/another-vault/goal"),
+        bash(f"cp -R .agents/skills/brave {_HOME}/Documents/another-vault/brave"),
         0,
         {"VAULT_ALLOW_EXTERNAL": f"{_HOME}/Documents/first-vault{_os.pathsep}{_HOME}/Documents/another-vault"},
     ),
     (
         "ignores a relative VAULT_ALLOW_EXTERNAL entry instead of widening the boundary",
-        bash(f"cp -R .agents/skills/goal {_HOME}/Documents/another-vault/goal"),
+        bash(f"cp -R .agents/skills/brave {_HOME}/Documents/another-vault/brave"),
         2,
         {"VAULT_ALLOW_EXTERNAL": "Documents/another-vault"},
     ),

@@ -37,7 +37,7 @@
       "live_data": [],
       "category": "knowledge-work"
     },
-    "carik-guided-goal": {
+    "guided-goal": {
       "generated": "universal",
       "publish_user": false,
       "live_data": [],
@@ -110,12 +110,6 @@
       "category": "behavior"
     },
     "define-goal": {
-      "generated": "universal",
-      "publish_user": false,
-      "live_data": [],
-      "category": "behavior"
-    },
-    "goal": {
       "generated": "universal",
       "publish_user": false,
       "live_data": [],
@@ -258,6 +252,18 @@
     "profile": "<profile>-<skill>",
     "project": "<project>-<skill>"
   },
-  "retired": [],
+  "retired": [
+    "carik-guided-goal",
+    "goal"
+  ],
+  "retired_digests": {
+    "carik-guided-goal": [
+      "f36ab7956dcd2449e884d1f1b1d4ebea819223fe5cae87d5cbca62a6b997c249"
+    ],
+    "goal": [
+      "9398d24388b156324e3023de9ee4ee1a6adf85ed93bb8f9d6bf63c58dcd57f3e",
+      "9e59ad505ae8678c9da589b64dbe265433507233418b3836f61e45fdafdc5898"
+    ]
+  },
   "schema_version": 1
 }

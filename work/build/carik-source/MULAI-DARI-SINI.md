@@ -12,7 +12,7 @@ tags:
 
 # Mulai dari Sini
 
-Untuk mencoba satu skill, buka folder utama vault di Codex Desktop, ketik `$carik-guided-goal`, lalu pilih **Project**. Di tab Code Claude Desktop, minta `harness-aware fit`, periksa dan setujui salinan lokal, lalu buka sesi baru dan ketik `/carik-guided-goal`. Di Claude Cowork, hanya pemilik yang boleh mengunggah ZIP plugin melalui **Plugins → Add → Upload plugin**. Di ChatGPT Work, gunakan Codex Desktop atau minta AI membaca `.agents/skills/carik-guided-goal/SKILL.md` dan mengikuti langkahnya.
+Untuk mencoba satu skill, buka folder utama vault di Codex Desktop, ketik `$guided-goal`, lalu pilih **Project**. Di tab Code Claude Desktop, minta `harness-aware fit`, periksa dan setujui salinan lokal, lalu buka sesi baru dan ketik `/guided-goal`. Di Claude Cowork, hanya pemilik yang boleh mengunggah ZIP plugin melalui **Plugins → Add → Upload plugin**. Di ChatGPT Work, gunakan Codex Desktop atau minta AI membaca `.agents/skills/guided-goal/SKILL.md` dan mengikuti langkahnya.
 
 Selamat datang di **Carik Vault**. Folder ini menyimpan bahan, catatan, konsep, dan hasil kerja Anda dalam format teks terbuka supaya tetap rapi, tahan lama, dan dapat dibaca oleh berbagai aplikasi AI.
 
@@ -43,14 +43,14 @@ Seluruh isi vault terbagi ke dalam dua zona supaya Anda tidak bingung saat membu
   - `raw-kb/` menyimpan bahan referensi asli (seperti PDF, transkrip, atau dokumen sumber di `user-provided/` dan hasil riset agen di `agent-acquired/`) beserta daftarnya di `raw-kb/SOURCES.md`.
   - `handoff/` menyimpan berkas serah-terima untuk menyambung pekerjaan pada sesi berikutnya.
 - **Zona Pendukung (referensi dan sistem di belakang layar):**
-  - `docs/` berisi pedoman user lengkap: [Cara Kerja dan Diagnosis](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md), [Panduan Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md), dan [Katalog 41 Skill](docs/03-KATALOG-SKILL-VAULT.md).
+  - `docs/` berisi pedoman user lengkap: [Cara Kerja dan Diagnosis](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md), [Panduan Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md), dan [Katalog 40 Skill](docs/03-KATALOG-SKILL-VAULT.md).
   - `writing-style/` berisi pedoman gaya penulisan prosa Bahasa Indonesia.
   - Berkas aturan di akar folder mencakup `AGENTS.md`, `WORKFLOW.md`, `SCOPE.md`, `README.md`, `CARIK-CHARTER.md`, `CREATIVE-LAW.md`, `CLAUDE.md`, serta `ATURAN-LOKAL.md` jika Anda membuat berkas aturan pribadi.
   - Folder teknis mencakup `.agents/`, `.obsidian/`, `.claude/`, `.codex/`, dan `scripts/`. Di macOS Finder, folder berawalan titik seperti `.agents/` dan `.obsidian/` tersembunyi secara bawaan (bila perlu ditampilkan, tekan `Command + Shift + .`). Di Windows File Explorer, folder berawalan titik tampil kasat mata karena Windows memakai atribut Hidden, bukan awalan titik. Anda tidak perlu membuka atau menyunting folder teknis itu secara manual karena agen AI yang membacanya.
 
 ## 2. Cara Membuka Vault di Aplikasi AI
 
-Anda tidak perlu memasang Python, terminal, atau aplikasi Obsidian untuk menjalankan 38 skill teks, ingatan, dan delegasi Tier 2. Python atau alat lokal baru dibutuhkan untuk 3 skill opsional (`pdf-read`, `pdf-ocr`, dan `pane-management` di macOS Herdr) serta pengaman hook fisik opsional. Pilih aplikasi AI yang mendukung akses folder lokal, hubungkan folder vault ini sebagai ruang kerja, lalu kirim kalimat pembuka berikut:
+Anda tidak perlu memasang Python, terminal, atau aplikasi Obsidian untuk menjalankan 37 skill teks, ingatan, dan delegasi Tier 2. Python atau alat lokal baru dibutuhkan untuk 3 skill opsional (`pdf-read`, `pdf-ocr`, dan `pane-management` di macOS Herdr) serta pengaman hook fisik opsional. Pilih aplikasi AI yang mendukung akses folder lokal, hubungkan folder vault ini sebagai ruang kerja, lalu kirim kalimat pembuka berikut:
 
 > "Baca AGENTS.md lalu jalankan /orient untuk menyiapkan vault baru ini."
 
@@ -117,4 +117,4 @@ Untuk pendalaman lebih lanjut, baca tiga berkas pedoman user di folder `docs/`:
 
 - [Cara Kerja Carik Vault dan Diagnosis Kendala](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md)
 - [Panduan Memakai Carik Vault di Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md)
-- [Katalog Lengkap 41 Skill Carik Vault dan Cara Pakainya](docs/03-KATALOG-SKILL-VAULT.md)
+- [Katalog Lengkap 40 Skill Carik Vault dan Cara Pakainya](docs/03-KATALOG-SKILL-VAULT.md)
