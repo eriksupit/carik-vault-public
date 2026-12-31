@@ -152,6 +152,8 @@ def _verify_zip(zip_file: Path, package_dir: Path, zip_prefix: str) -> None:
                 raise ValueError(f'Claude projection in release ZIP: {name}')
             if "/.agents/harness/" in f"/{normalized}/":
                 raise ValueError(f"Private harness data in release ZIP: {name}")
+            if f"/{normalized}".endswith("/.agents/agent-identity.md"):
+                raise ValueError(f"Agent identity data leaked into public release ZIP: {name}")
             if "/.agents/ontology/private/" in f"/{normalized}/":
                 raise ValueError(f"Ontology private data leaked into public release ZIP: {name}")
             if "/.agents/ontology/workspace/" in f"/{normalized}/":
@@ -395,6 +397,7 @@ def _populate_staging(
             ".agents/harness/",
             ".obsidian/",
             ".agents/index/",
+            ".agents/agent-identity.md",
         ],
     }
     release_meta['seed_files'] = ['SCOPE.md', '.agents/Memory.md', '.agents/Context.md',

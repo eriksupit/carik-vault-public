@@ -170,7 +170,7 @@ entities:
     anchors:
       - path: "AGENTS.md"
         heading: "2. Reasoning and safety"
-        line_hint: 45
+        line_hint: 46
     approval_evidence: []
     supersedes: []
     superseded_by: null
@@ -188,7 +188,7 @@ entities:
     anchors:
       - path: "AGENTS.md"
         heading: "2. Reasoning and safety"
-        line_hint: 45
+        line_hint: 46
     approval_evidence: []
     supersedes: []
     superseded_by: null
@@ -206,7 +206,7 @@ entities:
     anchors:
       - path: "AGENTS.md"
         heading: "2. Reasoning and safety"
-        line_hint: 45
+        line_hint: 46
     approval_evidence: []
     supersedes: []
     superseded_by: null
@@ -348,7 +348,7 @@ entities:
     anchors:
       - path: "AGENTS.md"
         heading: "2. Reasoning and safety"
-        line_hint: 45
+        line_hint: 46
     approval_evidence: []
     supersedes: []
     superseded_by: null
@@ -476,7 +476,7 @@ metrics:
     anchors:
       - path: "AGENTS.md"
         heading: "2. Reasoning and safety"
-        line_hint: 45
+        line_hint: 46
     approval_evidence: []
     supersedes: []
     superseded_by: null

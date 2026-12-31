@@ -52,7 +52,9 @@ Seluruh isi vault terbagi ke dalam dua zona supaya Anda tidak bingung saat membu
 
 Anda tidak perlu memasang Python, terminal, atau aplikasi Obsidian untuk menjalankan 38 skill teks, ingatan, dan delegasi Tier 2. Python atau alat lokal baru dibutuhkan untuk 3 skill opsional (`pdf-read`, `pdf-ocr`, dan `pane-management` di macOS Herdr) serta pengaman hook fisik opsional. Pilih aplikasi AI yang mendukung akses folder lokal, hubungkan folder vault ini sebagai ruang kerja, lalu kirim kalimat pembuka berikut:
 
-> "Baca AGENTS.md lalu bantu saya memulai pekerjaan hari ini."
+> "Baca AGENTS.md lalu jalankan /orient untuk menyiapkan vault baru ini."
+
+Perintah `/orient` adalah satu pintu pengaturan awal saat pertama kali membuka vault: agen membaca 10 berkas aturan inti, memeriksa kesiapan aplikasi AI Anda lewat `harness-aware`, menanyakan identitas agen opsional (nama, bahasa percakapan bawaan, dan gaya sapaan singkat di `.agents/agent-identity.md` yang tetap aman saat pembaruan Carik), menawarkan pengisian `PERSONA-PEMILIK.md` yang bersifat opsional dan pribadi, lalu mencatat tanda selesai di `.agents/Context.md`.
 
 - **ChatGPT Desktop (macOS dan Windows, per 2026-11-26):** ChatGPT versi web di browser tidak dapat membuka folder lokal. Gunakan aplikasi **ChatGPT Desktop**, hubungkan seluruh folder lokal vault ini sebagai ruang kerja, kirim kalimat pembuka di atas, lalu pastikan koneksi lewat Tes Koneksi 10 Detik di bawah. Pengujian langsung pada aplikasi ChatGPT Desktop belum dilakukan terpisah.
 - **Claude Cowork (Desktop):** buka aplikasi Claude Desktop, hubungkan seluruh folder lokal vault ini sebagai ruang kerja Cowork, kirim kalimat pembuka di atas, lalu pastikan koneksi lewat Tes Koneksi 10 Detik.
@@ -82,15 +84,16 @@ Koneksi berhasil jika agen langsung menjawab lima nama folder yang tepat: `inbox
 
 Cukup ketik perintah dalam Bahasa Indonesia biasa. Agen akan membaca skill yang sesuai di `.agents/skills/` dan menjalankannya untuk Anda.
 
-1. **Mulai kerja dan rumuskan tujuan:** `"Saya belum tahu mulai dari mana, bantu saya merumuskan tugas ini."`
-2. **Pecah tugas rumit:** `"Pecah jadi langkah semua pekerjaan ini, lalu urutkan dari yang paling penting."`
-3. **Buat notulen rapat:** `"Buat notulen dari catatan diskusi ini, pisahkan tegas keputusan final dan usulan yang masih pending."`
-4. **Simpan fakta penting lintas sesi:** `"Tolong catat bahwa tenggat laporan kuartal adalah tanggal 25 setiap bulan, simpan sebagai fakta."`
-5. **Baca dokumen PDF (butuh `python3` dan alat lokal):** `"Baca PDF yang baru saya taruh di raw-kb/user-provided/ lalu rangkum poin pentingnya."`
-6. **Buat laporan visual atau PDF siap cetak A4:** `"Buat laporan visual dari draf di work/drafts/ lalu jadikan PDF siap cetak A4."`
-7. **Tutup sesi dan sambung sesi berikutnya:** `"Tutup sesi hari ini dan buat handoff."` Lalu pada sesi berikutnya: `"Lanjutkan sesi dari handoff terbaru."`
-8. **Cadangkan vault ke Drive:** `"Cadangkan vault ini menjadi arsip ZIP supaya siap saya simpan ke Google Drive."`
-9. **Perbarui Carik dengan aman:** `"Cek dan perbarui Carik dari repositori GitHub publik."` (Untuk aplikasi GUI tanpa terminal, unduh lalu ekstrak berkas ZIP rilis baru ke dalam subfolder di `work/inbox/`, misalnya `work/inbox/carik-vault/`, lalu katakan `"Perbarui Carik dari subfolder rilis baru di work/inbox/."`)
+1. **Pengaturan awal vault baru (satu perintah):** `"/orient"` atau `"Pahami vault ini dan siapkan pengaturan awalnya."`
+2. **Mulai kerja dan rumuskan tujuan:** `"Saya belum tahu mulai dari mana, bantu saya merumuskan tugas ini."`
+3. **Pecah tugas rumit:** `"Pecah jadi langkah semua pekerjaan ini, lalu urutkan dari yang paling penting."`
+4. **Buat notulen rapat:** `"Buat notulen dari catatan diskusi ini, pisahkan tegas keputusan final dan usulan yang masih pending."`
+5. **Simpan fakta penting lintas sesi:** `"Tolong catat bahwa tenggat laporan kuartal adalah tanggal 25 setiap bulan, simpan sebagai fakta."`
+6. **Baca dokumen PDF (butuh `python3` dan alat lokal):** `"Baca PDF yang baru saya taruh di raw-kb/user-provided/ lalu rangkum poin pentingnya."`
+7. **Buat laporan visual atau PDF siap cetak A4:** `"Buat laporan visual dari draf di work/drafts/ lalu jadikan PDF siap cetak A4."`
+8. **Tutup sesi dan sambung sesi berikutnya:** `"Tutup sesi hari ini dan buat handoff."` Lalu pada sesi berikutnya: `"Lanjutkan sesi dari handoff terbaru."`
+9. **Cadangkan vault ke Drive:** `"Cadangkan vault ini menjadi arsip ZIP supaya siap saya simpan ke Google Drive."`
+10. **Perbarui Carik dengan aman:** `"Cek dan perbarui Carik dari repositori GitHub publik."` (Untuk aplikasi GUI tanpa terminal, unduh lalu ekstrak berkas ZIP rilis baru ke dalam subfolder di `work/inbox/`, misalnya `work/inbox/carik-vault/`, lalu katakan `"Perbarui Carik dari subfolder rilis baru di work/inbox/."`)
 
 ## 5. Persona Pemilik (Opsional)
 
@@ -108,7 +111,7 @@ Anda boleh menyimpan latar singkat tentang diri Anda di `PERSONA-PEMILIK.md` pad
 
 Anda tidak perlu menyunting berkas `SCOPE.md` secara manual. Buka folder vault ini di aplikasi AI pilihan Anda, lalu kirim kalimat berikut:
 
-> "Baca AGENTS.md, wawancarai saya sebentar tentang tujuan proyek ini, lalu bantu isikan SCOPE.md."
+> "Baca AGENTS.md, jalankan /orient untuk menyiapkan identitas agen dan lingkungan vault ini, lalu bantu saya mengisi SCOPE.md."
 
 Untuk pendalaman lebih lanjut, baca tiga berkas pedoman user di folder `docs/`:
 

@@ -80,6 +80,7 @@ notes/
 .agents/Lessons.md
 .agents/Memory.md
 .agents/Debt.md
+.agents/agent-identity.md
 .agents/archive/
 .agents/.governance.lock
 handoff/*

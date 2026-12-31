@@ -457,6 +457,7 @@ class TestAssembleCarik(unittest.TestCase):
             ".agents/ontology/workspace/",
             ".agents/ontology/private/",
             ".agents/harness/",
+            ".agents/agent-identity.md",
             ".agents/index/",
         ):
             self.assertIn(rule, meta["protected_user_paths"])
@@ -905,6 +906,7 @@ class TestAssembleCarik(unittest.TestCase):
                     '.agents/ontology/workspace/',
                     '.agents/ontology/private/',
                     '.agents/harness/',
+                    '.agents/agent-identity.md',
                     '.agents/index/',
                 )
             ]
@@ -1160,6 +1162,20 @@ class TestAssembleCarik(unittest.TestCase):
             self.assertEqual(['.agents/hooks/checks/'], [n for n in members if n.startswith('.agents/hooks/checks')],
                              'factory incident checks never ship; only the empty owner check store does')
             self.assertEqual(members.pop('.agents/hooks/checks/'), hashlib.sha256(b'').hexdigest())
+            self.assertEqual(
+                zf.read('carik-vault/.agents/skills/orient/SKILL.md'),
+                (ROOT / 'work/build/carik-source/.agents/skills/orient/SKILL.md').read_bytes(),
+            )
+            members['.agents/skills/orient/SKILL.md'] = (
+                'c362aaf4b070b321c6a64b52b6f20c9270a4210c8bc6e5f15c57b3e57da007dd'
+            )
+            self.assertEqual(
+                zf.read('carik-vault/.agents/commands/orient.md'),
+                (ROOT / 'work/build/carik-source/.agents/commands/orient.md').read_bytes(),
+            )
+            members['.agents/commands/orient.md'] = (
+                '17c5c1024ccd72cc04b7e8d5c2efd4bbdae670dc3cd37c052d32e6f392b47528'
+            )
             for name, digest in old_hashes.items():
                 self.assertIn(name, members)
                 self.assertNotEqual(members[name], digest, f'Missing Route A change: {name}')
@@ -1334,7 +1350,7 @@ class TestAssembleCarik(unittest.TestCase):
             meta = json.loads(zf.read("carik-vault/.agents/carik-release.json").decode("utf-8"))
             self.assertIn(".agents/ontology/README.md", meta["upstream_owned_paths"])
             self.assertIn(".agents/ontology/system/", meta["upstream_owned_paths"])
-            for prot in (".agents/ontology/workspace/", ".agents/ontology/private/", ".agents/harness/", ".agents/index/"):
+            for prot in (".agents/ontology/workspace/", ".agents/ontology/private/", ".agents/harness/", ".agents/agent-identity.md", ".agents/index/"):
                 self.assertIn(prot, meta["protected_user_paths"])
 
             with tempfile.TemporaryDirectory() as tmp:
@@ -1415,15 +1431,15 @@ class TestAssembleCarik(unittest.TestCase):
                     self.assertNotIn(forbidden_ref, shipped_readme.lower(), forbidden_ref)
 
                 expected_pub_line_hints = {
-                    "sys:governance:link:behavioral-governance-requires-confidence": 81,
-                    "sys:governance:link:behavioral-governance-requires-anti-sycophancy": 81,
-                    "sys:governance:link:behavioral-governance-requires-recommend": 81,
-                    "sys:governance:link:bootstrap-reading-order-requires-orient": 50,
+                    "sys:governance:link:behavioral-governance-requires-confidence": 82,
+                    "sys:governance:link:behavioral-governance-requires-anti-sycophancy": 82,
+                    "sys:governance:link:behavioral-governance-requires-recommend": 82,
+                    "sys:governance:link:bootstrap-reading-order-requires-orient": 51,
                     "sys:governance:link:continuity-requires-bootstrap": 43,
                     "sys:governance:link:continuity-requires-remember": 41,
                     "sys:governance:link:continuity-requires-session-log": 42,
-                    "sys:governance:link:delegation-tier-constrains-pane-management": 62,
-                    "sys:governance:link:delegation-tier-constrains-subagents-management": 62,
+                    "sys:governance:link:delegation-tier-constrains-pane-management": 63,
+                    "sys:governance:link:delegation-tier-constrains-subagents-management": 63,
                 }
                 actual_pub_line_hints = {
                     lk["id"]: lk["evidence"][0]["line_hint"] for lk in gov_links_doc["links"]
@@ -1477,6 +1493,68 @@ class TestAssembleCarik(unittest.TestCase):
                     ac._build_deterministic_zip(stage, zip_p, "carik-vault", (2026, 12, 2, 0, 0, 0))
                     with self.assertRaisesRegex(ValueError, "index"):
                         ac._verify_zip(zip_p, stage, "carik-vault")
+
+    def test_verify_zip_rejects_agent_identity_leak(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            import assemble_carik as ac
+        finally:
+            sys.path.pop(0)
+        for seeded_rel in (".agents/agent-identity.md", ".agents/Agent-Identity.md"):
+            with self.subTest(seeded=seeded_rel):
+                with tempfile.TemporaryDirectory() as tmp:
+                    tmp_p = Path(tmp)
+                    stage = tmp_p / "stage"
+                    stage.mkdir()
+                    seeded = stage / seeded_rel
+                    seeded.parent.mkdir(parents=True, exist_ok=True)
+                    seeded.write_text("---\ntype: agent-identity\n---\n", encoding="utf-8")
+                    zip_p = tmp_p / "leak.zip"
+                    ac._build_deterministic_zip(stage, zip_p, "carik-vault", (2026, 12, 2, 0, 0, 0))
+                    with self.assertRaisesRegex(ValueError, "identity"):
+                        ac._verify_zip(zip_p, stage, "carik-vault")
+
+    def test_orient_and_harness_aware_unified_setup_contracts(self) -> None:
+        pub_orient = ROOT / "work/build/carik-source/.agents/skills/orient/SKILL.md"
+        orient_text = pub_orient.read_text(encoding="utf-8")
+        orient_lines = orient_text.splitlines()
+        self.assertEqual(orient_lines[8], "## Purpose")
+        self.assertEqual(
+            [l for l in orient_lines if l.startswith("## ")],
+            ["## Purpose", "## Procedure", "## Rules & Boundaries", "## Output & Verification"],
+        )
+        self.assertIn("41 public skills", orient_text)
+        self.assertNotIn("32 public skills", orient_text)
+        self.assertIn("10 core files", orient_text)
+        self.assertNotIn("9 core files", orient_text)
+        for tok in (
+            "Task 1",
+            "Task 2",
+            "Task 3",
+            "Task 4",
+            "Task 5",
+            ".agents/agent-identity.md",
+            ".agents/skills/harness-aware/SKILL.md",
+            ".agents/skills/owner-persona/SKILL.md",
+            "Agent Name",
+            "Default Conversation Language",
+            "Communication Tone & Greeting",
+        ):
+            self.assertIn(tok, orient_text, tok)
+        raw_orient = sterility_content("carik-vault/.agents/skills/orient/SKILL.md", pub_orient.read_bytes())
+        for tok in FORBIDDEN_HOST_TOOL_BYTES:
+            self.assertNotIn(tok, raw_orient, tok)
+
+        ha_path = ROOT / ".agents/skills/harness-aware/SKILL.md"
+        ha_text = ha_path.read_text(encoding="utf-8")
+        ha_lines = ha_text.splitlines()
+        self.assertEqual(ha_lines[8], "## Purpose")
+        self.assertIn("/orient", ha_lines[40])
+        self.assertIn("Task 2", ha_lines[40])
+        self.assertIn("a request to inspect is not consent to write", ha_text)
+        raw_ha = sterility_content("carik-vault/.agents/skills/harness-aware/SKILL.md", ha_path.read_bytes())
+        for tok in FORBIDDEN_HOST_TOOL_BYTES:
+            self.assertNotIn(tok, raw_ha, tok)
 
 
 class TestSpawnVaultPersonaProtection(unittest.TestCase):

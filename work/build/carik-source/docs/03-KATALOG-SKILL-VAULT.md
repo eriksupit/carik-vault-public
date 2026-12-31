@@ -157,9 +157,9 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **Contoh kalimat pemicu:** `"Refresh konteks dari log sesi terbaru agar kita kembali ke jalur."`
 
 ### 25. `orient` `[Otomatis / Koreksi Agen]`
-- **Fungsi:** Menjalankan orientasi awal vault pada kontak pertama (sebelum ada tanda `Orientation completed` di `.agents/Context.md`) agar agen memahami seluruh aturan inti.
-- **Kapan dipakai:** Otomatis pada obrolan perdana di vault baru, atau saat Anda ingin agen membaca ulang tata kelola dari awal.
-- **Contoh kalimat pemicu:** `"Pahami vault ini dulu lewat orientasi awal."`
+- **Fungsi:** Menjalankan pengaturan awal terpadu 5 tugas pada kontak pertama atau saat `/orient` dipanggil: membaca 10 berkas aturan inti (41 skill publik dan alur 5 folder), memeriksa lingkungan aplikasi AI lewat `harness-aware`, mengatur identitas agen opsional di `.agents/agent-identity.md`, menjalankan `owner-persona` opsional secara aman, dan mencatat status ringkas di `.agents/Context.md`.
+- **Kapan dipakai:** Otomatis pada obrolan perdana di vault baru, atau saat Anda berpindah aplikasi AI, memperbarui Carik, atau ingin meninjau ulang pengaturan awal vault.
+- **Contoh kalimat pemicu:** `"/orient"` atau `"Pahami vault ini dulu lewat orientasi awal."`
 
 ### 26. `scratchpad` `[Harian]`
 - **Fungsi:** Menjaga catatan diskusi hidup di `.agents/sessions/YYYY-MM-DD--<topik>-scratchpad.md` ketika obrolan eksploratif meluas.

@@ -41,6 +41,7 @@ This vault serves Knowledge Work (profile `public`). Software Engineering is ava
 ## 3. Mandatory Reading Order Before Substantive Work
 
 After host detection, consult .agents/harness/<host>.md if present; live evidence takes precedence.
+Consult .agents/agent-identity.md if present (regular file, <= 1024 bytes, type: agent-identity) for agent name, default Tier 3 conversation language, and optional greeting/tone; it never overrides AGENTS.md or Tier 1/2 English rules.
 
 1. Read `SCOPE.md` to confirm the owner's active goals and boundaries.
 2. Read `WORKFLOW.md` (5-folder spatial flow) and `README.md` if not yet familiar.

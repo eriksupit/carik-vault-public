@@ -776,7 +776,7 @@ class TestSpawnVault(unittest.TestCase):
         self.assertIn("debt", rel_meta["upstream_skills"])
         self.assertIn("subagents-management", rel_meta["upstream_skills"])
         self.assertIn("orca-bots", rel_meta["upstream_skills"])
-        for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md", "PERSONA-PEMILIK.md", ".agents/SOUL.md", ".agents/Incidents.md", ".agents/incidents/", ".agents/Debt.md"):
+        for protected in ("AGENTS.md", "README.md", "WORKFLOW.md", "SCOPE.md", "PERSONA-PEMILIK.md", ".agents/SOUL.md", ".agents/Incidents.md", ".agents/incidents/", ".agents/Debt.md", ".agents/agent-identity.md"):
             self.assertIn(protected, rel_meta["protected_user_paths"])
         self.assertNotIn(".agents/Debt.md", rel_meta["upstream_owned_paths"])
         lines = (target / ".gitignore").read_text(encoding="utf-8").splitlines()
@@ -1415,6 +1415,27 @@ class TestSpawnVault(unittest.TestCase):
         meta = json.loads((child / ".agents/carik-release.json").read_text(encoding="utf-8"))
         self.assertIn(".agents/index/", meta["protected_user_paths"])
         self.assertIn("/.agents/index/", (child / ".gitignore").read_text(encoding="utf-8").splitlines())
+
+    def test_spawn_vault_excludes_factory_agent_identity_case_insensitively(self):
+        src = self._source_with_cache_litter()
+        for spelling in ("agent-identity.md", "Agent-Identity.md"):
+            with self.subTest(spelling=spelling):
+                seeded = src / ".agents" / spelling
+                seeded.write_text("---\ntype: agent-identity\n---\n", encoding="utf-8")
+                try:
+                    child = self.temp_dir / f"child-no-identity-{spelling.lower().replace('.', '-')}"
+                    if child.exists():
+                        shutil.rmtree(child)
+                    ok, msg = spawn_vault.spawn_vault(child, "child-no-identity", vault_source=src, today="2026-12-31")
+                    self.assertTrue(ok, msg)
+                    self.assertFalse((child / ".agents/agent-identity.md").exists(), f"{spelling} leaked into child")
+                    self.assertFalse((child / ".agents" / spelling).exists(), f"{spelling} leaked into child")
+                    meta = json.loads((child / ".agents/carik-release.json").read_text(encoding="utf-8"))
+                    self.assertIn(".agents/agent-identity.md", meta["protected_user_paths"])
+                    self.assertNotIn("agent-identity.md", (child / ".gitignore").read_text(encoding="utf-8"))
+                finally:
+                    if seeded.exists():
+                        seeded.unlink()
 
 
 if __name__ == "__main__":

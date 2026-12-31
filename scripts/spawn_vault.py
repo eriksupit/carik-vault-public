@@ -37,7 +37,7 @@ _BASE_COPY_IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", 
 
 
 def COPY_IGNORE(directory: str, names: list[str]) -> set[str]:
-    """Ignore caches, OS metadata, private backups, local index caches, and PERSONA-PEMILIK.md (any casing)."""
+    """Ignore caches, OS metadata, private backups, local index caches, agent-identity.md, and PERSONA-PEMILIK.md (any casing)."""
     ignored = set(_BASE_COPY_IGNORE(directory, names))
     parent_is_agents = Path(directory).name.casefold() == ".agents"
     for name in names:
@@ -46,6 +46,7 @@ def COPY_IGNORE(directory: str, names: list[str]) -> set[str]:
             lower == "persona-pemilik.md"
             or (lower.startswith("backup-") and lower.endswith(".zip"))
             or (parent_is_agents and lower == "index")
+            or (parent_is_agents and lower == "agent-identity.md")
             or lower.startswith(("vault-fts5.sqlite", "owner-private-fts5.sqlite", "owner-private-paths.json"))
         ):
             ignored.add(name)
@@ -683,6 +684,7 @@ def _app_build_policy_lists() -> tuple[list[str], list[str], tuple[str, ...]]:
         ".agents/ontology/private/",
         ".agents/harness/",
         ".agents/index/",
+        ".agents/agent-identity.md",
     ]
     return upstream, protected, APP_BUILD_CHILD_RUNTIME_SCRIPTS
 
@@ -698,6 +700,7 @@ _ONT_SYS_FORBIDDEN_PREFIXES = (
 )
 _ONT_SYS_FORBIDDEN_EXACT = frozenset({
     "PERSONA-PEMILIK.md",
+    ".agents/agent-identity.md",
     ".agents/ontology/private",
     ".agents/ontology/workspace",
     ".agents/Debt.md",
@@ -1970,7 +1973,7 @@ def legacy_app_build_release_digests(
         runtime_scripts_override=LEGACY_PRE_0_9_10_RUNTIME_SCRIPTS,
     )
     current_upstream, current_protected, _ = _app_build_policy_lists()
-    pre_1_0_0_protected = [p for p in current_protected if p != ".agents/index/"]
+    pre_1_0_0_protected = [p for p in current_protected if p not in (".agents/index/", ".agents/agent-identity.md")]
     current_policy = dict(
         base_policy,
         upstream_owned_paths=current_upstream,
@@ -2047,7 +2050,7 @@ def profile_release_metadata(root, profile, manifest, digests, built_date):
             'raw-kb/', 'handoff/', 'docs/', '.agents/Memory.md', '.agents/memory/',
             '.agents/Context.md', '.agents/Lessons.md', '.agents/SOUL.md', '.agents/update-protect.txt',
             '.agents/Incidents.md', '.agents/archive/', '.agents/previews/', '.agents/sessions/',
-            '.agents/incidents/', '.agents/hooks/checks/', '.agents/approvals/', '.agents/index/', '.obsidian/']
+            '.agents/incidents/', '.agents/hooks/checks/', '.agents/approvals/', '.agents/index/', '.obsidian/', '.agents/agent-identity.md']
     policy = dict(schema_version=1, release_version=version, profile=profile,
                   upstream_skills=sorted(manifest['harness_owned']), vendor_skill_digests=digests,
                   retired_skills=sorted(manifest.get('retired', [])),

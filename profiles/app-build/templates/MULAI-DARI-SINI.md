@@ -14,6 +14,10 @@ tags:
 
 This vault is configured for deterministic software engineering (`app-build`) under **Carik Charter** governance.
 
+## First-Run Setup (`/orient`)
+
+Run `/orient` (or say `"orient"` / `"pahami vault ini"`) on first contact in a new vault. In one Python-free 5-task sequence, the agent reads core governance files, inspects your host environment via `harness-aware` (recording `.agents/harness/<host>.md` only with per-change approval), optionally configures Agent Identity in `.agents/agent-identity.md` (protected across `update-carik` upgrades), runs the optional private `owner-persona` flow (`PERSONA-PEMILIK.md`), and logs an enum-only `Orientation completed` marker in `.agents/Context.md`.
+
 ## Three Steps to Begin
 
 1. **Frame the Problem (`work/research/intake.md`):**

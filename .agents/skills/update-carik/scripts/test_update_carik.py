@@ -4177,6 +4177,85 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertNotIn(b"APP_BUILD_CONTROL_TEMPLATE_MAP", pub_upd_bytes)
         self.assertNotIn(b"profiles/app-build/templates/", pub_upd_bytes)
 
+    def test_agent_identity_protected_and_preserved_across_public_and_app_build_upgrades(self) -> None:
+        sterile, _ = self._load_public_updater_module()
+
+        self.assertIn(".agents/agent-identity.md", update_carik.DEFAULT_PROTECTED_USER_PATHS)
+        self.assertIn(".agents/agent-identity.md", update_carik.APP_BUILD_PROTECTED_USER_PATHS)
+        self.assertIn(".agents/agent-identity.md", sterile.DEFAULT_PROTECTED_USER_PATHS)
+
+        for disallowed_set in (
+            update_carik.SEED_IF_MISSING,
+            update_carik.APP_BUILD_SEED_IF_MISSING,
+            update_carik.PUBLIC_CONTROL_FILE_PATHS,
+            update_carik.APP_BUILD_CONTROL_TEMPLATE_MAP,
+            sterile.SEED_IF_MISSING,
+            sterile.PUBLIC_CONTROL_FILE_PATHS,
+        ):
+            self.assertNotIn(".agents/agent-identity.md", disallowed_set)
+
+        custom_identity = (
+            "---\n"
+            "type: agent-identity\n"
+            "schema_version: 1\n"
+            "updated: 2026-12-31\n"
+            "---\n\n"
+            "# Agent Identity\n\n"
+            "## Agent Name\nRaka\n\n"
+            "## Default Conversation Language\nIndonesian (Bahasa Indonesia)\n\n"
+            "## Communication Tone & Greeting\nWarm and concise.\n"
+        )
+
+        for name, module in (("factory", update_carik), ("sterile", sterile)):
+            with self.subTest(profile="public", updater=name), mock.patch.object(update_carik, "run_update", module.run_update):
+                target = self.root / f"identity-pub-{name}"
+                write(target / "AGENTS.md", "AGENTS v1\n")
+                write(target / update_carik.META, json.dumps(dict(
+                    schema_version=1,
+                    profile="public",
+                    upstream_skills=["alpha"],
+                    upstream_owned_paths=["AGENTS.md", "scripts/", update_carik.META, ".agents/agent-identity.md"],
+                )))
+                write(target / ".agents/agent-identity.md", custom_identity)
+
+                rel1 = self.make_release(f"id-{name}-1", "AGENTS v2\n", owned_extra=[".agents/agent-identity.md"], ship_extra=False)
+                p1 = self.checked_update(target, rel1, False, None, False)
+                self.assertEqual(p1["status"], "dry-run", p1)
+                self.assertNotIn(".agents/agent-identity.md", p1["added"] + p1["updated"])
+                r1 = self.checked_update(target, rel1, False, None, True)
+                self.assertEqual(r1["status"], "applied", r1)
+
+                rel2 = self.make_release(f"id-{name}-2", "AGENTS v3\n", owned_extra=[".agents/agent-identity.md"], ship_extra=False)
+                write(rel2 / ".agents/agent-identity.md", "overwritten-by-upstream\n")
+                meta = json.loads((rel2 / update_carik.META).read_text(encoding="utf-8"))
+                write(rel2 / update_carik.META, json.dumps(dict(meta, protected_user_paths=[])))
+                p2 = self.checked_update(target, rel2, False, None, False)
+                self.assertEqual(p2["status"], "dry-run", p2)
+                self.assertNotIn(".agents/agent-identity.md", p2["added"] + p2["updated"])
+                r2 = self.checked_update(target, rel2, False, None, True)
+                self.assertEqual(r2["status"], "applied", r2)
+                self.assertEqual((target / ".agents/agent-identity.md").read_text(encoding="utf-8"), custom_identity)
+
+        with self.subTest(profile="app-build"):
+            src = self.make_app_build_source("factory-src-agent-identity")
+            write(src / ".agents/agent-identity.md", "leaked-factory-identity\n")
+            child = self.root / "app-build-identity-child"
+            write(child / "profiles/app-build/profile.json", json.dumps({"name": "app-build", "pipeline": ["research"]}))
+            write(child / "AGENTS.md", "# Child AGENTS\n")
+            write(child / "README.md", "# Child README\n")
+            write(child / "WORKFLOW.md", "# Child Workflow\n")
+            write(child / "SCOPE.md", "# Child Scope\n")
+            write(child / "CARIK-CHARTER.md", "CHARTER v1\n")
+            write(child / "scripts/governance_store.py", "# store v1\n", 0o755)
+            write(child / ".agents/agent-identity.md", custom_identity)
+
+            dry = self.checked_update(child, src, False, None, False)
+            self.assertEqual(dry["status"], "dry-run", dry)
+            self.assertNotIn(".agents/agent-identity.md", dry["added"] + dry["updated"])
+            applied = self.checked_update(child, src, False, None, True)
+            self.assertEqual(applied["status"], "applied", applied)
+            self.assertEqual((child / ".agents/agent-identity.md").read_text(encoding="utf-8"), custom_identity)
+
 
 if __name__ == "__main__":
     unittest.main()
