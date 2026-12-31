@@ -109,7 +109,7 @@ class TestDebt0022PublicDelegationAcceptance(unittest.TestCase):
                     for n in names
                     if n.startswith("carik-vault/.agents/skills/") and n.endswith("/SKILL.md")
                 }
-                self.assertEqual(len(pub_skills), 41)
+                self.assertEqual(len(pub_skills), 40)
                 self.assertIn("subagents-management", pub_skills)
                 self.assertIn("pane-management", pub_skills)
                 for excluded_skill in ("orca-bots", "skill-eval", "deepseek-runner", "branch-scope"):
@@ -186,7 +186,7 @@ class TestDebt0022PublicDelegationAcceptance(unittest.TestCase):
                         for n in pnames
                         if n.startswith("skills/") and n.endswith("/SKILL.md")
                     }
-                    self.assertEqual(len(plugin_skills), 41)
+                    self.assertEqual(len(plugin_skills), 40)
                     self.assertIn("subagents-management", plugin_skills)
                     self.assertIn("pane-management", plugin_skills)
                     self.assertFalse(any(n.startswith("skills/pane-management/scripts/") for n in pnames))
@@ -538,7 +538,10 @@ class TestDebt0022PublicDelegationAcceptance(unittest.TestCase):
 
             recs = oc.load_ontology_records(extracted)
             skill_recs = [r for r in recs if str(r.get("id", "")).startswith("sys:skills:skill:")]
-            self.assertEqual(len(skill_recs), 41)
+            active_skill_recs = [r for r in skill_recs if r.get("review_status") != "retired"]
+            retired_skill_recs = [r for r in skill_recs if r.get("review_status") == "retired"]
+            self.assertEqual(len(active_skill_recs), 40)
+            self.assertEqual(len(retired_skill_recs), 2)
 
             gov_links = oc.parse_ontology_yaml(
                 (extracted / ".agents/ontology/system/governance/links.yaml").read_text(encoding="utf-8")
@@ -610,7 +613,7 @@ class TestDebt0022PublicDelegationAcceptance(unittest.TestCase):
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(content, encoding="utf-8")
 
-            updater = child_root / ".agents/skills/update-carik/scripts/update_carik.py"
+            updater = extracted / ".agents/skills/update-carik/scripts/update_carik.py"
             dry = subprocess.run(
                 [sys.executable, "-B", str(updater), "--target", str(child_root), "--source", str(zip_path)],
                 capture_output=True,

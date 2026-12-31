@@ -2057,6 +2057,28 @@ def profile_release_metadata(root, profile, manifest, digests, built_date):
                   seed_files=['.agents/SOUL.md'] + (['.agents/Debt.md'] if app else []),
                   upstream_owned_paths=upstream_owned_paths,
                   protected_user_paths=protected_user_paths)
+    raw_retired_digests = manifest.get('retired_digests')
+    if raw_retired_digests is not None:
+        if not isinstance(raw_retired_digests, dict):
+            raise ValueError('Invalid retired_digests in skill manifest')
+        retired_set = set(policy['retired_skills'])
+        upstream_set = set(policy['upstream_skills'])
+        normalized_digests = {}
+        for slug, digest_list in sorted(raw_retired_digests.items()):
+            if (
+                not isinstance(slug, str)
+                or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', slug)
+                or slug not in retired_set
+                or slug in upstream_set
+            ):
+                raise ValueError(f'Invalid retired_digests slug: {slug!r}')
+            if not isinstance(digest_list, list) or not digest_list or not all(
+                isinstance(d, str) and re.fullmatch(r'[0-9a-f]{64}', d) for d in digest_list
+            ):
+                raise ValueError(f'Invalid retired_digests entries for {slug!r}')
+            normalized_digests[slug] = sorted(set(digest_list))
+        if normalized_digests:
+            policy['retired_skill_digests'] = normalized_digests
     return dict(policy, built_date=built_date, upstream_repo='https://github.com/eriksupit/carik-vault-public',
                 releases_api_url='https://api.github.com/repos/eriksupit/carik-vault-public/releases/latest',
                 release_digest=profile_release_digest(root, policy, manifest))

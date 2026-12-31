@@ -9,7 +9,7 @@ official_docs:
 
 # Harness Card — OpenAI Codex Desktop App
 
-Open the vault root, especially after ZIP extraction without Git. Codex scans `.agents/skills/` from the working folder up to the repository root. Type `$carik-guided-goal`, select the **Project** entry and verify the first question. The observed Desktop `/` menu shows built-ins, not the project skill picker. Do not create `.codex/skills/` or publish globally. ChatGPT Work is a separate surface.
+Open the vault root, especially after ZIP extraction without Git. Codex scans `.agents/skills/` from the working folder up to the repository root. Type `$guided-goal`, select the **Project** entry and verify the first question. The observed Desktop `/` menu shows built-ins, not the project skill picker. Do not create `.codex/skills/` or publish globally. ChatGPT Work is a separate surface.
 
 ## Detection Signals
 - **Surface:** OpenAI Codex Desktop App workspace GUI (macOS/Windows) running local repository/folder threads.

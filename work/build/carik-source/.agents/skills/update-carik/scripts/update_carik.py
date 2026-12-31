@@ -312,25 +312,94 @@ def _load_manifest_retirement_state(
     return contradictions, effective_retired
 
 
-def _inspect_retired_skills(target_root: Path, retired_skills: list[str]) -> tuple[list[str], list[str]]:
-    """Fail-closed check for active local paths matching retired skills without a trusted digest baseline.
+_RETIRED_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_SHA256_LOWER_RE = re.compile(r"^[0-9a-f]{64}$")
 
-    Returns (symlink_paths, conflict_paths). Never deletes or follows symlinks.
+
+def _is_runtime_artifact_rel(rel_parts: tuple[str, ...], name: str) -> bool:
+    return "__pycache__" in rel_parts or name.endswith(".pyc") or name == ".DS_Store"
+
+
+def _skill_implementation_digest(directory: Path) -> str:
+    """Pure-stdlib implementation digest matching scripts/skill_store.py:implementation_digest."""
+    digest = hashlib.sha256()
+    files: list[Path] = []
+    for p in directory.rglob("*"):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(directory)
+        if _is_runtime_artifact_rel(rel.parts, p.name):
+            continue
+        files.append(p)
+    for path in sorted(files):
+        relative = path.relative_to(directory).as_posix().encode("utf-8")
+        data = path.read_bytes()
+        digest.update(len(relative).to_bytes(8, "big"))
+        digest.update(relative)
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+    return digest.hexdigest()
+
+
+def _validate_retired_skill_digests(meta: dict[str, Any]) -> dict[str, tuple[str, ...]]:
+    """Validate optional retired_skill_digests in incoming release metadata fail-closed."""
+    if "retired_skill_digests" not in meta:
+        return {}
+    raw = meta.get("retired_skill_digests")
+    require(isinstance(raw, dict), "incomplete-release")
+    retired_raw = meta.get("retired_skills", [])
+    upstream_raw = meta.get("upstream_skills", [])
+    retired_set = set(retired_raw) if isinstance(retired_raw, list) else set()
+    upstream_set = set(upstream_raw) if isinstance(upstream_raw, list) else set()
+    validated: dict[str, tuple[str, ...]] = {}
+    for slug, digests in raw.items():
+        require(isinstance(slug, str) and bool(_RETIRED_SLUG_RE.fullmatch(slug)), "incomplete-release")
+        require(slug in retired_set and slug not in upstream_set, "incomplete-release")
+        require(isinstance(digests, list) and len(digests) > 0, "incomplete-release")
+        for item in digests:
+            require(isinstance(item, str) and bool(_SHA256_LOWER_RE.fullmatch(item)), "incomplete-release")
+        validated[slug] = tuple(sorted(set(digests)))
+    return validated
+
+
+def _inspect_retired_skills(
+    target_root: Path,
+    retired_skills: list[str],
+    *,
+    retired_skill_digests: dict[str, tuple[str, ...]] | None = None,
+    protected_user_paths: list[str] | tuple[str, ...] = (),
+    already_retired: set[str] | tuple[str, ...] = (),
+) -> tuple[list[str], list[str], list[str]]:
+    """Fail-closed 4-check classifier for active local paths matching retired skills.
+
+    Returns (symlink_paths, conflict_paths, verified_retire_paths). Never deletes or follows symlinks.
     """
+    digests_map = retired_skill_digests or {}
+    protected_list = list(protected_user_paths)
+    already_set = set(already_retired)
+    manifest_protected = _matches_prefix(".agents/skills/manifest.json", protected_list, casefold=True)
     retired_symlinks: list[str] = []
     conflicts: list[str] = []
+    verified_retire: list[str] = []
     for skill_name in retired_skills:
-        if not skill_name or "/" in skill_name or "\\" in skill_name or skill_name in (".", ".."):
+        if not isinstance(skill_name, str) or not _RETIRED_SLUG_RE.fullmatch(skill_name):
+            if isinstance(skill_name, str) and skill_name:
+                conflicts.append(f".agents/skills/{skill_name}")
             continue
         rel = f".agents/skills/{skill_name}"
+        if rel in already_set:
+            continue
+        # Check 1: symlinks (top-level or nested)
         if _has_symlink(target_root, rel):
             retired_symlinks.append(rel)
             continue
         skill_path = target_root / ".agents" / "skills" / skill_name
         if not os.path.lexists(skill_path):
             continue
+        is_dir = skill_path.is_dir()
+        conflict_entry = f"{rel}/" if is_dir else rel
         nested_symlinks: list[str] = []
-        if skill_path.is_dir():
+        if is_dir:
             for dirpath, dirnames, filenames in os.walk(skill_path, followlinks=False):
                 cur = Path(dirpath)
                 for entry in sorted(dirnames + filenames):
@@ -339,9 +408,76 @@ def _inspect_retired_skills(target_root: Path, retired_skills: list[str]) -> tup
                         nested_symlinks.append(p.relative_to(target_root).as_posix())
         if nested_symlinks:
             retired_symlinks.extend(nested_symlinks)
+            continue
+        # Check 2: protected paths and protected manifest
+        if manifest_protected or _matches_skill_rule(skill_name, protected_list):
+            conflicts.append(conflict_entry)
+            continue
+        desc_protected = False
+        if is_dir:
+            for dirpath, dirnames, filenames in os.walk(skill_path, followlinks=False):
+                cur = Path(dirpath)
+                for entry in sorted(dirnames + filenames):
+                    p = cur / entry
+                    entry_rel = p.relative_to(target_root).as_posix()
+                    if _matches_prefix(entry_rel, protected_list, casefold=True):
+                        desc_protected = True
+                        break
+                if desc_protected:
+                    break
+        if desc_protected:
+            conflicts.append(conflict_entry)
+            continue
+        # Check 3: file type, hardlink, and empty non-runtime subdir integrity
+        if not is_dir:
+            conflicts.append(conflict_entry)
+            continue
+        integrity_ok = True
+        non_runtime_files = 0
+        subdirs_with_files: set[Path] = set()
+        non_runtime_subdirs: list[Path] = []
+        for dirpath, dirnames, filenames in os.walk(skill_path, followlinks=False):
+            cur = Path(dirpath)
+            rel_cur_parts = cur.relative_to(skill_path).parts
+            if cur != skill_path and "__pycache__" not in rel_cur_parts:
+                non_runtime_subdirs.append(cur)
+            for fname in sorted(filenames):
+                p = cur / fname
+                try:
+                    st = os.lstat(p)
+                except OSError:
+                    integrity_ok = False
+                    break
+                if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+                    integrity_ok = False
+                    break
+                rel_p_parts = p.relative_to(skill_path).parts
+                if not _is_runtime_artifact_rel(rel_p_parts, fname):
+                    non_runtime_files += 1
+                    anc = cur
+                    while anc != skill_path:
+                        subdirs_with_files.add(anc)
+                        anc = anc.parent
+            if not integrity_ok:
+                break
+        if not integrity_ok or non_runtime_files == 0 or any(d not in subdirs_with_files for d in non_runtime_subdirs):
+            conflicts.append(conflict_entry)
+            continue
+        # Check 4: exact digest match against verified incoming retired_skill_digests
+        expected_digests = digests_map.get(skill_name)
+        if not expected_digests:
+            conflicts.append(conflict_entry)
+            continue
+        try:
+            actual_digest = _skill_implementation_digest(skill_path)
+        except Exception:
+            conflicts.append(conflict_entry)
+            continue
+        if actual_digest in expected_digests:
+            verified_retire.append(rel)
         else:
-            conflicts.append(f"{rel}/" if skill_path.is_dir() else rel)
-    return retired_symlinks, conflicts
+            conflicts.append(conflict_entry)
+    return retired_symlinks, conflicts, verified_retire
 
 
 def _resolve_control_template_source(
@@ -574,6 +710,8 @@ def _is_protected_release_path(rel: str, protected: list) -> bool:
 def public_release_digest(root: Path, metadata: dict) -> str:
     policy = {key: metadata[key] for key in ('schema_version', 'release_version', 'profile',
               'upstream_skills', 'upstream_owned_paths', 'protected_user_paths', 'seed_files', 'retired_skills')}
+    if 'retired_skill_digests' in metadata:
+        policy['retired_skill_digests'] = metadata['retired_skill_digests']
     rules = policy['upstream_owned_paths'] + policy['seed_files'] + [
         f'.agents/skills/{name}/' for name in policy['upstream_skills']]
     prefixes = tuple(rule for rule in rules if rule.endswith('/'))
@@ -629,6 +767,8 @@ def validate(meta, installed=False):
     if number is not None:
         digest = meta.get("release_digest")
         require(isinstance(digest, str) and re.fullmatch("[0-9a-fA-F]{64}", digest), reason)
+    if not installed:
+        _validate_retired_skill_digests(meta)
     return number
 
 
@@ -1193,6 +1333,18 @@ def _plan(
     )
     persisted_meta_bytes = (json.dumps(persisted_meta, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     effective_upstream_skills = set(persisted_meta.get("upstream_skills", []))
+    retired_skill_digests = _validate_retired_skill_digests(release_meta)
+    manifest_contradictions, retired_skills_to_check = _load_manifest_retirement_state(
+        release_root, target_root, upstream_skills
+    )
+    retired_symlinks, retirement_conflicts, verified_retire = _inspect_retired_skills(
+        target_root,
+        retired_skills_to_check,
+        retired_skill_digests=retired_skill_digests,
+        protected_user_paths=protected_user_paths,
+        already_retired=set(retire),
+    )
+    retire = sorted(set(retire) | set(verified_retire))
 
     added: list[str] = []
     updated: list[str] = []
@@ -1266,7 +1418,8 @@ def _plan(
             else:
                 src_bytes = src_file.read_bytes()
                 if rel_posix == ".agents/skills/manifest.json":
-                    src_bytes = _merge_skill_manifest(src_bytes, dst_file, effective_upstream_skills)
+                    removed = {Path(rel).name for rel in retire if rel.startswith(".agents/skills/")}
+                    src_bytes = _merge_skill_manifest(src_bytes, dst_file, effective_upstream_skills | removed)
             desired_mode = canonical_mode(rel_posix)
             is_exec = desired_mode == 0o755
 
@@ -1316,9 +1469,6 @@ def _plan(
             rel: protected_diffs[rel] for rel in control_files_with_upstream_changes if rel in protected_diffs
         }
 
-    manifest_contradictions, retired_skills_to_check = _load_manifest_retirement_state(
-        release_root, target_root, upstream_skills
-    )
     retired_set = set(retired_skills_to_check)
     planned_retired_writes = sorted(
         {
@@ -1329,7 +1479,6 @@ def _plan(
             if len(parts) >= 4 and parts[2] in retired_set
         }
     )
-    retired_symlinks, retirement_conflicts = _inspect_retired_skills(target_root, retired_skills_to_check)
     for p in retired_symlinks:
         if p not in symlinked:
             symlinked.append(p)
@@ -1386,7 +1535,10 @@ def _plan(
             ),
         }
 
-    custom_skills = _detect_user_custom_skills(target_root, upstream_skills)
+    custom_skills = [
+        name for name in _detect_user_custom_skills(target_root, upstream_skills)
+        if f".agents/skills/{name}" not in retire
+    ]
     require(not _matches_prefix(META,protected_user_paths,casefold=True),'metadata-protected')
     require(not os.path.lexists(target_root/JOURNAL), 'interrupted-update-detected')
     if not any(rel==META for rel,_,_ in planned_writes):
@@ -1425,6 +1577,7 @@ def _plan(
         },
         "added": added,
         "updated": updated,
+        "retired_to_backup": retire,
         "preserved_user_skills": custom_skills,
         "local_protected_rules": local_protected,
         "skipped_protected": skipped_protected,

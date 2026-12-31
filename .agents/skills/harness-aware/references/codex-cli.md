@@ -20,7 +20,7 @@ official_docs:
 - **Local folder & terminal:** Full local workspace access with shell/Python and `apply_patch`.
 - **Hooks (configuration review, not live firing):** Factory `.codex/hooks.json` declares `UserPromptSubmit`, `PreToolUse`, `PostToolUse` and `Stop`; the participant config declares `PreToolUse` only. Neither wires `SessionStart`. Without a live marker leave that event unsupported and text-enforced. Check activation locally and require owner permission for external writes.
 - **Native subagents:** Supported (isolated parallel threads for exploration, tests, and implementation).
-- **Slash commands:** Built-in commands such as `/init` and `/hooks`. For project skills use `$carik-guided-goal` or the CLI `/skills` picker, not `/carik-guided-goal`. Launch from the extracted vault root; Codex scans `.agents/skills/` up to the repository root without `.codex/skills/`. Check the source and invocation separately from Desktop.
+- **Slash commands:** Built-in commands such as `/init` and `/hooks`. For project skills use `$guided-goal` or the CLI `/skills` picker, not `/guided-goal`. Launch from the extracted vault root; Codex scans `.agents/skills/` up to the repository root without `.codex/skills/`. Check the source and invocation separately from Desktop.
 - **Locally verified status:** Tested on macOS; Linux/WSL partial; Windows native falls back to text layer without `python3`.
 
 ## `.agents/SOUL.md` Routing

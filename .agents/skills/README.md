@@ -24,7 +24,7 @@ The harness store is canonical for every harness-owned skill. User-global stores
 ## Discovery is per-agent
 
 - **Claude Code:** `harness-aware fit` previews an optional `.claude/skills/` real-copy projection. Check `/skills` source labels after approval. Cowork instead uses an owner-uploaded plugin or direct file reading.
-- **Codex:** open the vault root and select `$carik-guided-goal` from `.agents/skills/` (Project). ChatGPT Work is separate. Fit never publishes globally.
+- **Codex:** open the vault root and select `$guided-goal` from `.agents/skills/` (Project). ChatGPT Work is separate. Fit never publishes globally.
 
 ## Usage
 
@@ -54,15 +54,15 @@ python3 scripts/sync-skills.py --update-vault /absolute/vault/path --apply
 
 All local skills in this directory must conform to **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FORMAT.md)** as the sole Carik skill authoring standard: pure 2-field YAML frontmatter (`name` and `description <= 400` chars), `# <skill-name>` title, exactly 4 uniform sections (`## Purpose`, `## Procedure`, `## Rules & Boundaries`, `## Output & Verification`) in clear, concise English, native Python-free primary procedures (*Progressive Enhancement*), `0` `agents/openai.yaml` files, and `0` global dependencies.
 
-## Bundled Set (43 Active Local Skills — 3-Category Taxonomy)
+## Bundled Set (49 Active Local Skills — 3-Category Taxonomy)
 
 The `knowledge-work` and `software-engineering` categories match Carik's two functions, Knowledge Work and Software Engineering, defined in [AGENTS.md](../../AGENTS.md): the Knowledge Work package carries `behavior` and `knowledge-work` skills, and Software Engineering carries all three categories.
 
 Every active local skill in `.agents/skills/manifest.json` carries a required `category` (`behavior`, `knowledge-work`, or `software-engineering`) and optional disjoint `secondary_categories`, verified by `python3 scripts/sync-skills.py --check`. Tie-break precedence for spanning skills: `behavior` -> `software-engineering` -> `knowledge-work`. Host/global, custom, retired, and `EPHEMERAL` scratch skills are excluded.
 
-- **`behavior` (10 — all in 33-skill public package):** Cross-task epistemic, reasoning, and execution governance — `anti-sycophancy`, `brave`, `clarify`, `confidence`, `debate`, `define-goal`, `goal`, `incident`, `recommend`, `simplify`.
-- **`knowledge-work` (23 — all in 33-skill public package):** Non-coding vault workflows, prose/language, documents, browsing, visual/canvas output, and session continuity — `backup-drive`, `bootstrap`, `browsing`, `canvas`, `carik-guided-goal`, `closing`, `create-carik-skill`, `handoff`, `harness-aware`, `id-prose`, `make-pdf`, `markdown`, `notulen`, `orient`, `owner-persona`, `pdf-ocr`, `pdf-read`, `remember`, `scratchpad`, `session-log`, `show-visual`, `split-task`, `update-carik`.
-- **`software-engineering` (11 — factory & `app-build` only):** Code/architecture design, PRD/taste extraction, empirical skill evaluation, Git branch scope, engineering debt, and Tier 1/2/bot orchestration — `architect`, `branch-scope`, `debt`, `deepseek-runner`, `extract-taste`, `grill-with-docs`, `orca-bots`, `pane-management`, `skill-eval`, `subagents-management`, `to-prd`.
+- **`behavior` (9 — all in 40-skill public package):** Cross-task epistemic, reasoning, and execution governance — `anti-sycophancy`, `brave`, `clarify`, `confidence`, `debate`, `define-goal`, `incident`, `recommend`, `simplify`.
+- **`knowledge-work` (31 — all in 40-skill public package):** Non-coding vault workflows, prose/language, documents, browsing, visual/canvas output, and session continuity — `backup-drive`, `bootstrap`, `browsing`, `canvas`, `catch-up`, `closing`, `create-carik-skill`, `guided-goal`, `handoff`, `harness-aware`, `id-prose`, `make-pdf`, `markdown`, `notulen`, `orient`, `owner-persona`, `pane-management`, `pdf-ocr`, `pdf-read`, `plain-language`, `reframe-problem`, `remember`, `restate-goal`, `scratchpad`, `session-log`, `sharpen-brief`, `show-visual`, `split-task`, `subagents-management`, `test-premise`, `update-carik`.
+- **`software-engineering` (9 — factory & `app-build` only):** Code/architecture design, PRD/taste extraction, empirical skill evaluation, Git branch scope, engineering debt, and factory/bot orchestration — `architect`, `branch-scope`, `debt`, `deepseek-runner`, `extract-taste`, `grill-with-docs`, `orca-bots`, `skill-eval`, `to-prd`.
 - **Active commands (`../commands/`, 6 files):** `bootstrap.md`, `buat-vault.md`, `incident.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`.
 
 Domain — declared per profile in `profiles/<name>/profile.json` `bundled_skills`; both shipped profiles currently declare `[]`.

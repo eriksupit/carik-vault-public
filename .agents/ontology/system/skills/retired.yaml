@@ -86,11 +86,61 @@ entities:
     supersedes: []
     superseded_by: null
 
+  - id: sys:skills:skill:carik-guided-goal
+    kind: skill
+    name: carik-guided-goal
+    definition: Retired pre-v1.3.0 slug for the guided goal interview skill renamed to guided-goal.
+    replaced_by: sys:skills:skill:guided-goal
+    provenance: agent_inference
+    review_status: "retired"
+    anchors:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
+  - id: sys:skills:skill:goal
+    kind: skill
+    name: goal
+    definition: Retired iterative execution loop skill folded into brave in v1.3.0.
+    replaced_by: sys:skills:skill:brave
+    provenance: agent_inference
+    review_status: "retired"
+    anchors:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+
 links:
   - id: sys:skills:link:id-prose-replaces-anti-translationese
     from: sys:skills:skill:id-prose
     relation: replaces
     to: sys:skills:skill:anti-translationese
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []
+
+  - id: sys:skills:link:guided-goal-replaces-carik-guided-goal
+    from: sys:skills:skill:guided-goal
+    relation: replaces
+    to: sys:skills:skill:carik-guided-goal
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/manifest.json"
+        symbol: "retired"
+    approval_evidence: []
+
+  - id: sys:skills:link:brave-replaces-goal
+    from: sys:skills:skill:brave
+    relation: replaces
+    to: sys:skills:skill:goal
     provenance: agent_inference
     review_status: "proposed"
     evidence:

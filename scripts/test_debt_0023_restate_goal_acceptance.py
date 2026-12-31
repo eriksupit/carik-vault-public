@@ -336,7 +336,7 @@ class TestDebt0023RestateGoalAcceptance(unittest.TestCase):
         self.assertTrue(ok, msg)
 
         child_skills = {p.parent.name for p in (spawned / ".agents/skills").glob("*/SKILL.md")}
-        self.assertEqual(len(child_skills), 108)
+        self.assertEqual(len(child_skills), 107)
         self.assertIn("restate-goal", child_skills)
         self.assertIn("in-your-own-words", child_skills)
 
@@ -394,7 +394,7 @@ class TestDebt0023RestateGoalAcceptance(unittest.TestCase):
         )
         self.assertEqual(applied["status"], "applied", applied)
         post_skills = {p.parent.name for p in (child_100 / ".agents/skills").glob("*/SKILL.md")}
-        self.assertEqual(len(post_skills), 108)
+        self.assertEqual(len(post_skills), 107)
         self.assertIn("restate-goal", post_skills)
         self.assertFalse(any("restate-goal" in item for item in applied.get("retired_to_backup", [])))
         self.assertEqual((child_100 / ".agents/skills/in-your-own-words/SKILL.md").read_bytes(), iyow_before)

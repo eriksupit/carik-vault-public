@@ -17,12 +17,12 @@ tags:
 
 ## Memanggil skill dari folder vault
 
-- **Codex Desktop:** buka folder utama hasil ekstraksi. Ketik `$carik-guided-goal`, bukan `/carik-guided-goal`, lalu pilih entri **Project**.
-- **Claude Code Desktop:** di tab Code, minta `harness-aware fit`. Periksa rencana penyalinan ke `.claude/skills/` sebelum menyetujuinya. Setelah membuka sesi baru, cek sumber **Project** di `/skills`, lalu jalankan `/carik-guided-goal`.
+- **Codex Desktop:** buka folder utama hasil ekstraksi. Ketik `$guided-goal`, bukan `/guided-goal`, lalu pilih entri **Project**.
+- **Claude Code Desktop:** di tab Code, minta `harness-aware fit`. Periksa rencana penyalinan ke `.claude/skills/` sebelum menyetujuinya. Setelah membuka sesi baru, cek sumber **Project** di `/skills`, lalu jalankan `/guided-goal`.
 - **Claude Cowork:** akses folder tidak otomatis menambahkan skill ke menu. Jika ingin memakai plugin, minta AI membuat `work/build/carik-claude-plugin.zip` dengan `python3 -B scripts/sync-skills.py --build-claude-plugin`. Tinjau isinya, termasuk skill buatan Anda. Hanya pemilik yang boleh mengunggah ZIP lewat **Plugins → Add → Upload plugin**. Di Team atau Enterprise, plugin bisa tersedia bagi seluruh organisasi. Cocokkan versi yang tampil setelah setiap pembaruan.
-- **ChatGPT Work:** untuk pilihan **Project**, buka vault di Codex Desktop. Tanpa memasang apa pun, minta AI membaca `.agents/skills/carik-guided-goal/SKILL.md` dan mengikuti prosedurnya.
+- **ChatGPT Work:** untuk pilihan **Project**, buka vault di Codex Desktop. Tanpa memasang apa pun, minta AI membaca `.agents/skills/guided-goal/SKILL.md` dan mengikuti prosedurnya.
 
-Carik Vault dirancang agar satu folder yang sama bisa dibuka di berbagai aplikasi AI tanpa mengubah format catatan Anda. Carik menyediakan aturan kerja (`AGENTS.md`), alur 5 folder, 41 skill (38 tanpa Python + 3 skill opsional berdaya-alat lokal: `pdf-read`, `pdf-ocr`, dan `pane-management`), dan 5 perintah singkat. Cara menghubungkan folder, tampilan, dan dukungan hook bergantung pada aplikasi. Informasi tentang aplikasi di bawah mengacu pada keadaan 26 November 2026.
+Carik Vault dirancang agar satu folder yang sama bisa dibuka di berbagai aplikasi AI tanpa mengubah format catatan Anda. Carik menyediakan aturan kerja (`AGENTS.md`), alur 5 folder, 40 skill (37 tanpa Python + 3 skill opsional berdaya-alat lokal: `pdf-read`, `pdf-ocr`, dan `pane-management`), dan 5 perintah singkat. Cara menghubungkan folder, tampilan, dan dukungan hook bergantung pada aplikasi. Informasi tentang aplikasi di bawah mengacu pada keadaan 26 November 2026.
 
 Ikuti panduan berbasis kapabilitas di bawah untuk tiga aplikasi GUI populer, lalu pastikan koneksi selalu lewat Tes Koneksi 10 Detik.
 
@@ -91,4 +91,4 @@ Saat Anda meminta agen membuat gambar atau video di aplikasi desktop maupun CLI 
 ## Bacaan Lanjutan
 
 - Untuk memahami cara kerja empat elemen sistem dan solusi delapan kendala harian, baca [01-CARA-KERJA-DAN-DIAGNOSIS.md](01-CARA-KERJA-DAN-DIAGNOSIS.md).
-- Untuk melihat daftar lengkap 41 skill (termasuk `harness-aware` untuk mengenali kapabilitas aplikasi yang sedang aktif) dan contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).
+- Untuk melihat daftar lengkap 40 skill (termasuk `harness-aware` untuk mengenali kapabilitas aplikasi yang sedang aktif) dan contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).

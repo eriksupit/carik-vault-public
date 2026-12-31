@@ -22,7 +22,7 @@ Break a compound owner request containing multiple tasks into a small, ordered c
    2. <verb> <concrete outcome> (waiting on: <missing info>)
    ```
    Close declaratively naming the first step about to start.
-6. **Update progress as work completes.** Mark finished steps `[x]` in chat. When saved to `work/TODO.txt`, change `[ ]` to `[X]` on this list's lines only.
+6. **Update progress and gate material revisions.** Mark finished steps `[x]` in chat as work completes; when saved to `work/TODO.txt`, change `[ ]` to `[X]` on this list's lines only. Any material mid-run change (adding, removing, or materially reordering steps) requires posting the updated list with a one-line reason and waiting for explicit owner approval before execution (and revising `## Goal Contract` if scope or done criteria shift). If the active host provides a built-in checklist/todo tool, mirror and keep it synchronized after approval, failing open silently to chat or optional `work/TODO.txt` when absent.
 7. **Save to `work/TODO.txt` only when asked.** Append a new block at the very bottom of `work/TODO.txt` (never insert above or inside older entries):
    ```text
    [ ] Owner task — YYYY-MM-DD — <short topic>:
@@ -35,6 +35,7 @@ Break a compound owner request containing multiple tasks into a small, ordered c
 - Skip this skill when the owner's request is already a single clear action.
 - Never write or edit `work/TODO.txt` until the owner explicitly asks to save it.
 - Never edit, reorder, or flip checkboxes belonging to other task blocks in `work/TODO.txt`.
+- Obtain explicit owner approval before executing any material mid-run addition, removal, or reorder of steps, and never invoke a host checklist/todo tool before approval.
 - Pure plain-text editing only; zero Python or third-party app dependencies.
 
 ## Output & Verification

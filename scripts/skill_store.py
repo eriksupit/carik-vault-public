@@ -248,6 +248,72 @@ def load_manifest(path: Path) -> dict[str, Any]:
     return manifest
 
 
+_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def validate_retired_digests_map(
+    manifest: dict[str, Any],
+    target_path: Path,
+) -> tuple[dict[str, tuple[str, ...]], list[Diagnostic]]:
+    """Validate optional top-level retired_digests map in a skill manifest."""
+    diagnostics: list[Diagnostic] = []
+    parsed: dict[str, tuple[str, ...]] = {}
+    if "retired_digests" not in manifest:
+        return parsed, diagnostics
+    raw = manifest.get("retired_digests")
+    if not isinstance(raw, dict):
+        diagnostics.append(
+            Diagnostic("error", "invalid-retired-digests", target_path, "retired_digests must be a JSON object")
+        )
+        return parsed, diagnostics
+    retired_raw = manifest.get("retired", [])
+    retired_set = set(retired_raw) if isinstance(retired_raw, list) else set()
+    harness_owned = manifest.get("harness_owned", {})
+    harness_set = set(harness_owned.keys()) if isinstance(harness_owned, dict) else set()
+    vault_owned_raw = manifest.get("vault_owned", [])
+    vault_set = set(vault_owned_raw) if isinstance(vault_owned_raw, (list, dict)) else set()
+    for slug, digests in sorted(raw.items()):
+        if not isinstance(slug, str) or not _SLUG_RE.fullmatch(slug):
+            diagnostics.append(
+                Diagnostic("error", "invalid-retired-digests", target_path, f"invalid retired_digests slug: {slug!r}")
+            )
+            continue
+        if slug not in retired_set:
+            diagnostics.append(
+                Diagnostic("error", "invalid-retired-digests", target_path, f"retired_digests slug {slug!r} is not listed in retired")
+            )
+        if slug in harness_set or slug in vault_set:
+            diagnostics.append(
+                Diagnostic("error", "invalid-retired-digests", target_path, f"retired_digests slug {slug!r} must not appear in harness_owned or vault_owned")
+            )
+        if not isinstance(digests, list) or not digests:
+            diagnostics.append(
+                Diagnostic("error", "invalid-retired-digests", target_path, f"retired_digests[{slug!r}] must be a non-empty list of SHA-256 hex strings")
+            )
+            continue
+        seen_digests: list[str] = []
+        seen_set: set[str] = set()
+        valid_entry = True
+        for item in digests:
+            if not isinstance(item, str) or not _SHA256_RE.fullmatch(item):
+                diagnostics.append(
+                    Diagnostic("error", "invalid-retired-digests", target_path, f"retired_digests[{slug!r}] contains invalid SHA-256 digest: {item!r}")
+                )
+                valid_entry = False
+            elif item in seen_set:
+                diagnostics.append(
+                    Diagnostic("error", "invalid-retired-digests", target_path, f"retired_digests[{slug!r}] contains duplicate digest: {item}")
+                )
+                valid_entry = False
+            else:
+                seen_set.add(item)
+                seen_digests.append(item)
+        if valid_entry:
+            parsed[slug] = tuple(seen_digests)
+    return parsed, diagnostics
+
+
 def parse_agents_skill_roster(agents_path: Path) -> tuple[set[str], list[str]]:
     """Extract backticked skill names under `## 3. Active Skill Roster` in AGENTS.md.
 
@@ -296,6 +362,8 @@ def validate_skill_categories(
     if not isinstance(harness_owned, dict):
         return diagnostics
     retired = set(manifest.get("retired", []))
+    factory_digests, factory_digest_diags = validate_retired_digests_map(manifest, mpath)
+    diagnostics.extend(factory_digest_diags)
     is_harness = store_role(root) == "harness"
     profile = None
     release = root / '.agents/carik-release.json'
@@ -451,6 +519,19 @@ def validate_skill_categories(
                         diagnostics.append(Diagnostic("error", "participant-category-mismatch", part_manifest_path, f"{pname}: participant category {pcat!r} != factory {fcat!r}"))
                     elif pcat == "software-engineering":
                         diagnostics.append(Diagnostic("error", "participant-category-mismatch", part_manifest_path, f"{pname}: software-engineering skill must not ship in public participant set"))
+                part_digests, part_digest_diags = validate_retired_digests_map(part_manifest, part_manifest_path)
+                diagnostics.extend(part_digest_diags)
+                for pslug, pdigs in sorted(part_digests.items()):
+                    fdigs = factory_digests.get(pslug)
+                    if fdigs is None:
+                        diagnostics.append(
+                            Diagnostic("error", "retired-digest-mismatch", part_manifest_path, f"participant retired_digests slug {pslug!r} missing from factory manifest")
+                        )
+                    elif not set(pdigs).issubset(set(fdigs)):
+                        extra = sorted(set(pdigs) - set(fdigs))
+                        diagnostics.append(
+                            Diagnostic("error", "retired-digest-mismatch", part_manifest_path, f"participant retired_digests[{pslug!r}] not a subset of factory digests (extra={extra})")
+                        )
 
     for rname in sorted(retired):
         if rname in manifest_names:

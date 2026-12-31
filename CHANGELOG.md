@@ -18,6 +18,18 @@ This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-31
+
+- **Baseline:** `main` @ `237bd5c` (`1.2.0`, unified `/orient` Thin Orchestrator).
+- **Affected profiles:** `public`, `app-build`.
+- **Changes:**
+  - Renamed `.agents/skills/carik-guided-goal/` to `.agents/skills/guided-goal/` across factory, `app-build`, and `public` profiles, and retired `.agents/skills/goal/` by folding its five unique execution mechanics (`Completion condition` verbatim lock, 3-class gap classification, evidence-advance reclassification, 4-part Class 3 escalation, and non-decreasing/workaround stops), Adaptive TODO sync duty, and all three Indonesian triggers (`"kerjakan sampai beres"`, `"jangan berhenti sampai"`, `"ulang sampai tuntas"`) into `.agents/skills/brave/SKILL.md` (`<= 400` chars).
+  - Added the 2-layer Progressive Enhancement **Adaptive TODO** contract across `guided-goal`, `define-goal` (factory and sterile `public` override), `split-task`, and `brave`: chat-visible `### Adaptive TODO` companion for `>= 3`-step tasks with post-approval host checklist mirroring (failing open silently when absent) and explicit owner approval for material step revisions, while keeping `.agents/sessions/contracts/<session_id>.md` strictly limited to YAML frontmatter + the 5-label `## Goal Contract` block (`goal-contract-gate.py` frozen and unmodified) and keeping public-shipped skills 100% vendor-free.
+  - Implemented fail-closed, digest-verified `retired_skills` cleanup (`retired_skill_digests`) across `scripts/assemble_carik.py`, `scripts/spawn_vault.py`, and both factory and standalone pure-stdlib `public` `update_carik.py` copies (4-check `_inspect_retired_skills()` classifier archiving unmodified upstream `carik-guided-goal/` and `goal/` directories to `work/archive/update-backup-*/` under `retired_to_backup` while failing closed on owner-modified, CRLF-drifted, symlinked, hardlinked, protected, or unbaselined paths), with `LOW-7` cross-manifest subset validation in `scripts/skill_store.py`.
+  - Synchronized skill manifests (`49` factory / `44` `app-build` + `63` vendored = `107` / `40` `public` skills, `37` Python-free + `3` optional local-tool/Python skills), in-place `AGENTS.md` rosters (zero line shifts), portable text ontology (`catalog.yaml`, `retired.yaml` with `carik-guided-goal` and `goal` + `replaces` links shipped in `public`, `README.md`), all 18 governance/host-card/guide/dashboard docs, and all 9 impacted automated test suites plus positive/negative retirement regression tests.
+  - Verified real-agent `omp -p --mode json` behavioral compliance across disposable `public` and `app-build` fixtures (`guided-goal`, `define-goal`, `brave` Class 1/Adaptive TODO/Class 3) and single-hop upgrade compatibility for `v0.9.x`–`v1.2.0` children.
+  - Rebuilt deterministic sterile `work/build/carik-vault-release.zip` for `1.3.0`.
+
 ## [1.2.0] - 2026-12-31
 
 - **Baseline:** `main` @ `07eb95e` (`1.1.1`, 4-stage Selective Control-File Merge).
