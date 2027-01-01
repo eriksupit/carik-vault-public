@@ -95,7 +95,7 @@ class Contract(unittest.TestCase):
         old = run(ROOT, 'git', 'show', '8c91d75:' + BUILD + release.VAULT).stdout
         self.assertEqual(hashlib.sha256(old).hexdigest(), '117a5becc7c883b0f3f932d8fb4ac9ed734df485af98d824b8ef78b6eddd1d69')
         incoming = read(self.public / META)
-        self.assertEqual(incoming['release_version'], '1.4.0')
+        self.assertEqual(incoming['release_version'], '1.4.1')
         hooks = ('.agents/hooks.json', '.claude/settings.json', '.codex/hooks.json')
         fit = (self.public / '.agents/skills/harness-aware/SKILL.md').read_text()
         self.assertIn('Legacy or customized commands are present', fit)
@@ -118,7 +118,7 @@ class Contract(unittest.TestCase):
                         before = {p: (child / p).read_bytes() for p in (*hooks, META)}
                         args = [py, '-B', mod.__file__, '--target', str(child), '--source', str(self.repo / BUILD / release.VAULT)]
                         preview = json.loads(run(ROOT, *args).stdout)
-                        self.assertEqual((preview['status'], preview['prior_version'], preview['incoming_version']), ('dry-run', '1.3.1', '1.4.0'))
+                        self.assertEqual((preview['status'], preview['prior_version'], preview['incoming_version']), ('dry-run', '1.3.1', '1.4.1'))
                         self.assertEqual(preview['release_digest'], incoming['release_digest'])
                         eligible = hooks[1:] if protected else hooks
                         self.assertEqual(hooks[0] in preview['protected_skips'], protected)
@@ -129,7 +129,7 @@ class Contract(unittest.TestCase):
                         digest = json.loads(run(ROOT, *args).stdout)['plan_digest']
                         self.assertEqual(digest, preview['plan_digest'])
                         result = json.loads(run(ROOT, *args, '--apply', '--plan-digest', digest).stdout)
-                        self.assertEqual((result['status'], result['post_version']), ('applied', '1.4.0'))
+                        self.assertEqual((result['status'], result['post_version']), ('applied', '1.4.1'))
                         backup = child / result['backup_dir']
                         for p in ('added.txt', 'replaced.json'):
                             self.assertTrue((backup / p).is_file())
@@ -221,7 +221,7 @@ class Contract(unittest.TestCase):
             return
         preview = cli('--diff-protected')
         self.assertIn('AGENTS.md', preview['protected_diffs'])
-        self.assertEqual((preview['status'], preview['prior_version'], preview['incoming_version']), ('dry-run', '1.3.2', '1.4.0'))
+        self.assertEqual((preview['status'], preview['prior_version'], preview['incoming_version']), ('dry-run', '1.3.2', '1.4.1'))
         self.assertEqual(preview['release_digest'], incoming['release_digest'])
         self.assertTrue(additions <= set(preview['added']))
         self.assertEqual(protected in preview['protected_skips'], case == 'protected')
@@ -256,7 +256,7 @@ class Contract(unittest.TestCase):
                 self.assertEqual(snapshot(), before)
             return
         result = cli('--apply', '--plan-digest', digest)
-        self.assertEqual((result['status'], result['post_version']), ('applied', '1.4.0'))
+        self.assertEqual((result['status'], result['post_version']), ('applied', '1.4.1'))
         backup = child / result['backup_dir']
         self.assertTrue(additions <= set((backup / 'added.txt').read_text().splitlines()))
         self.assertEqual((backup / META).read_bytes(), before[META][1])
@@ -369,16 +369,17 @@ class Contract(unittest.TestCase):
         original = spec.read_bytes()
         self.addCleanup(spec.write_bytes,original)
         installed = read(self.meta)
-        for prior, incoming in [('0.9.0', '1.0.0'), (installed['release_version'], self.next_minor)]:
+        for prior, upgrades in [('0.9.0', ('0.10.0', '1.0.0')), (installed['release_version'], (self.next_minor,))]:
             save(self.meta, dict(installed, release_version=prior))
-            save(spec,dict(read(spec),release_version=incoming))
-            self.assertEqual(self.invoke()['compatibility_status'],'upgrade')
-            result=self.invoke(self.preview())
-            self.assertEqual(result['status'],'applied',result.get('reason'))
-            self.assertEqual(result['post_version'],incoming)
-            child=self.target.parent/incoming
-            run(self.repo,sys.executable,'-B','scripts/spawn_vault.py','--target',str(child),'--allow-external','--profile','app-build')
-            self.assertEqual(read(self.meta)['release_digest'],read(child/META)['release_digest'])
+            for incoming in upgrades:
+                save(spec, dict(read(spec), release_version=incoming))
+                self.assertEqual(self.invoke()['compatibility_status'], 'upgrade')
+                result = self.invoke(self.preview())
+                self.assertEqual(result['status'], 'applied', result.get('reason'))
+                self.assertEqual(result['post_version'], incoming)
+                child = self.target.parent / incoming
+                run(self.repo, sys.executable, '-B', 'scripts/spawn_vault.py', '--target', str(child), '--allow-external', '--profile', 'app-build')
+                self.assertEqual(read(self.meta)['release_digest'], read(child / META)['release_digest'])
         save(spec, dict(read(spec), release_version=self.next_major))
         self.reject('cross-major-rejected')
 

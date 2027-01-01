@@ -337,6 +337,11 @@ class TestAssembleCarik(unittest.TestCase):
                     self.assertEqual(data, (public / '.agents' / name).read_bytes())
                     self.assertEqual(data.count(b'43 public skills'), 1 if name.startswith('commands/') else 3)
                     data = data.replace(b'43 public skills', b'40 public skills')
+                elif name == 'skills/update-carik/SKILL.md':
+                    self.assertEqual(data, (public / '.agents' / name).read_bytes())
+                    owner_data = b'owner data (`.agents/agent-identity.md`, `writing-style/`'
+                    self.assertIn(owner_data, data.split(b'## Rules & Boundaries')[1].split(b'## Output & Verification')[0])
+                    data = data.replace(owner_data, b'owner data (`writing-style/`', 1)
                 self.assertEqual(hashlib.sha256(data).hexdigest(), digest, name)
             for name in ('README.md', 'AGENTS.md', 'MULAI-DARI-SINI.md', 'docs/01-CARA-KERJA-DAN-DIAGNOSIS.md',
                          'docs/02-PANDUAN-HARNESS-POPULER.md', 'docs/03-KATALOG-SKILL-VAULT.md'):
@@ -531,7 +536,7 @@ class TestAssembleCarik(unittest.TestCase):
                 self.assertEqual((TARGET / doc_path).read_bytes(), zf.read(f"carik-vault/{doc_path}"))
 
         # Verify public skill overrides are free of factory jargon and obsolete path references
-        for skill_name in ("orient", "backup-drive", "update-carik", "show-visual", "make-pdf", "scratchpad", "discuss", "create-presentation"):
+        for skill_name in ("orient", "backup-drive", "update-carik", "show-visual", "make-pdf", "scratchpad", "discuss", "create-presentation", "task-dashboard"):
             body = (TARGET / ".agents" / "skills" / skill_name / "SKILL.md").read_text(encoding="utf-8")
             for bad_ref in (
                 "work/review/",

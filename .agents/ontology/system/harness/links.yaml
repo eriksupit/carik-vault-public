@@ -633,7 +633,7 @@ links:
     evidence:
       - path: ".agents/skills/harness-aware/SKILL.md"
         heading: "Preview and apply only approved changes"
-        line_hint: 63
+        line_hint: 67
     approval_evidence: []
     supersedes: []
     superseded_by: null

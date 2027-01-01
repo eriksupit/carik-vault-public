@@ -1,7 +1,7 @@
 ---
 title: Carik Vault Public Changelog
 date: 2026-12-18
-updated: 2027-01-01
+updated: 2027-01-02
 type: documentation
 status: active
 tags:
@@ -17,6 +17,11 @@ All notable release changes to the Carik AI workspace factory (`eriksupit/carik-
 This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored in `work/build/carik-manifest.json` (`release_version`). Version `1.0.0` is reserved for the post-Wave C milestone after portable text ontology (`DEBT-0011`) and optional SQLite FTS5 (`DEBT-0012`) are installed.
 
 ## [Unreleased]
+
+## [1.4.1] - 2027-01-02
+
+- Both editions of `update-carik` now explicitly identify `.agents/agent-identity.md` as owner data to preserve during updates.
+- Correct three factory ontology line references and extend release checks to cover `task-dashboard` and chained app-build upgrades from `0.9.0` through `0.10.0` to `1.0.0`.
 
 ## [1.4.0] - 2027-01-01
 
