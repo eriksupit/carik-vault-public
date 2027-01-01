@@ -12,7 +12,7 @@ tags:
 
 # Carik Vault
 
-**Carik Vault** adalah templat ruang kerja pengetahuan berbasis berkas teks terbuka (*File-Over-App*) dengan prinsip **Progressive Enhancement**. Untuk membuka vault, menjalankan `/orient`, menulis dan melanjutkan sesi, cukup akses berkas tanpa Python, Git, terminal atau Obsidian. Dari 40 skill, 37 berangkat dari teks dan 3 memerlukan alat lokal untuk alur utama. Periksa [syarat tiap kegiatan](docs/03-KATALOG-SKILL-VAULT.md#syarat-tiap-kegiatan) sebelum memakai alat.
+**Carik Vault** adalah templat ruang kerja pengetahuan berbasis berkas teks terbuka (*File-Over-App*) dengan prinsip **Progressive Enhancement**. Untuk membuka vault, menjalankan `/orient`, menulis dan melanjutkan sesi, cukup akses berkas tanpa Python, Git, terminal atau Obsidian. Dari 43 skill, 40 berangkat dari teks dan 3 memerlukan alat lokal untuk alur utama. Periksa [syarat tiap kegiatan](docs/03-KATALOG-SKILL-VAULT.md#syarat-tiap-kegiatan) sebelum memakai alat.
 
 **Fungsi Carik.** Carik punya dua fungsi:
 
@@ -29,13 +29,13 @@ Struktur paket dibagi menjadi dua zona yang seragam di seluruh dokumentasi (`MUL
 
 - **Zona Kerja Harian:** `MULAI-DARI-SINI.md`, `work/` (terdiri dari 5 folder berurutan: `inbox/`, `concept/`, `drafts/`, `canon/`, dan `archive/`), `notes/`, `raw-kb/`, serta `handoff/`.
 - **Zona Pendukung:**
-  - Referensi dan pedoman: `docs/` ([Cara Kerja dan Diagnosis](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md), [Panduan Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md), [Katalog 40 Skill](docs/03-KATALOG-SKILL-VAULT.md)) dan `writing-style/prose-writing-style.md`.
+  - Referensi dan pedoman: `docs/` ([Cara Kerja dan Diagnosis](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md), [Panduan Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md), [Katalog 43 Skill](docs/03-KATALOG-SKILL-VAULT.md)) dan `writing-style/prose-writing-style.md`.
   - Berkas aturan akar: `AGENTS.md`, `WORKFLOW.md`, `SCOPE.md`, `README.md`, `CARIK-CHARTER.md`, `CREATIVE-LAW.md`, `CLAUDE.md`, serta `ATURAN-LOKAL.md` (berkas opsional milik user untuk aturan pribadi).
-  - Folder teknis di belakang layar: `.agents/SOUL.md` (jiwa dan pembagian 8 peran agnostik-domain untuk kerja *non-coding* maupun *coding*, dilindungi saat pembaruan), `.agents/skills/` (40 skill lokal), `.agents/commands/` (5 perintah cepat: `bootstrap.md`, `incident.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`), `.agents/hooks/` (pengaman fisik batas folder, kredensial, dan aturan insiden lokal yang hanya aktif di lingkungan pendukung; bila Python tidak terpasang, peluncur keluar aman tanpa menghambat kerja), `.obsidian/`, `.claude/`, `.codex/`, dan `scripts/`.
+  - Folder teknis di belakang layar: `.agents/SOUL.md` (jiwa dan pembagian 8 peran agnostik-domain untuk kerja *non-coding* maupun *coding*, dilindungi saat pembaruan), `.agents/skills/` (43 skill lokal), `.agents/commands/` (5 perintah cepat: `bootstrap.md`, `incident.md`, `orient.md`, `owner-persona.md`, `sepakat-atau-debat.md`), `.agents/hooks/` (pengaman fisik batas folder, kredensial, dan aturan insiden lokal yang hanya aktif di lingkungan pendukung; bila Python tidak terpasang, peluncur keluar aman tanpa menghambat kerja), `.obsidian/`, `.claude/`, `.codex/`, dan `scripts/`.
 
 ## Status Kompatibilitas 12 Harness
 
-Seluruh 12 target aplikasi membaca `AGENTS.md` sebagai satu sumber aturan kerja bersama. Perilaku akses folder, antarmuka, dan dukungan hook ditentukan oleh masing-masing aplikasi vendor (diverifikasi per 2026-11-26), sedangkan aturan kerja dan 40 skill berasal dari berkas Carik Vault. Pengaman otomatis memerlukan peristiwa yang didukung, kepercayaan aplikasi terhadap proyek, dan pengaman yang bisa dijalankan. Pastikan pemanggilan dan pemblokiran terbukti di sesi Anda. Python saja tidak cukup. Windows native hanya untuk teks meski ada Python. WSL adalah lingkungan terpisah.
+Seluruh 12 target aplikasi membaca `AGENTS.md` sebagai satu sumber aturan kerja bersama. Perilaku akses folder, antarmuka, dan dukungan hook ditentukan oleh masing-masing aplikasi vendor (diverifikasi per 2026-11-26), sedangkan aturan kerja dan 43 skill berasal dari berkas Carik Vault. Pengaman otomatis memerlukan peristiwa yang didukung, kepercayaan aplikasi terhadap proyek, dan pengaman yang bisa dijalankan. Pastikan pemanggilan dan pemblokiran terbukti di sesi Anda. Python saja tidak cukup. Windows native hanya untuk teks meski ada Python. WSL adalah lingkungan terpisah.
 
 | Aplikasi / Harness | Cara Kerja & Pengaman | Status Pengujian |
 |---|---|---|
@@ -56,9 +56,9 @@ Seluruh 12 target aplikasi membaca `AGENTS.md` sebagai satu sumber aturan kerja 
 
 ## Catatan Skill Lokal dan Pembaruan Paket
 
-### Isolasi 40 Skill Lokal
+### Isolasi 43 Skill Lokal
 
-Seluruh 40 skill lokal di `.agents/skills/` disetel `"publish_user": false` pada `.agents/skills/manifest.json`. Pengaturan ini memastikan paket Carik Vault **tidak menimpa** koleksi skill global yang sudah ada di komputer Anda (seperti `~/.claude/skills/` atau `~/.agents/skills/`).
+Seluruh 43 skill lokal di `.agents/skills/` disetel `"publish_user": false` pada `.agents/skills/manifest.json`. Pengaturan ini memastikan paket Carik Vault **tidak menimpa** koleksi skill global yang sudah ada di komputer Anda (seperti `~/.claude/skills/` atau `~/.agents/skills/`).
 
 Pengguna CLI (`Claude Code`, `Codex`, atau `Antigravity CLI`) dapat memeriksa proyeksi skill proyek lewat perintah opsional berikut dari akar vault:
 

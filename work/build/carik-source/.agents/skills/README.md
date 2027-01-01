@@ -12,7 +12,7 @@ tags:
 
 # Carik Vault Local Skill Store
 
-`.agents/skills/` stores **40 portable local skills** (37 Python-free skills plus 3 optional local-tool/Python skills: `pdf-read`, `pdf-ocr`, and macOS Herdr `pane-management`) that travel with the vault folder to any computer or AI application with zero dependency on global installs.
+`.agents/skills/` stores **43 portable local skills** (40 Python-free skills plus 3 optional local-tool/Python skills: `pdf-read`, `pdf-ocr`, and macOS Herdr `pane-management`) that travel with the vault folder to any computer or AI application with zero dependency on global installs.
 
 ## Format Standard (`CARIK-SKILLS-FORMAT.md`)
 
@@ -20,9 +20,9 @@ Every skill in this directory follows **[CARIK-SKILLS-FORMAT.md](CARIK-SKILLS-FO
 
 To create a new custom skill for your workflow, use the `create-carik-skill` skill.
 
-## Roster of 40 Public Skills & 5 Quick Commands
+## Roster of 43 Public Skills & 5 Quick Commands
 
-- **Daily Lay-User Workflows (11):** `guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
+- **Daily Lay-User Workflows (14):** `guided-goal`, `browsing`, `split-task`, `notulen`, `remember`, `show-visual`, `discuss`, `create-presentation`, `task-dashboard`, `backup-drive`, `create-carik-skill`, `update-carik`, `owner-persona`, `harness-aware`.
 - **Knowledge Work (6):** `plain-language`, `restate-goal`, `catch-up`, `reframe-problem`, `sharpen-brief`, `test-premise`.
 - **Core Reasoning Levers (5):** `clarify`, `brave`, `confidence`, `recommend`, `simplify`.
 - **Integrity & Execution (4):** `anti-sycophancy`, `define-goal`, `debate`, `incident`.

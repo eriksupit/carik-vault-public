@@ -287,6 +287,24 @@
       "live_data": [],
       "publish_user": false
     },
+    "discuss": {
+      "category": "knowledge-work",
+      "generated": "universal",
+      "live_data": [],
+      "publish_user": false
+    },
+    "create-presentation": {
+      "category": "knowledge-work",
+      "generated": "universal",
+      "live_data": [],
+      "publish_user": false
+    },
+    "task-dashboard": {
+      "category": "knowledge-work",
+      "generated": "universal",
+      "live_data": [],
+      "publish_user": false
+    },
     "simplify": {
       "category": "behavior",
       "generated": "universal",

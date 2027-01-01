@@ -2,6 +2,77 @@ schema_version: 1
 domain: skills
 scope: sys
 entities:
+  - id: sys:skills:skill:discuss
+    kind: skill
+    name: discuss
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Explore alternatives together, capture reasoning from the first exchange and define the resulting goal.
+    triggers:
+      - mari kita bahas
+      - brainstorm together
+      - compare directions
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/discuss/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.discuss
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:create-presentation
+    kind: skill
+    name: create-presentation
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Turn sources and an optional visual reference into one portable offline HTML slide deck.
+    triggers:
+      - buat presentasi
+      - make slides
+      - prepare a slide deck
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/create-presentation/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.create-presentation
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
+  - id: sys:skills:skill:task-dashboard
+    kind: skill
+    name: task-dashboard
+    category: knowledge-work
+    profiles:
+      - factory
+      - app-build
+      - public
+    definition: Maintain an offline HTML view of an approved session goal, progress and re-planning.
+    triggers:
+      - tampilkan dasbor sesi
+      - show my session dashboard
+    provenance: agent_inference
+    review_status: "proposed"
+    anchors:
+      - path: .agents/skills/task-dashboard/SKILL.md
+        heading: Purpose
+        line_hint: 9
+      - path: .agents/skills/manifest.json
+        symbol: harness_owned.task-dashboard
+    approval_evidence: []
+    supersedes: []
+    superseded_by: null
   - id: sys:skills:skill:anti-sycophancy
     kind: skill
     name: anti-sycophancy

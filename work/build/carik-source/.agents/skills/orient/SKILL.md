@@ -16,7 +16,7 @@ Execute all 5 tasks strictly in order. The agent must never unilaterally skip Ta
 
 1. **Task 1 — Read the 10 core files internally (`core=verified`).**
    - Read in order without skipping or relying on memory: `SCOPE.md`, `README.md`, `WORKFLOW.md`, and `AGENTS.md` (plus `ATURAN-LOKAL.md` if present); `.agents/Memory.md`, `.agents/Context.md`, `.agents/Lessons.md`, and `.agents/Incidents.md` (open `.agents/memory/*.md` and active `.agents/incidents/*.md` only when relevant; never load `.agents/incidents/archive/`); `writing-style/prose-writing-style.md` and `raw-kb/SOURCES.md` (plus the highest-priority active pair in `handoff/` if resuming).
-   - Verify 9 governance points internally (do not dump them into chat; show `file:line` citations only if explicitly requested): (1) `AGENTS.md` as the single cross-app instruction source, (2) mandatory pre-work reading order, (3) **Daily Work Zone** vs **Support Zone**, (4) 5-folder spatial flow under `work/` (`inbox`, `concept`, `drafts`, `canon`, `archive`), (5) *File-Over-App* and *Progressive Enhancement*, (6) `raw-kb/SOURCES.md` provenance and PDF conversion rules, (7) roles of `.agents/{Context,Lessons,Memory,Incidents}.md`, (8) direct prose without option menus or validation questions, and (9) the 40 public skills under `CARIK-SKILLS-FORMAT.md`. If core files are unreadable, halt and report the blocker instead of logging completion.
+   - Verify 9 governance points internally (do not dump them into chat; show `file:line` citations only if explicitly requested): (1) `AGENTS.md` as the single cross-app instruction source, (2) mandatory pre-work reading order, (3) **Daily Work Zone** vs **Support Zone**, (4) 5-folder spatial flow under `work/` (`inbox`, `concept`, `drafts`, `canon`, `archive`), (5) *File-Over-App* and *Progressive Enhancement*, (6) `raw-kb/SOURCES.md` provenance and PDF conversion rules, (7) roles of `.agents/{Context,Lessons,Memory,Incidents}.md`, (8) direct prose without option menus or validation questions, and (9) the 43 public skills under `CARIK-SKILLS-FORMAT.md`. If core files are unreadable, halt and report the blocker instead of logging completion.
 2. **Task 2 — Host Detection & Environment Fit (`harness=fit-recorded|healed|detected-readonly|already-fit`).**
    - Open `.agents/skills/harness-aware/SKILL.md` directly (or invoke `harness-aware` when a Skill tool exists) and execute Steps 1–6 (load **only one** matching host card from `references/`).
    - Continue into the read-only 9-aspect inspection under `## Explicit fit` without writing any files yet.
@@ -32,7 +32,7 @@ Execute all 5 tasks strictly in order. The agent must never unilaterally skip Ta
    - Verify Tasks 1–4 all hold valid closed outcome enums. Append one concise entry at the bottom of `.agents/Context.md` (if absent, inform the owner before creating it):
      ```markdown
      ## [YYYY-MM-DD] Orientation completed
-     - First-contact orientation complete (10 core files, 40 public skills, 5-folder workflow); core=verified, harness=<status>(<host>), agent_identity=<status>, owner_persona=<status>.
+     - First-contact orientation complete (10 core files, 43 public skills, 5-folder workflow); core=verified, harness=<status>(<host>), agent_identity=<status>, owner_persona=<status>.
      ```
    - Log closed outcome enums only — never copy or paraphrase any `PERSONA-PEMILIK.md` content into `.agents/Context.md`. Read back the tail of `.agents/Context.md`, then greet the owner in 2–3 friendly sentences in the configured conversation language introducing the agent by name, confirming setup status, referencing `SCOPE.md` (or inviting the owner's first task if blank), and closing declaratively.
 
@@ -46,6 +46,6 @@ Execute all 5 tasks strictly in order. The agent must never unilaterally skip Ta
 
 ## Output & Verification
 
-1. All 10 core files read and verified internally (40 public skills, 5-folder workflow) and Tasks 2–4 completed with valid closed outcome enums (zero unapproved writes, zero persona leakage).
+1. All 10 core files read and verified internally (43 public skills, 5-folder workflow) and Tasks 2–4 completed with valid closed outcome enums (zero unapproved writes, zero persona leakage).
 2. `## [YYYY-MM-DD] Orientation completed` with the enum summary is verified cleanly at the bottom of `.agents/Context.md` by readback.
 3. Reply to the owner in 2–3 clear sentences in the configured conversation language referencing `SCOPE.md` with a declarative closer and zero technical audit wall.

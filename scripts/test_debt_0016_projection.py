@@ -212,7 +212,13 @@ class Projection(unittest.TestCase):
         self.assertEqual(data, output.read_bytes())
         with zipfile.ZipFile(output) as z, zipfile.ZipFile(ROOT / 'work/build/carik-vault-release.zip') as release:
             plugin_skills = {n.split('/')[1] for n in z.namelist() if n.startswith('skills/')}
-            self.assertEqual(len(plugin_skills), 40)
+            self.assertEqual(len(plugin_skills), 43)
+            self.assertEqual(plugin_skills, set(json.loads((ROOT / 'work/build/carik-manifest.json').read_bytes())['skills']))
+            for slug in ('discuss', 'create-presentation', 'task-dashboard'):
+                source = ROOT if slug == 'task-dashboard' else ROOT / 'work/build/carik-source'
+                member = f'skills/{slug}/SKILL.md'
+                self.assertEqual(z.read(member), (source / '.agents' / member).read_bytes())
+                self.assertEqual(z.read(member), release.read('carik-vault/.agents/' + member))
             self.assertIn('pane-management', plugin_skills)
             self.assertIn('subagents-management', plugin_skills)
             self.assertFalse(any(n.startswith('skills/pane-management/scripts/') for n in z.namelist()))

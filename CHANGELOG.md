@@ -18,6 +18,12 @@ This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored 
 
 ## [Unreleased]
 
+## [1.4.0] - 2027-01-01
+
+- `discuss` keeps approved discussion notes from the first exchange and turns conclusions into a goal for approval, without starting the work.
+- `create-presentation` turns an approved outline, visual brief and destination into one offline HTML slide deck with keyboard navigation and A4 landscape printing.
+- `task-dashboard` shows an approved session goal, evidence and plan changes on request. Reload the local page after updates. Changes to the plan still require approval.
+
 ## [1.3.2] - 2027-01-01
 
 - Clarify which operations require local tools. Text onboarding needs none. Native Windows remains text-only; WSL requires separate verification.

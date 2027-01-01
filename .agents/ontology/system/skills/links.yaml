@@ -2,6 +2,28 @@ schema_version: 1
 domain: skills
 scope: sys
 links:
+  - id: sys:skills:link:discuss-requires-scratchpad
+    from: sys:skills:skill:discuss
+    relation: requires
+    to: sys:skills:skill:scratchpad
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/discuss/SKILL.md"
+        heading: "Procedure"
+        line_hint: 16
+    approval_evidence: []
+  - id: sys:skills:link:discuss-requires-define-goal
+    from: sys:skills:skill:discuss
+    relation: requires
+    to: sys:skills:skill:define-goal
+    provenance: agent_inference
+    review_status: "proposed"
+    evidence:
+      - path: ".agents/skills/discuss/SKILL.md"
+        heading: "Procedure"
+        line_hint: 18
+    approval_evidence: []
   - id: sys:skills:link:pane-management-requires-os-sandbox-exec
     from: sys:skills:skill:pane-management
     relation: requires

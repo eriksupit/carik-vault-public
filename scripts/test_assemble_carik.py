@@ -215,12 +215,12 @@ class TestAssembleCarik(unittest.TestCase):
             for bad in FORBIDDEN_TOKENS:
                 self.assertNotIn(bad, rp, f"Forbidden artifact in work/build/carik/: {rp}")
 
-        # Verify exact 40 skills, 5 commands, 5 hooks, 3 scripts
+        # Verify exact 43 skills, 5 commands, 5 hooks, 3 scripts
         skills = sorted(
             d.name for d in (TARGET / ".agents/skills").iterdir()
             if d.is_dir() and (d / "SKILL.md").is_file()
         )
-        self.assertEqual(len(skills), 40)
+        self.assertEqual(len(skills), 43)
         self.assertIn("pane-management", skills)
         self.assertIn("subagents-management", skills)
         self.assertIn("harness-aware", skills)
@@ -329,10 +329,15 @@ class TestAssembleCarik(unittest.TestCase):
             z.extractall(tmp)
             vault = Path(tmp) / 'carik-vault'
             meta = json.loads((vault / '.agents/carik-release.json').read_bytes())
-            self.assertEqual(len(meta['upstream_skills']), 40)
+            self.assertEqual(len(meta['upstream_skills']), 43)
             self.assertFalse(any('zero-burden-python3' in n for n in z.namelist()))
             for name, digest in frozen.items():
-                self.assertEqual(hashlib.sha256((vault / '.agents' / name).read_bytes()).hexdigest(), digest, name)
+                data = (vault / '.agents' / name).read_bytes()
+                if name in ('commands/orient.md', 'skills/orient/SKILL.md'):
+                    self.assertEqual(data, (public / '.agents' / name).read_bytes())
+                    self.assertEqual(data.count(b'43 public skills'), 1 if name.startswith('commands/') else 3)
+                    data = data.replace(b'43 public skills', b'40 public skills')
+                self.assertEqual(hashlib.sha256(data).hexdigest(), digest, name)
             for name in ('README.md', 'AGENTS.md', 'MULAI-DARI-SINI.md', 'docs/01-CARA-KERJA-DAN-DIAGNOSIS.md',
                          'docs/02-PANDUAN-HARNESS-POPULER.md', 'docs/03-KATALOG-SKILL-VAULT.md'):
                 self.assertEqual((vault / name).read_bytes(), (public / name).read_bytes())
@@ -407,7 +412,7 @@ class TestAssembleCarik(unittest.TestCase):
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("CHECK project=40 ", res.stdout)
+        self.assertIn("CHECK project=43 ", res.stdout)
         self.assertIn("errors=0", res.stdout)
 
     def test_public_pretool_hook_runs_inside_assembled_package(self) -> None:
@@ -526,7 +531,7 @@ class TestAssembleCarik(unittest.TestCase):
                 self.assertEqual((TARGET / doc_path).read_bytes(), zf.read(f"carik-vault/{doc_path}"))
 
         # Verify public skill overrides are free of factory jargon and obsolete path references
-        for skill_name in ("orient", "backup-drive", "update-carik", "show-visual", "make-pdf", "scratchpad"):
+        for skill_name in ("orient", "backup-drive", "update-carik", "show-visual", "make-pdf", "scratchpad", "discuss", "create-presentation"):
             body = (TARGET / ".agents" / "skills" / skill_name / "SKILL.md").read_text(encoding="utf-8")
             for bad_ref in (
                 "work/review/",
@@ -541,6 +546,10 @@ class TestAssembleCarik(unittest.TestCase):
                 "sinkronkan dari pabrik",
             ):
                 self.assertNotIn(bad_ref, body, f"Forbidden token {bad_ref!r} in public skill {skill_name}")
+        for slug in ('discuss', 'create-presentation', 'task-dashboard'):
+            source = ROOT if slug == 'task-dashboard' else ROOT / 'work/build/carik-source'
+            member = f'skills/{slug}/SKILL.md'
+            self.assertEqual((TARGET / '.agents' / member).read_bytes(), (source / '.agents' / member).read_bytes())
 
     def _import_assembler(self):
         sys.path.insert(0, str(ROOT / "scripts"))
@@ -858,7 +867,7 @@ class TestAssembleCarik(unittest.TestCase):
 
     def test_route_a_member_delta_and_public_updater_pin(self) -> None:
         manifest = json.loads((ROOT / "work" / "build" / "carik-manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(manifest["skills"]), 40)
+        self.assertEqual(len(manifest["skills"]), 43)
         self.assertIn("subagents-management", manifest["skills"])
         self.assertIn("pane-management", manifest["skills"])
         self.assertNotIn("orca-bots", manifest["skills"])
@@ -920,8 +929,9 @@ class TestAssembleCarik(unittest.TestCase):
             names = zf.namelist()
             self.assertEqual(len(names), len(set(names)), "Rebuilt ZIP must contain no duplicate entries")
             skill_mds = [n for n in names if n.startswith("carik-vault/.agents/skills/") and n.endswith("/SKILL.md")]
-            self.assertEqual(len(skill_mds), 40)
+            self.assertEqual(len(skill_mds), 43)
             self.assertEqual({n.split('/')[3] for n in skill_mds}, set(manifest['skills']))
+            self.assertIsNone(zf.testzip())
             self.assertTrue(all(n.startswith('carik-vault/') for n in names))
             members = {n.removeprefix('carik-vault/'): hashlib.sha256(zf.read(n)).hexdigest() for n in names}
             added = '.agents/skills/harness-aware/references/subagent-brief-template.md'
@@ -939,6 +949,13 @@ class TestAssembleCarik(unittest.TestCase):
             release = '.agents/carik-release.json'
             meta = json.loads(zf.read('carik-vault/' + release))
             self.assertEqual(meta['upstream_skills'], sorted(manifest['skills']))
+            additions = set(('discuss', 'create-presentation', 'task-dashboard'))
+            for slug in additions:
+                folder = f'.agents/skills/{slug}/'
+                source = ROOT if slug == 'task-dashboard' else ROOT / 'work/build/carik-source'
+                self.assertEqual(members.pop(folder), hashlib.sha256(b'').hexdigest())
+                self.assertEqual(members.pop(folder + 'SKILL.md'),
+                                 hashlib.sha256((source / folder / 'SKILL.md').read_bytes()).hexdigest())
             self.assertEqual(meta['release_version'], manifest['release_version'])
             self.assertRegex(meta['release_digest'], r'^[0-9a-f]{64}$')
             self.assertEqual(set(meta['retired_skill_digests'].keys()), {'carik-guided-goal', 'goal'})
@@ -970,7 +987,7 @@ class TestAssembleCarik(unittest.TestCase):
                 for s in meta['upstream_skills']
             } | {'goal'}
             meta['upstream_skills'] = sorted(
-                restored_t0_skills - new_skills - {'pane-management', 'subagents-management'}
+                restored_t0_skills - additions - new_skills - {'pane-management', 'subagents-management'}
             )
             members[release] = hashlib.sha256((json.dumps(meta, indent=2) + '\n').encode()).hexdigest()
             # Controlled OQ2 promotion (DEBT-0011 Stage 2, release 0.9.11) intentionally adds sterile
@@ -1003,6 +1020,7 @@ class TestAssembleCarik(unittest.TestCase):
             )
             for yrel in expected_ont_yamls:
                 self.assertIn(yrel, members, yrel)
+                self.assertEqual(zf.read('carik-vault/' + yrel), (TARGET / yrel).read_bytes())
                 members.pop(yrel)
             self.assertEqual([], [n for n in members if n.startswith('.agents/ontology/')])
             # Incident self-healing (docs/design/2026-12-20-incident-self-healing-design.md) intentionally
@@ -1476,7 +1494,7 @@ class TestAssembleCarik(unittest.TestCase):
                 skill_recs = [r for r in recs if str(r.get("id", "")).startswith("sys:skills:skill:")]
                 active_skill_recs = [r for r in skill_recs if r.get("review_status") != "retired"]
                 retired_skill_recs = [r for r in skill_recs if r.get("review_status") == "retired"]
-                self.assertEqual(len(active_skill_recs), 40)
+                self.assertEqual(len(active_skill_recs), 43)
                 self.assertEqual(len(retired_skill_recs), 2)
 
                 gov_rules_doc = oc.parse_ontology_yaml(
@@ -1632,7 +1650,7 @@ class TestAssembleCarik(unittest.TestCase):
             [l for l in orient_lines if l.startswith("## ")],
             ["## Purpose", "## Procedure", "## Rules & Boundaries", "## Output & Verification"],
         )
-        self.assertIn("40 public skills", orient_text)
+        self.assertIn("43 public skills", orient_text)
         self.assertNotIn("32 public skills", orient_text)
         self.assertIn("10 core files", orient_text)
         self.assertNotIn("9 core files", orient_text)
