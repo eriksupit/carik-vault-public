@@ -574,7 +574,7 @@ entities:
     anchors:
       - path: ".agents/skills/harness-aware/SKILL.md"
         heading: "Stable record and rerun"
-        line_hint: 79
+        line_hint: 83
     approval_evidence: []
     supersedes: []
     superseded_by: null
