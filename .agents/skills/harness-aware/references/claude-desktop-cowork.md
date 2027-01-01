@@ -20,7 +20,7 @@ A connected folder grants file access, not project skill discovery. Read `.agent
 ## Official Capabilities & Carik Parity
 - **Local folder access:** Direct read/write inside owner-designated local folders (Cowork) or via local MCP filesystem extensions (`.mcpb`).
 - **Hooks:** `.claude/settings.json` CLI hooks are **not proven active** in Claude Cowork/Desktop. All safety, anti-prompt-injection, external-write permission, and `/incident` rules operate at the **text layer** (`AGENTS.md`, `.agents/Incidents.md`).
-- **Python / PDF tools:** Assume unavailable unless explicitly exposed; 31 text/memory skills run 100% Python-free.
+- **Python / PDF tools:** Assume no shell, Python or PDF tools until independently verified. Plugin discovery and Claude Code tab behavior prove neither execution nor hook enforcement here. Native Windows is text-only; assess WSL separately.
 - **Native subagents:** Not assumed available in standard Cowork GUI chats (never assume `Agent` or hook enforcement).
 - **Locally verified status:** Read, skill loading, and cross-harness continuity verified on macOS; hook execution not proven.
 

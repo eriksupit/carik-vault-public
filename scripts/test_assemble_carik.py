@@ -312,6 +312,51 @@ class TestAssembleCarik(unittest.TestCase):
         self.assertIn(".agents/skills/owner-persona/SKILL.md", agents_text)
         self.assertNotIn("If you use an online AI service", agents_text)
 
+    def test_proposal2_package(self):
+        self._run_assemble()
+        public = ROOT / 'work/build/carik-source'
+        skill = '.agents/skills/harness-aware/'
+        frozen = {
+            'commands/orient.md': 'c6c9ea8c241b01776b5a7b25df8711685d702cbfc079ce22abd3762d96f58c44',
+            'hooks/incident-gate.py': 'a6f3f9ab15e2b55c1e469ff99a2ce4c91fa953a235337856bdf8cabe6169d2c1',
+            'hooks/public-pretool.py': '5118289bc059b6e555fc51597b17fe36822eed370dc3b5fdae103a5c9e09ed48',
+            'hooks/vault-boundary-guard.py': '0b3727c33ccd6ceaad0890442659355d3bab74cf1c2b10cafcf68ab5bc544c29',
+            'skills/orient/SKILL.md': '4d6edfb80f84a541324732e58ae962a3d9dbd17479883234046ef322ce5add94',
+            'skills/update-carik/SKILL.md': '8f28d86c48ed44d98de209addfed907b2a871fbde0c74ddba90108119a4e0f03',
+            'skills/update-carik/scripts/update_carik.py': '994c280222cd498448fdb822c96cf952c5d8d18b7e19130705704b49b5e61f56',
+        }
+        with tempfile.TemporaryDirectory(dir=TARGET) as tmp, zipfile.ZipFile(ZIP_OUT) as z:
+            z.extractall(tmp)
+            vault = Path(tmp) / 'carik-vault'
+            meta = json.loads((vault / '.agents/carik-release.json').read_bytes())
+            self.assertEqual(len(meta['upstream_skills']), 40)
+            self.assertFalse(any('zero-burden-python3' in n for n in z.namelist()))
+            for name, digest in frozen.items():
+                self.assertEqual(hashlib.sha256((vault / '.agents' / name).read_bytes()).hexdigest(), digest, name)
+            for name in ('README.md', 'AGENTS.md', 'MULAI-DARI-SINI.md', 'docs/01-CARA-KERJA-DAN-DIAGNOSIS.md',
+                         'docs/02-PANDUAN-HARNESS-POPULER.md', 'docs/03-KATALOG-SKILL-VAULT.md'):
+                self.assertEqual((vault / name).read_bytes(), (public / name).read_bytes())
+                self.assertIn('Windows', (vault / name).read_text())
+            for name in ('.agents/hooks.json', '.claude/settings.json', '.codex/hooks.json'):
+                self.assertIn(name, meta['upstream_owned_paths'])
+                self.assertEqual((vault / name).read_bytes(), (public / name).read_bytes())
+                self.assertIn('|| os=unknown', (vault / name).read_text())
+                self.assertIn(' -B ', (vault / name).read_text())
+            plugin = Path(tmp) / 'plugin.zip'
+            subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--build-claude-plugin',
+                            str(plugin), '--skill-set', 'public'], cwd=ROOT, check=True)
+            with zipfile.ZipFile(plugin) as archive:
+                for suffix in ('SKILL.md', 'references/chatgpt-desktop.md', 'references/claude-desktop-cowork.md'):
+                    name = skill + suffix
+                    data = (ROOT / name).read_bytes()
+                    self.assertEqual((vault / name).read_bytes(), data)
+                    self.assertEqual(archive.read(name[len('.agents/'):]), data)
+                    if suffix == 'SKILL.md':
+                        self.assertIn(b'xcrun --no-cache', data)
+                        self.assertIn(b'WindowsApps', data)
+                    else:
+                        self.assertNotIn(b'31 ', data)
+
     def test_public_plugin_sterility(self) -> None:
         self._run_assemble()
         try:
@@ -1532,7 +1577,9 @@ class TestAssembleCarik(unittest.TestCase):
                     slug = str(rec["id"]).split(":")[-1]
                     shipped_desc = extract_desc(extracted / ".agents/skills" / slug / "SKILL.md")
                     factory_desc = extract_desc(ROOT / ".agents/skills" / slug / "SKILL.md")
-                    for trig in rec.get("triggers", []):
+                    triggers = rec.get("triggers", [])
+                    assert isinstance(triggers, list)
+                    for trig in triggers:
                         self.assertIn(trig, shipped_desc, f"Shipped trigger mismatch for {slug}: {trig!r}")
                         self.assertIn(trig, factory_desc, f"Factory trigger mismatch for {slug}: {trig!r}")
 

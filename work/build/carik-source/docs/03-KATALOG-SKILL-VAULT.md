@@ -14,7 +14,22 @@ tags:
 
 Cara memanggil skill bergantung pada aplikasi. Di Codex Desktop, ketik `$guided-goal` dan pilih **Project**. Di Claude Code Desktop, minta `harness-aware fit`, setujui salinan lokal setelah memeriksanya, lalu coba `/guided-goal` di sesi baru. Di Claude Cowork, pemilik dapat mengunggah ZIP plugin lewat **Plugins → Add → Upload plugin**. Di ChatGPT Work, gunakan Codex Desktop atau minta AI membaca `.agents/skills/guided-goal/SKILL.md` secara langsung. Lihat panduan aplikasi untuk langkah lengkap.
 
-Seluruh 40 skill di dalam `.agents/skills/` adalah panduan kerja terstruktur yang dibaca agen AI hanya saat relevan dengan permintaan Anda. Sebanyak 37 skill teks, ingatan, dan delegasi Tier 2 berjalan penuh tanpa Python maupun terminal, sedangkan 3 skill opsional (`pdf-read`, `pdf-ocr`, dan `pane-management` di macOS Herdr) membutuhkan `python3` dan alat lokal. Anda tidak perlu menghafal nama teknis skill. Cukup tulis kebutuhan Anda dalam Bahasa Indonesia sehari-hari, lalu agen memilih dan menjalankan prosedur skill yang sesuai.
+Carik menyediakan 40 skill. Pembagian 37 panduan berbasis teks dan 3 panduan yang memerlukan alat lokal (`pdf-read`, `pdf-ocr`, `pane-management`) hanya menggambarkan alur utama. Misalnya, Anda bisa memeriksa versi Carik lewat teks, tetapi perlu alat untuk membuat pratinjau pembaruan.
+
+## Syarat tiap kegiatan
+
+| Kegiatan | Yang perlu diperiksa sebelum mulai |
+| --- | --- |
+| Membuka vault, `/orient`, membaca, menulis dan melanjutkan sesi | Cukup akses berkas sesuai kegiatan. Tidak perlu Python, Git, terminal atau Obsidian. Di Windows native gunakan teks saja, sekalipun Python tersedia. Periksa WSL sebagai lingkungan terpisah. |
+| Delegasi | Tier 2 perlu persetujuan dan alat untuk memulai, memantau, mengarahkan serta menghentikan agen. Tanpa itu, jalankan peran bergiliran. Tier 1 perlu izin, macOS Herdr CLI, Python, `jq`, `sandbox-exec` dan pembatasan oleh Reference Monitor yang terbukti berjalan. |
+| Memeriksa versi | Baca `.agents/carik-release.json` dan `CHANGELOG.md` bila tersedia. ZIP v1.3.1 tidak memuat riwayat perubahan. Laporkan kekosongan itu atau gunakan catatan rilis dari pemilik. ZIP di `work/inbox/` hanya bahan masukan, seperti rilis GitHub yang diizinkan. |
+| Memperbarui | Bahkan pratinjau perlu lingkungan POSIX yang didukung, Python yang bisa dijalankan dan program pembaruan yang sudah diverifikasi keasliannya. Vault Git juga perlu Git yang berfungsi. Periksa sumber, versi, perubahan dan pengecualian. Terapkan hanya dengan persetujuan atas pratinjau itu, `--plan-digest` yang cocok dan cadangan. Jika syarat belum lengkap, laporkan versi dan tunda. Jangan menimpa vault secara manual. |
+| Membaca PDF | Daftarkan sumber dahulu. Perlu Python, hasil lulus `pdf_ingest.py doctor`, `pdf2md` yang berfungsi, `pdf-inspector` 0.1.8 yang diverifikasi lewat Cargo dan dukungan opsi CLI yang diperlukan. `pdftotext` dari Poppler hanya cadangan ekstraksi. |
+| OCR | Untuk `ocr_required` atau `partial_extraction`, minta izin. Perlu Python, pemeriksaan `doctor` OCR yang lulus, `pdftotext`, `pdftoppm`, Tesseract dan data bahasa yang sesuai. Laporkan alat yang kurang tanpa memasangnya. Jangan mengaku berhasil atau mengutip halaman yang belum dikonversi. |
+| `id-prose` | Tinjau manual dahulu. Alat Python bawaan Kelas B (`check_sentences.py --count`, `prose_language_lint.py --rules-only=<ban-list.txt>`, `fact_diff.py`) hanya membantu penilaian. Tinjauan manual tidak membuktikan hasil hitung mesin. |
+| Pengaman otomatis | Aplikasi harus mendukung peristiwa yang sesuai, memercayai proyek dan bisa menjalankan pengaman. Pastikan panggilan dan pemblokiran benar-benar terjadi. Python atau konfigurasi saja tidak cukup. Aturan teks tetap berlaku dan penolakan tidak boleh dilewati. |
+
+**Saat berpindah dari v1.3.1:** Hook lama bisa berjalan sebelum pemeriksaan. Mulai di sesi POSIX yang sudah dipastikan aman atau tetap di aplikasi teks tanpa hook. Bandingkan seluruh berkas `.agents/hooks.json`, `.claude/settings.json` dan `.codex/hooks.json` dengan rilis lama yang terverifikasi, meski Git bersih. Hentikan jika ada penyesuaian yang belum ditinjau, perubahan tertunda, tautan atau kepemilikan yang tidak jelas. Pembaruan mengganti berkas utuh. Berkas yang dilindungi lewat `.agents/update-protect.txt` dan dilewati belum berpindah. `fit` tidak mengganti perintah lama. Periksa cadangan dan isi berkas sesudahnya, muat ulang aplikasi dan uji pemblokiran. Nomor versi tidak membuktikan pengaman aktif.
 
 Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 
@@ -65,9 +80,9 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **Contoh kalimat pemicu:** `"Buat skill baru untuk membantu saya menyusun rekap pengeluaran bulanan."`
 
 ### 9. `update-carik` `[Berkala]`
-- **Fungsi:** Memperbarui berkas sistem bawaan Carik dari rilis publik resmi (GitHub publik atau subfolder ZIP di `work/inbox/`) lewat pratinjau dan cadangan otomatis tanpa menimpa catatan Anda.
+- **Fungsi:** Memeriksa versi lewat teks. Untuk pratinjau dan penerapan, ikuti syarat pembaruan di atas.
 - **Kapan dipakai:** Saat versi baru Carik Vault dirilis.
-- **Contoh kalimat pemicu:** `"Cek dan perbarui Carik dari repositori GitHub publik."` atau `"Perbarui Carik dari subfolder rilis baru di work/inbox/."`
+- **Contoh kalimat pemicu:** `"Periksa versi dan syarat pembaruan. Jika terpenuhi, tunjukkan pratinjau dan tunggu persetujuan saya."`
 
 ### 10. `owner-persona` `[Berkala]`
 - **Fungsi:** Membuat, mengubah, atau menghapus profil opsional `PERSONA-PEMILIK.md` di akar vault lewat wawancara satu pertanyaan per giliran dengan pagar privasi, batas ukuran 1 KiB, dan verifikasi `.gitignore` (100% bebas-Python).
@@ -164,7 +179,7 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 ## Kelompok 5: Bahasa Indonesia dan Format Terbuka (3 Skill)
 
 ### 27. `id-prose` `[Harian]`
-- **Fungsi:** Mengaudit dan merombak teks Bahasa Indonesia yang kaku, terasa seperti terjemahan Inggris, atau melanggar struktur S-P-O-K berdasarkan `writing-style/prose-writing-style.md`.
+- **Fungsi:** Meninjau secara manual dan merombak teks Bahasa Indonesia yang kaku, terasa seperti terjemahan Inggris, atau melanggar struktur S-P-O-K berdasarkan `writing-style/prose-writing-style.md`.
 - **Kapan dipakai:** Saat draf laporan, artikel, atau surat masih terasa kaku dan butuh bahasa Indonesia yang mengalir alami.
 - **Contoh kalimat pemicu:** `"Cek kalimat kaku dan bersihkan kalke pada draf ini agar bahasanya mengalir alami."`
 
@@ -181,12 +196,12 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 ## Kelompok 6: Media dan Dokumen (3 Skill)
 
 ### 30. `pdf-read` `[Berkala]`
-- **Fungsi:** Mendaftarkan berkas PDF di `raw-kb/` ke `raw-kb/SOURCES.md` dan mengonversinya menjadi turunan teks Markdown sebelum isinya dibaca atau dikutip. Skill ini wajib memakai `python3` dan alat ekstraksi PDF lokal (tidak memiliki jalur bebas-Python).
+- **Fungsi:** Mendaftarkan berkas PDF di `raw-kb/` ke `raw-kb/SOURCES.md` dan mengonversinya menjadi turunan teks Markdown sebelum isinya dibaca atau dikutip. Konversi hanya setelah `pdf_ingest.py doctor` lulus dan semua syarat PDF di atas terpenuhi.
 - **Kapan dipakai:** Setiap kali Anda menaruh berkas PDF berbasis teks baru di `raw-kb/user-provided/` pada lingkungan yang memiliki `python3` dan alat PDF lokal.
 - **Contoh kalimat pemicu:** `"Baca PDF yang baru saya taruh di raw-kb/user-provided/ lalu ubah ke Markdown."`
 
 ### 31. `pdf-ocr` `[Berkala]`
-- **Fungsi:** Mengekstrak teks dari berkas PDF hasil pindai (gambar) yang mengembalikan status `ocr_required` atau `partial_extraction` dari `pdf-read` menjadi turunan Markdown bersumber. Skill ini wajib memakai `python3` serta alat OCR lokal (Tesseract dan Poppler atas izin eksplisit Anda) dan tidak memiliki jalur bebas-Python.
+- **Fungsi:** Mengekstrak teks dari berkas PDF hasil pindai (gambar) yang mengembalikan status `ocr_required` atau `partial_extraction` dari `pdf-read` menjadi turunan Markdown bersumber. Ikuti syarat izin dan pemeriksaan alat OCR di atas.
 - **Kapan dipakai:** Ketika berkas PDF di `raw-kb/` ternyata hasil scan gambar sehingga ditolak `pdf-read` dengan status `ocr_required` atau `partial_extraction`.
 - **Contoh kalimat pemicu:** `"PDF ini hasil scan, tolong proses dengan OCR agar teksnya bisa dibaca."`
 
@@ -229,7 +244,7 @@ Jika beberapa cara gagal, periksa anggapan yang mendasari semuanya: “Kenapa ga
 - **Contoh kalimat pemicu:** `"Usulkan delegasi tim riset dan penyunting untuk memeriksa dokumen di raw-kb/ lalu menyusun draf di work/drafts/."`
 
 ### 40. `pane-management` `[Berkala]`
-- **Fungsi:** Menjalankan tim *peer-brain* terisolasi OS (`sandbox-exec`) di macOS Herdr CLI (`omp`, `pi`, `agy`) untuk audit dokumen atau tinjauan kritis berisiko tinggi pada vault non-Git (`git_delivery: "none"`) maupun Git, dengan batas tulis terpisah dan persetujuan eksplisit pemilik sebelum peluncuran. Skill ini bersifat *Progressive Enhancement* opsional di macOS Herdr (butuh `sandbox-exec`, `python3`, dan `jq`); di luar macOS Herdr, skill mengarahkan ke `subagents-management` atau turun jujur ke alur berurutan Tier 3.
+- **Fungsi:** Menjalankan tim *peer-brain* terisolasi OS (`sandbox-exec`) di macOS Herdr CLI (`omp`, `pi`, `agy`) untuk audit dokumen atau tinjauan kritis berisiko tinggi pada vault non-Git (`git_delivery: "none"`) maupun Git, dengan batas tulis terpisah dan persetujuan eksplisit pemilik sebelum peluncuran. Skill ini bersifat *Progressive Enhancement* opsional di macOS Herdr (butuh `sandbox-exec`, `python3`, `jq` dan Reference Monitor yang aktif); di luar macOS Herdr, skill mengarahkan ke `subagents-management` atau turun jujur ke alur berurutan Tier 3.
 - **Kapan dipakai:** Saat Anda memakai macOS Herdr CLI dan membutuhkan tinjauan independen berisolasi OS untuk proposal hibah, laporan penting, atau dokumen kebijakan.
 - **Contoh kalimat pemicu:** `"Siapkan pane untuk audit proposal di work/drafts/ terhadap sumber di raw-kb/."`
 
@@ -238,7 +253,7 @@ Jika beberapa cara gagal, periksa anggapan yang mendasari semuanya: “Kenapa ga
 Ketiga rangkaian berikut memadukan beberapa skill sekaligus untuk pekerjaan nyata yang paling sering ditemui.
 
 ### Playbook 1: Olah PDF -> Draf -> Laporan PDF A4
-1. Taruh berkas PDF rujukan di `raw-kb/user-provided/`, lalu kirim `"Baca PDF di raw-kb/user-provided/ dan rangkum poin pentingnya"` (`pdf-read`, atau `pdf-ocr` bila muncul status `ocr_required` atau `partial_extraction`). Langkah olah PDF lokal ini membutuhkan `python3` dan alat PDF lokal; di aplikasi GUI tanpa Python, salin teks relevan atau ekstrak PDF lebih dulu sebelum dimasukkan ke vault.
+1. Taruh berkas PDF rujukan di `raw-kb/user-provided/`, lalu kirim `"Baca PDF di raw-kb/user-provided/ dan rangkum poin pentingnya"` (`pdf-read`, atau `pdf-ocr` bila muncul status `ocr_required` atau `partial_extraction`). Langkah olah PDF lokal ini membutuhkan `python3` dan alat PDF lokal; jika pemeriksaan alat gagal, tunda konversi atau daftarkan transkrip dari pemilik sebagai sumber terpisah.
 2. Minta agen menyusun draf di `work/drafts/` berdasarkan rangkuman tersebut, lalu haluskan bahasanya dengan `"Cek kalimat kaku dan rapikan draf ini"` (`id-prose`).
 3. Setelah isi Anda setujui dan dipindah ke `work/canon/`, tutup dengan `"Buat laporan visual lalu jadikan PDF siap cetak A4"` (`show-visual` -> `make-pdf`).
 

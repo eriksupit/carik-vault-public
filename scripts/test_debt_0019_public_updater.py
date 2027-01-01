@@ -1,5 +1,6 @@
 """Exercise the released CLI and replay contract with both packaged standalone copies."""
 import hashlib
+import io
 import importlib.util
 import json
 import os
@@ -63,6 +64,14 @@ class Contract(unittest.TestCase):
             shutil.copyfile(ROOT/'.agents/ontology/README.md',cls.repo/'.agents/ontology/README.md')
         if (ROOT/'.agents/ontology/system').is_dir():
             shutil.copytree(ROOT/'.agents/ontology/system',cls.repo/'.agents/ontology/system',dirs_exist_ok=True)
+        for rel in ('README.md', 'MULAI-DARI-SINI.md', 'AGENTS.md', 'docs/01-CARA-KERJA-DAN-DIAGNOSIS.md',
+                    'docs/02-PANDUAN-HARNESS-POPULER.md', 'docs/03-KATALOG-SKILL-VAULT.md',
+                    '.agents/hooks.json', '.claude/settings.json', '.codex/hooks.json'):
+            path = Path(BUILD) / 'carik-source' / rel
+            shutil.copyfile(ROOT / path, cls.repo / path)
+        for rel in ('SKILL.md', 'references/chatgpt-desktop.md', 'references/claude-desktop-cowork.md'):
+            path = Path('.agents/skills/harness-aware') / rel
+            shutil.copyfile(ROOT / path, cls.repo / path)
         run(cls.repo,sys.executable,'-B','scripts/assemble_carik.py')
         run(cls.repo,sys.executable,'-B','scripts/sync-skills.py','--build-claude-plugin',BUILD+release.PLUGIN,'--skill-set','public')
         cls.mods = [load(ROOT/UPDATER)]
@@ -78,6 +87,60 @@ class Contract(unittest.TestCase):
         cls.public = cls.repo/BUILD/'carik'
         cls.child = cls.base/'app'
         run(cls.repo,sys.executable,'-B','scripts/spawn_vault.py','--target',str(cls.child),'--allow-external','--profile','app-build')
+
+    def test_proposal2_migration(self):
+        old = run(ROOT, 'git', 'show', '8c91d75:' + BUILD + release.VAULT).stdout
+        self.assertEqual(hashlib.sha256(old).hexdigest(), '117a5becc7c883b0f3f932d8fb4ac9ed734df485af98d824b8ef78b6eddd1d69')
+        incoming = read(self.public / META)
+        self.assertEqual(incoming['release_version'], '1.3.2')
+        hooks = ('.agents/hooks.json', '.claude/settings.json', '.codex/hooks.json')
+        fit = (self.public / '.agents/skills/harness-aware/SKILL.md').read_text()
+        self.assertIn('Legacy or customized commands are present', fit)
+        self.assertIn('never rewrite or duplicate', fit)
+        runtimes = [sys.executable]
+        if os.environ.get('P2_PY39'):
+            runtimes.append(os.environ['P2_PY39'])
+            self.assertEqual(run(ROOT, runtimes[-1], '-V').stdout.strip(), b'Python 3.9.6')
+        for py in runtimes:
+            for mod in self.mods:
+                for protected in (False, True):
+                    with self.subTest(py=py, updater=mod.__file__, protected=protected), tempfile.TemporaryDirectory(dir=self.base) as tmp:
+                        with zipfile.ZipFile(io.BytesIO(old)) as archive:
+                            archive.extractall(tmp)
+                        child = Path(tmp) / 'carik-vault'
+                        note = child / 'work/inbox/keep.md'
+                        note.write_text('participant')
+                        if protected:
+                            (child / '.agents/update-protect.txt').write_text(hooks[0] + '\n')
+                        before = {p: (child / p).read_bytes() for p in (*hooks, META)}
+                        args = [py, '-B', mod.__file__, '--target', str(child), '--source', str(self.repo / BUILD / release.VAULT)]
+                        preview = json.loads(run(ROOT, *args).stdout)
+                        self.assertEqual((preview['status'], preview['prior_version'], preview['incoming_version']), ('dry-run', '1.3.1', '1.3.2'))
+                        self.assertEqual(preview['release_digest'], incoming['release_digest'])
+                        eligible = hooks[1:] if protected else hooks
+                        self.assertEqual(hooks[0] in preview['protected_skips'], protected)
+                        self.assertTrue(set(eligible) <= {a['path'] for a in preview['planned_actions']})
+                        stale = subprocess.run(args + ['--apply', '--plan-digest', '0'*64], capture_output=True)
+                        self.assertEqual(json.loads(stale.stdout)['reason'], 'plan-drift-rejected')
+                        self.assertEqual(before, {p: (child / p).read_bytes() for p in before})
+                        digest = json.loads(run(ROOT, *args).stdout)['plan_digest']
+                        self.assertEqual(digest, preview['plan_digest'])
+                        result = json.loads(run(ROOT, *args, '--apply', '--plan-digest', digest).stdout)
+                        self.assertEqual((result['status'], result['post_version']), ('applied', '1.3.2'))
+                        backup = child / result['backup_dir']
+                        for p in ('added.txt', 'replaced.json'):
+                            self.assertTrue((backup / p).is_file())
+                        for p in eligible:
+                            self.assertEqual((backup / p).read_bytes(), before[p])
+                            self.assertEqual((child / p).read_bytes(), (self.public / p).read_bytes())
+                        self.assertEqual(note.read_text(), 'participant')
+                        if protected:
+                            self.assertEqual((child / hooks[0]).read_bytes(), before[hooks[0]])
+                        repeat = json.loads(run(ROOT, *args).stdout)
+                        self.assertFalse(set(hooks) & {a['path'] for a in repeat['planned_actions']})
+                        if not protected and mod is self.mods[1]:
+                            subprocess.run([py, '-B', '.agents/hooks/test_public_pretool.py', '-k', 'proposal2_live'],
+                                           cwd=ROOT, env=dict(os.environ, P2_CHILD=str(child)), check=True)
 
     def fixture(self,module,app=False):
         tmp = tempfile.TemporaryDirectory(dir=self.base)

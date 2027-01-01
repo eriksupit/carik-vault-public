@@ -12,7 +12,7 @@ tags:
 
 # Carik Vault
 
-**Carik Vault** adalah templat ruang kerja pengetahuan berbasis berkas teks terbuka (*File-Over-App*) dengan prinsip **Progressive Enhancement**. Sebanyak 37 skill teks, ingatan, dan delegasi Tier 2 berjalan penuh lewat berkas Markdown di aplikasi GUI tanpa Python maupun terminal. Tiga skill opsional berdaya-alat lokal (`pdf-read`, `pdf-ocr`, dan `pane-management` di macOS Herdr) serta pengaman fisik batas folder vault membutuhkan `python3` dan alat lokal pada lingkungan yang mendukungnya.
+**Carik Vault** adalah templat ruang kerja pengetahuan berbasis berkas teks terbuka (*File-Over-App*) dengan prinsip **Progressive Enhancement**. Untuk membuka vault, menjalankan `/orient`, menulis dan melanjutkan sesi, cukup akses berkas tanpa Python, Git, terminal atau Obsidian. Dari 40 skill, 37 berangkat dari teks dan 3 memerlukan alat lokal untuk alur utama. Periksa [syarat tiap kegiatan](docs/03-KATALOG-SKILL-VAULT.md#syarat-tiap-kegiatan) sebelum memakai alat.
 
 **Fungsi Carik.** Carik punya dua fungsi:
 
@@ -35,16 +35,16 @@ Struktur paket dibagi menjadi dua zona yang seragam di seluruh dokumentasi (`MUL
 
 ## Status Kompatibilitas 12 Harness
 
-Seluruh 12 target aplikasi membaca `AGENTS.md` sebagai satu sumber aturan kerja bersama. Perilaku akses folder, antarmuka, dan dukungan hook ditentukan oleh masing-masing aplikasi vendor (diverifikasi per 2026-11-26), sedangkan aturan kerja dan 40 skill berasal dari berkas Carik Vault. Status dukungan dan pengujian saat ini tercatat secara jujur pada tabel berikut.
+Seluruh 12 target aplikasi membaca `AGENTS.md` sebagai satu sumber aturan kerja bersama. Perilaku akses folder, antarmuka, dan dukungan hook ditentukan oleh masing-masing aplikasi vendor (diverifikasi per 2026-11-26), sedangkan aturan kerja dan 40 skill berasal dari berkas Carik Vault. Pengaman otomatis memerlukan peristiwa yang didukung, kepercayaan aplikasi terhadap proyek, dan pengaman yang bisa dijalankan. Pastikan pemanggilan dan pemblokiran terbukti di sesi Anda. Python saja tidak cukup. Windows native hanya untuk teks meski ada Python. WSL adalah lingkungan terpisah.
 
 | Aplikasi / Harness | Cara Kerja & Pengaman | Status Pengujian |
 |---|---|---|
 | **ChatGPT Desktop (macOS dan Windows)** | Akses folder lokal hanya tersedia di aplikasi ChatGPT Desktop (versi web di browser tidak dapat membuka folder lokal, per 2026-11-26); berjalan lewat lapisan teks Markdown | Belum diuji perangkat secara terpisah (verifikasi lewat Tes Koneksi 10 Detik) |
 | **Claude Cowork (Desktop)** | Berjalan lewat lapisan teks Markdown; hook `.claude/settings.json` tidak terbukti aktif di Cowork (berbeda dari Claude Code CLI) | Teruji baca, baca skill, dan lintas harness di macOS; uji tulis berkas baru belum diuji terpisah |
-| **Antigravity App** | Berjalan lewat lapisan teks Markdown dan mendukung pengaman otomatis `.agents/hooks.json` saat `python3` tersedia | Teruji di macOS; Linux dan WSL belum diuji perangkat penuh; Windows native berjalan lewat lapisan teks |
-| **Antigravity CLI (`agy`)** | Mendukung lapisan teks dan pengaman fisik otomatis saat `python3` tersedia | Teruji di macOS; Linux dan WSL belum diuji perangkat penuh; Windows native berjalan lewat lapisan teks |
-| **Claude Code** | Mendukung lapisan teks dan pengaman fisik otomatis saat `python3` tersedia | Teruji di macOS; Linux dan WSL belum diuji perangkat penuh; Windows native berjalan lewat lapisan teks |
-| **Codex** | Mendukung lapisan teks dan pengaman fisik otomatis saat `python3` tersedia | Teruji di macOS; Linux dan WSL belum diuji perangkat penuh; Windows native berjalan lewat lapisan teks |
+| **Antigravity App** | Teks dan hook `.agents/hooks.json` jika terbukti aktif | Teruji di macOS; Linux dan WSL belum diuji perangkat penuh; Windows native berjalan lewat lapisan teks |
+| **Antigravity CLI (`agy`)** | Teks dan hook jika terbukti aktif | Teruji di macOS; Linux dan WSL belum diuji perangkat penuh; Windows native berjalan lewat lapisan teks |
+| **Claude Code** | Teks dan hook jika terbukti aktif | Teruji di macOS; Linux dan WSL belum diuji perangkat penuh; Windows native berjalan lewat lapisan teks |
+| **Codex** | Teks dan hook jika terbukti aktif | Teruji di macOS; Linux dan WSL belum diuji perangkat penuh; Windows native berjalan lewat lapisan teks |
 | **OhMyPi/Pi (`omp`)** | Berjalan lewat lapisan teks Markdown tanpa adapter hook bawaan | Berjalan lewat lapisan teks |
 | **Cursor** | Memakai `AGENTS.md` sebagai sumber aturan bersama | Belum diuji perangkat secara penuh |
 | **Windsurf** | Memakai `AGENTS.md` sebagai sumber aturan bersama | Belum diuji perangkat secara penuh |
@@ -70,9 +70,8 @@ Pengguna aplikasi GUI dapat melewati langkah pemeriksaan CLI ini.
 
 ### Cara Memperbarui Carik Vault
 
-Pembaruan sistem dilakukan lewat skill `update-carik` dengan dua jalur:
+Baca versi di `.agents/carik-release.json` dan `CHANGELOG.md` jika ada. ZIP v1.3.1 tidak memuat berkas itu. Gunakan catatan rilis dari pemilik atau laporkan jika tidak tersedia.
 
-- **Pengguna CLI yang terhubung internet:** ambil rilis terbaru langsung dari repositori GitHub publik `eriksupit/carik-vault-public` tanpa perlu login.
-- **Pengguna aplikasi GUI atau offline:** unduh lalu ekstrak berkas `carik-vault-release.zip` ke dalam subfolder di `work/inbox/` (misalnya `work/inbox/carik-vault/`), lalu minta agen memperbarui Carik dari subfolder tersebut.
+Sumber bisa berupa rilis GitHub `eriksupit/carik-vault-public` dengan izin akses jaringan atau ZIP lokal di `work/inbox/`. Keduanya hanya masukan. Pratinjau `update-carik` memerlukan Python dan program pembaruan terverifikasi di POSIX yang didukung. Vault Git perlu Git yang berfungsi. Tanpa itu, tunda pembaruan. Jangan menimpa vault secara manual.
 
-Skill `update-carik` selalu menampilkan pratinjau perubahan sebelum menulis dan mencadangkan berkas sistem lama ke `work/archive/`. Catatan kerja, bahan di `raw-kb/`, `SCOPE.md`, `ATURAN-LOKAL.md`, gaya tulis di `writing-style/`, pemeriksaan insiden di `.agents/hooks/checks/`, persetujuan di `.agents/approvals/`, ingatan sesi, dan skill buatan Anda sendiri tetap utuh dan tidak ditimpa.
+Tinjau perubahan seluruh berkas konfigurasi, termasuk penyesuaian lokal. Terapkan hanya setelah Anda menyetujui pratinjau, ringkasan digital rencana cocok dan berkas lama dicadangkan ke `work/archive/`. Periksa hook yang dilewati dan uji ulang setelah memuat ulang aplikasi. Catatan kerja, bahan di `raw-kb/`, `SCOPE.md`, `ATURAN-LOKAL.md`, gaya tulis di `writing-style/`, pemeriksaan insiden di `.agents/hooks/checks/`, persetujuan di `.agents/approvals/`, ingatan sesi, dan skill buatan Anda sendiri tetap utuh dan tidak ditimpa.

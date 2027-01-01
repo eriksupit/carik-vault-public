@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from typing import Mapping
 
 REPO_HOOKS = Path(__file__).resolve().parent
 HOOK_FILES = (
@@ -52,7 +54,7 @@ class TestPublicPretool(unittest.TestCase):
     def _run(
         self,
         payload: dict | bytes,
-        env_overrides: dict[str, str | None] | None = None,
+        env_overrides: Mapping[str, str | None] | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
         raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
         env = os.environ.copy()
@@ -520,6 +522,7 @@ class TestPublicPretool(unittest.TestCase):
         import importlib.util
 
         spec = importlib.util.spec_from_file_location("public_pretool_timeout", self.entrypoint)
+        assert spec and spec.loader
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
 
@@ -535,24 +538,128 @@ class TestPublicPretool(unittest.TestCase):
         self.assertEqual(res.returncode, 2)
         self.assertIn("fails closed", res.stderr)
 
-    def test_shell_launcher_fail_open_without_python3(self) -> None:
-        cmd = (
-            'command -v python3 >/dev/null 2>&1 || exit 0; '
-            'for H in .agents/hooks/public-pretool.py hooks/public-pretool.py; '
-            'do [ -f "$H" ] && exec python3 "$H"; done; exit 0'
-        )
-        env = os.environ.copy()
-        env["PATH"] = "/nonexistent"
-        res = subprocess.run(
-            ["/bin/sh", "-c", cmd],
-            input=b"{}",
-            capture_output=True,
-            cwd=self.tmp,
-            env=env,
-            timeout=10,
-            check=False,
-        )
-        self.assertEqual(res.returncode, 0)
+    def launchers(self, root):
+        for path, key, host in ((".agents/hooks.json", "vault-governance", "antigravity"),
+                                (".claude/settings.json", "hooks", "claude-code"),
+                                (".codex/hooks.json", "hooks", "codex")):
+            cmd = json.loads((root / path).read_bytes())[key]["PreToolUse"][0]["hooks"][0]["command"]
+            yield host, cmd
+
+    def test_proposal2_launchers(self):
+        root = self.tmp / "test vault"
+        shutil.copytree(self.tmp / ".agents", root / ".agents")
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        def stub(name, body):
+            p = tools / name
+            p.write_text('#!/bin/sh\n' + body + '\n')
+            p.chmod(0o755)
+            return p
+
+        stub('uname', 'echo "$OS"')
+        log = tools / 'calls'
+        stub('xcode-select', 'echo select >> "$LOG"; exit "$SELECT"')
+        stub('xcrun', 'echo find >> "$LOG"; echo "$FOUND"; exit "$FIND"')
+        shim = stub('python3', 'echo shim >&2; exit 99')
+        real = stub('resolved', 'echo "$#:$1:$2:$3"; /bin/cat; echo deny >&2; exit 2')
+        (tools / 'blocked').touch()
+        for name in ('alias', 'linked', 'other bin'):
+            (tools / name).mkdir()
+        (tools / 'alias/python3').symlink_to(shim)
+        os.link(shim, tools / 'linked/python3')
+        other = tools / 'other bin'
+        (other / 'python3').symlink_to(real)
+        normalized = set()
+        for host, cmd in self.launchers(REPO_HOOKS.parents[1] / 'work/build/carik-source'):
+            self.assertTrue(cmd.endswith('exec "$P" -B "$H" --runtime=' + host))
+            self.assertIn('|| os=unknown', cmd)
+            normalized.add(cmd[:-len(host)])
+            subprocess.run(['/bin/sh', '-n', '-c', cmd], check=True)
+            script = cmd.replace('/usr/bin/', str(tools) + '/').replace('|| /bin/uname', '|| /missing/uname')
+            for cwd in (root, root / '.agents'):
+                def check(path, trace='', dispatch=False, *, found=real, select=0, find=0, os_name='Darwin', where=cwd):
+                    log.write_text('')
+                    env = dict(PATH=str(path), OS=os_name, SELECT=str(select), FIND=str(find), FOUND=str(found), LOG=str(log))
+                    shell = script if os_name else script.replace(str(tools / 'uname'), '/missing/uname')
+                    out = subprocess.run(['/bin/sh', '-c', shell], cwd=where, env=env, input='payload',
+                                         capture_output=True, text=True, timeout=10)
+                    h = self.entrypoint.relative_to(self.tmp) if cwd == root else Path('hooks/public-pretool.py')
+                    expected = (2, f'3:-B:{h}:--runtime={host}\npayload', 'deny\n') if dispatch else (0, '', '')
+                    self.assertEqual(log.read_text(), trace, env)
+                    self.assertEqual((out.returncode, out.stdout, out.stderr), expected, env)
+
+                check(other, where=tools)
+                check(':.:' + str(tools / '*'))
+                check('/nonexistent', os_name='')
+                check(other, dispatch=True, os_name='')
+                check(tools, 'select\n', select=1)
+                check(tools, 'select\nfind\n', find=1)
+                for bad in (Path('relative'), tools / 'missing', tools / 'blocked', shim, tools / 'linked/python3'):
+                    check(tools, 'select\nfind\n', found=bad)
+                for apple in (tools, tools / 'alias', tools / 'linked'):
+                    check(apple, 'select\nfind\n', True)
+                    check(f'{apple}:{other}', dispatch=True)
+                    check(f'{other}:{apple}', dispatch=True)
+                shim.unlink()
+                shim.symlink_to(real)
+                check(tools, dispatch=True, os_name='Linux')
+                shim.unlink()
+                os.link(tools / 'linked/python3', shim)
+        self.assertEqual(len(normalized), 1)
+
+    def test_proposal2_live(self):
+        build = REPO_HOOKS.parents[1] / 'work/build'
+        child = os.environ.get('P2_CHILD')
+        root = self.tmp / 'live-vault'
+        if child:
+            shutil.copytree(child, root, symlinks=True)
+        else:
+            with zipfile.ZipFile(build / 'carik-vault-release.zip') as archive:
+                archive.extractall(self.tmp)
+            (self.tmp / 'carik-vault').rename(root)
+        incident = root / '.agents/incidents/INC-0001-cmd.md'
+        incident.write_text("---\nid: INC-0001\nstatus: active\ntrigger_class: pre_tool_command\nactivation_predicate:\n  token: 'FORBIDDEN_CMD_99'\n---\n")
+        env = dict(os.environ, PATH=str(Path(sys.executable).parent), CLAUDE_PROJECT_DIR=str(root))
+        for key in ('PYTHONDONTWRITEBYTECODE', 'PYTHONPYCACHEPREFIX'):
+            env.pop(key, None)
+        def caches(folder):
+            return set(folder.rglob('*.pyc')) | set(folder.rglob('__pycache__'))
+
+        hook = root / '.agents/hooks/public-pretool.py'
+        control = shutil.copytree(root, self.tmp / 'positive control')
+        before = caches(control)
+        bash = {'tool_name': 'Bash', 'tool_input': {'command': 'echo FORBIDDEN_CMD_99'}}
+        res = subprocess.run([sys.executable, str(control / hook.relative_to(root)), '--runtime=codex'],
+                             input=json.dumps(bash).encode(), cwd=control, capture_output=True,
+                             env=dict(env, CLAUDE_PROJECT_DIR=str(control)), timeout=45)
+        self.assertEqual(res.returncode, 2, res.stderr)
+        if sys.version_info[:2] == (3, 14):
+            self.assertTrue(caches(control) - before)
+        for host, cmd in self.launchers(root if child else build / 'carik-source'):
+            def write(path):
+                if host == 'antigravity':
+                    return {'toolCall': {'name': 'write_to_file', 'args': {'TargetFile': str(path), 'CodeContent': 'ok'}}}
+                return {'tool_name': 'Write', 'tool_input': {'file_path': str(path), 'content': 'ok'}}
+            event = {'toolCall': {'name': 'run_command', 'args': {'CommandLine': 'echo FORBIDDEN_CMD_99'}}} if host == 'antigravity' else bash
+            for cwd in (root, root / '.agents'):
+                for payload, status in ((event, 2), (write(root / 'work/test.md'), 0),
+                                        (write(root / '.agents/allow-external'), 2),
+                                        (write(Path.home() / '.ssh/id_ed25519'), 2),
+                                        (write(Path.home() / 'carik-proposal2-outside.md'), 0 if host == 'claude-code' else 2)):
+                    with self.subTest(host=host, cwd=cwd.name, payload=payload):
+                        before = caches(root)
+                        def invoke(args):
+                            r = subprocess.run(args, input=json.dumps(payload).encode(), cwd=cwd, env=env,
+                                               capture_output=True, timeout=45)
+                            return r.returncode, r.stdout, r.stderr
+                        actual = invoke(['/bin/sh', '-c', cmd])
+                        self.assertEqual(caches(root), before)
+                        self.assertEqual(actual, invoke([sys.executable, '-B', str(hook), '--runtime='+host]))
+                        self.assertEqual(actual[0], status, actual)
+                        if payload == event:
+                            self.assertIn(b'[INC-0001]', actual[2])
+                        if status == 0 and host == 'claude-code' and 'outside.md' in str(payload):
+                            self.assertEqual(json.loads(actual[1])['hookSpecificOutput']['permissionDecision'], 'ask')
 
     def test_antigravity_launcher_with_cwd_dot_agents(self) -> None:
         """Regression test for P10 live bug: Antigravity App runs hooks with cwd=<root>/.agents (no .git)."""
@@ -1361,6 +1468,7 @@ class TestPublicPretool(unittest.TestCase):
     def test_sensitive_hint_line_matches_guard_constant(self) -> None:
         def _load(name: str, file_name: str):
             spec = importlib.util.spec_from_file_location(name, REPO_HOOKS / file_name)
+            assert spec and spec.loader
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             return mod
@@ -1561,6 +1669,7 @@ class TestPublicPretool(unittest.TestCase):
         from unittest import mock
 
         spec = importlib.util.spec_from_file_location("ppt_d30_err", REPO_HOOKS / "public-pretool.py")
+        assert spec and spec.loader
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
 
