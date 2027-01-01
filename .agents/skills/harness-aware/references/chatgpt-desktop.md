@@ -20,7 +20,7 @@ ChatGPT Work's observed `$` picker did not show Project skills. Skill Installer 
 ## Official Capabilities & Carik Parity
 - **Local folder access:** Supported only in the Desktop app after owner folder permission; web/mobile require manual uploads or cloud connectors.
 - **Hooks:** **None** in either standard ChatGPT Desktop or ChatGPT Work. All Carik safety boundaries (anti-prompt-injection, external-write permission, `PERSONA-PEMILIK.md`, `/incident`) operate strictly at the **Markdown text layer**.
-- **Python / PDF tools:** Not guaranteed; 31 Carik text/memory skills run 100% Python-free.
+- **Python / PDF tools:** Use text by default. Verify shell, Python and PDF tools separately. Python provides no hook runner in Desktop or Work. Collaboration lifecycle tools do not establish enforcement. Native Windows is text-only; assess WSL separately.
 - **Native subagents:** Unavailable in standard ChatGPT Desktop chats. Available in ChatGPT Work **only** when the full `collaboration` surface is verified live (`write_envelope = advisory`, `enforcement_achieved = honor`, single active writer on shared state).
 - **Locally verified status:** Not yet device-verified in full (verify via 10-second connection test in `MULAI-DARI-SINI.md`).
 

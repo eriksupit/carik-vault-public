@@ -18,6 +18,12 @@ This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored 
 
 ## [Unreleased]
 
+## [1.3.2] - 2027-01-01
+
+- Clarify which operations require local tools. Text onboarding needs none. Native Windows remains text-only; WSL requires separate verification.
+- Public Antigravity, Claude Code and Codex hooks skip unresolved Apple Python shims on detected macOS and suppress bytecode writes. Shared `harness-aware fit` distinguishes tool evidence from observed enforcement without provisioning software.
+- Existing vaults retain old launchers until updated. Old hooks can run before fit. Use a verified safe POSIX session, review whole-file changes against the prior release and approve only the matching updater preview with backup. Fit never replaces existing commands. Check skipped or customized settings separately, reload and verify protection.
+
 ## [1.3.1] - 2027-01-01
 
 - **Baseline:** `main` @ `d7234d9` (`1.3.0`, unified goal skills and Adaptive TODO).

@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v python3 >/dev/null 2>&1 || exit 0; for H in .agents/hooks/public-pretool.py hooks/public-pretool.py; do [ -f \"$H\" ] && exec python3 \"$H\" --runtime=codex; done; exit 0"
+            "command": "H=.agents/hooks/public-pretool.py\n[ -f \"$H\" ] || H=hooks/public-pretool.py\n[ -f \"$H\" ] || exit 0\nos=$(/usr/bin/uname -s 2>/dev/null || /bin/uname -s 2>/dev/null) || os=unknown\nrest=${PATH-}:\napple=no\nP=\nwhile [ -n \"$rest\" ]; do\n  d=${rest%%:*}\n  rest=${rest#*:}\n  case \"$d\" in /*) ;; *) continue ;; esac\n  p=$d/python3\n  [ -f \"$p\" ] && [ -x \"$p\" ] || continue\n  if [ \"$os\" = Darwin ] && [ \"$p\" -ef /usr/bin/python3 ]; then\n    apple=yes\n    continue\n  fi\n  P=$p\n  break\ndone\nif [ -z \"$P\" ] && [ \"$apple\" = yes ]; then\n  /usr/bin/xcode-select -p </dev/null >/dev/null 2>&1 || exit 0\n  P=$(/usr/bin/xcrun --no-cache --find python3 </dev/null 2>/dev/null) || exit 0\n  case \"$P\" in /*) ;; *) exit 0 ;; esac\n  [ -f \"$P\" ] && [ -x \"$P\" ] || exit 0\n  [ \"$P\" -ef /usr/bin/python3 ] && exit 0\nfi\n[ -n \"$P\" ] || exit 0\nexec \"$P\" -B \"$H\" --runtime=codex"
           }
         ]
       }

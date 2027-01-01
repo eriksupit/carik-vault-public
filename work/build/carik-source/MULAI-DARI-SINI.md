@@ -50,7 +50,7 @@ Seluruh isi vault terbagi ke dalam dua zona supaya Anda tidak bingung saat membu
 
 ## 2. Cara Membuka Vault di Aplikasi AI
 
-Anda tidak perlu memasang Python, terminal, atau aplikasi Obsidian untuk menjalankan 37 skill teks, ingatan, dan delegasi Tier 2. Python atau alat lokal baru dibutuhkan untuk 3 skill opsional (`pdf-read`, `pdf-ocr`, dan `pane-management` di macOS Herdr) serta pengaman hook fisik opsional. Pilih aplikasi AI yang mendukung akses folder lokal, hubungkan folder vault ini sebagai ruang kerja, lalu kirim kalimat pembuka berikut:
+Untuk mulai menulis dan melanjutkan sesi, Anda tidak perlu Python, Git, terminal atau Obsidian. Di Windows native gunakan teks saja, meski Python tersedia. WSL perlu diperiksa terpisah. Akses folder tidak membuktikan pengaman otomatis aktif. Lihat [syarat tiap kegiatan](docs/03-KATALOG-SKILL-VAULT.md#syarat-tiap-kegiatan). Pilih aplikasi AI yang mendukung akses folder lokal, hubungkan folder vault ini sebagai ruang kerja, lalu kirim kalimat pembuka berikut:
 
 > "Baca AGENTS.md lalu jalankan /orient untuk menyiapkan vault baru ini."
 
@@ -89,11 +89,11 @@ Cukup ketik perintah dalam Bahasa Indonesia biasa. Agen akan membaca skill yang 
 3. **Pecah tugas rumit:** `"Pecah jadi langkah semua pekerjaan ini, lalu urutkan dari yang paling penting."`
 4. **Buat notulen rapat:** `"Buat notulen dari catatan diskusi ini, pisahkan tegas keputusan final dan usulan yang masih pending."`
 5. **Simpan fakta penting lintas sesi:** `"Tolong catat bahwa tenggat laporan kuartal adalah tanggal 25 setiap bulan, simpan sebagai fakta."`
-6. **Baca dokumen PDF (butuh `python3` dan alat lokal):** `"Baca PDF yang baru saya taruh di raw-kb/user-provided/ lalu rangkum poin pentingnya."`
+6. **Baca dokumen PDF:** `"Daftarkan PDF saya. Periksa Python dan alat konversi dengan doctor. Kalau lolos, rangkum halaman yang berhasil dikonversi. Minta izin dan periksa alat OCR tersendiri untuk hasil pindai."`
 7. **Buat laporan visual atau PDF siap cetak A4:** `"Buat laporan visual dari draf di work/drafts/ lalu jadikan PDF siap cetak A4."`
 8. **Tutup sesi dan sambung sesi berikutnya:** `"Tutup sesi hari ini dan buat handoff."` Lalu pada sesi berikutnya: `"Lanjutkan sesi dari handoff terbaru."`
 9. **Cadangkan vault ke Drive:** `"Cadangkan vault ini menjadi arsip ZIP supaya siap saya simpan ke Google Drive."`
-10. **Perbarui Carik dengan aman:** `"Cek dan perbarui Carik dari repositori GitHub publik."` (Untuk aplikasi GUI tanpa terminal, unduh lalu ekstrak berkas ZIP rilis baru ke dalam subfolder di `work/inbox/`, misalnya `work/inbox/carik-vault/`, lalu katakan `"Perbarui Carik dari subfolder rilis baru di work/inbox/."`)
+10. **Periksa versi Carik:** `"Baca .agents/carik-release.json dan catatan rilis jika ada. Jika syarat pembaruan terpenuhi, tunjukkan pratinjau lalu tunggu persetujuan saya."` ZIP di `work/inbox/` hanya masukan. Tanpa Python dan program pembaruan terverifikasi di POSIX yang didukung, tunda pratinjau dan pembaruan. Jangan menyalin rilis baru di atas vault lama.
 
 ## 5. Persona Pemilik (Opsional)
 
