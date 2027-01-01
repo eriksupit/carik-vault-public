@@ -17,6 +17,7 @@ from skill_store import (  # noqa: E402
     load_manifest,
     parse_skill_metadata,
     scan_store,
+    store_role,
     validate_skill_categories,
 )
 
@@ -116,6 +117,7 @@ class SkillCategoryClassificationTest(unittest.TestCase):
             (root / "profiles" / "app-build" / "profile.json").write_text("{}\n", encoding="utf-8")
             (root / "scripts").mkdir(parents=True, exist_ok=True)
             (root / "scripts" / "spawn_vault.py").write_text("# stub\n", encoding="utf-8")
+            (root / "scripts/assemble_carik.py").touch()
             if seed_participant:
                 (root / "work/build/carik-source/.agents/skills").mkdir(parents=True, exist_ok=True)
                 (root / "work/build/carik-manifest.json").write_text(json.dumps({"skills": ["brave"]}), encoding="utf-8")
@@ -294,15 +296,15 @@ class SkillCategoryClassificationTest(unittest.TestCase):
             manifest = {"schema_version": 1, "harness_owned": {"brave": {"category": "behavior", "publish_user": False}}}
             (root / ".agents/skills/manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             project = scan_store(root / ".agents/skills", "harness", manifest)
-            # Missing AGENTS.md, carik-source manifest, and carik-manifest.json must all fail closed
+            self.assertEqual(store_role(root), "generated")
+            (root / "work/build/carik-source/.agents/skills").mkdir(parents=True)
+            (root / "work/build/carik-manifest.json").write_text(json.dumps({"skills": ["brave"]}), encoding="utf-8")
+            self.assertEqual(store_role(root), "harness")
             diags = [d for d in validate_skill_categories(root, manifest, project) if d.level == "error"]
             missing_paths = {d.path.name for d in diags if d.code == "missing-canonical-file"}
-            self.assertEqual(missing_paths, {"AGENTS.md", "manifest.json", "carik-manifest.json"})
+            self.assertEqual(missing_paths, {"AGENTS.md", "manifest.json"})
 
-            # Null participant entry must fail closed with invalid-skill-entry
             self._write_agents(root, ["brave"])
-            (root / "work/build/carik-source/.agents/skills").mkdir(parents=True, exist_ok=True)
-            (root / "work/build/carik-manifest.json").write_text(json.dumps({"skills": ["brave"]}), encoding="utf-8")
             (root / "work/build/carik-source/.agents/skills/manifest.json").write_text(
                 json.dumps({"schema_version": 1, "harness_owned": {"brave": None}}),
                 encoding="utf-8",

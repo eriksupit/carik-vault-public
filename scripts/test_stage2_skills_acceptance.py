@@ -664,7 +664,10 @@ class TestStage2SkillsAcceptance(unittest.TestCase):
             staged_retired = stage_v2 / ".agents/ontology/system/skills/retired.yaml"
             self.assertTrue(staged_retired.is_file(), "Builder must keep retired public skill record via dynamic manifest read")
             staged_ret_doc = ontology_check.parse_ontology_yaml(staged_retired.read_text(encoding="utf-8"))
-            self.assertEqual([e["id"] for e in staged_ret_doc["entities"]], ["sys:skills:skill:split-task"])
+            self.assertCountEqual(
+                [e["id"] for e in staged_ret_doc["entities"]],
+                [f"sys:skills:skill:{name}" for name in pub_sm["retired"]],
+            )
 
             ws_yaml = (
                 "schema_version: 1\n"
