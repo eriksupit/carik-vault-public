@@ -84,6 +84,9 @@ class Contract(unittest.TestCase):
                 skill = archive.read(prefix+'skills/update-carik/SKILL.md').decode()
                 for word in ('Python-free','read-only','verified Python updater','public_updater_sha256','--plan-digest','--recover-rollback'):
                     assert word in skill
+        major, minor, _ = map(int, read(cls.repo/SPEC)['release_version'].split('.'))
+        cls.next_minor = f'{major}.{minor + 1}.0'
+        cls.next_major = f'{major + 1}.0.0'
         cls.public = cls.repo/BUILD/'carik'
         cls.child = cls.base/'app'
         run(cls.repo,sys.executable,'-B','scripts/spawn_vault.py','--target',str(cls.child),'--allow-external','--profile','app-build')
@@ -365,11 +368,10 @@ class Contract(unittest.TestCase):
         spec = self.repo/SPEC
         original = spec.read_bytes()
         self.addCleanup(spec.write_bytes,original)
-        for incoming in ('0.10.0','1.0.0','2.0.0'):
+        installed = read(self.meta)
+        for prior, incoming in [('0.9.0', '1.0.0'), (installed['release_version'], self.next_minor)]:
+            save(self.meta, dict(installed, release_version=prior))
             save(spec,dict(read(spec),release_version=incoming))
-            if incoming == '2.0.0':
-                self.reject('cross-major-rejected')
-                continue
             self.assertEqual(self.invoke()['compatibility_status'],'upgrade')
             result=self.invoke(self.preview())
             self.assertEqual(result['status'],'applied',result.get('reason'))
@@ -377,6 +379,8 @@ class Contract(unittest.TestCase):
             child=self.target.parent/incoming
             run(self.repo,sys.executable,'-B','scripts/spawn_vault.py','--target',str(child),'--allow-external','--profile','app-build')
             self.assertEqual(read(self.meta)['release_digest'],read(child/META)['release_digest'])
+        save(spec, dict(read(spec), release_version=self.next_major))
+        self.reject('cross-major-rejected')
 
     def test_validation_and_profiles(self):
         for mod in self.mods:
@@ -440,7 +444,7 @@ class Contract(unittest.TestCase):
             self.reject('plan-drift-rejected',digest=digest);self.target=original
             self.tool.chmod(0o600);self.reject('plan-drift-rejected',digest=digest)
             digest=self.preview();self.tool.rename(self.tool.with_suffix('.old'));self.reject('plan-drift-rejected',digest=digest)
-            digest=self.preview();self.stamp('0.10.0');self.reject('plan-drift-rejected',digest=digest)
+            digest=self.preview();self.stamp(self.next_minor);self.reject('plan-drift-rejected',digest=digest)
             digest=self.preview()
             lock=mod.locked
             def changed(root):
@@ -458,7 +462,7 @@ class Contract(unittest.TestCase):
                     if point=='identical':
                         self.invoke(self.preview())
                     else:
-                        self.stamp('0.10.0')
+                        self.stamp(self.next_minor)
                     self.tool.write_bytes(b'prior')
                     digest=self.preview()
                     atomic=mod.atomic
@@ -501,7 +505,7 @@ class Contract(unittest.TestCase):
         del data['skills']['bro']
         data['retired']=['bro']
         save(manifest,data)
-        save(self.source/SPEC,dict(read(self.source/SPEC),release_version='0.10.0'))
+        save(self.source/SPEC,dict(read(self.source/SPEC),release_version=self.next_minor))
         run(self.target,'git','init')
         run(self.target,'git','add','-f','.')
         run(self.target,'git','-c','user.name=Fixture','-c','user.email=test@example.org','commit','-m','baseline')

@@ -544,6 +544,10 @@ class TestAssembleCarik(unittest.TestCase):
                 "branch-scope",
                 "docs/plans/",
                 "sinkronkan dari pabrik",
+                "extract-taste",
+                "work/taste/",
+                "work/presentations/",
+                "grill-with-docs",
             ):
                 self.assertNotIn(bad_ref, body, f"Forbidden token {bad_ref!r} in public skill {skill_name}")
         for slug in ('discuss', 'create-presentation', 'task-dashboard'):
