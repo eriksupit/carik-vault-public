@@ -349,8 +349,8 @@ def validate_skill_categories(
 
     - In canonical harness vaults (`store_role(root) == "harness"`), `category` is required on
       every `harness_owned` skill and exact-set coverage is enforced across:
-      (1) 49 factory skills: `AGENTS.md §3 == installed */SKILL.md == factory manifest.json`;
-      (2) 39 participant skills (when `work/build/carik-source/.agents/skills/manifest.json` and
+      (1) Factory skills: `AGENTS.md §3 == installed */SKILL.md == factory manifest.json`;
+      (2) Participant skills (when `work/build/carik-source/.agents/skills/manifest.json` and
           `work/build/carik-manifest.json` exist): `carik-source manifest.json == carik-manifest.json`
           subset of factory with identical categories (whenever participant manifest declares categories).
     - In older/custom generated vaults where no skill declares `category`, remains backward-compatible;

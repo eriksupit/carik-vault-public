@@ -205,7 +205,7 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertFalse(kw & expected)
         expected = (expected - {'carik-guided-goal', 'goal'}) | {'guided-goal'}
         expected.update(json.loads((root / 'profiles/app-build/vendor/manifest.json').read_bytes())['skills'])
-        expected.update(('skill-eval', 'restate-goal'))
+        expected.update(('skill-eval', 'restate-goal', 'discuss', 'create-presentation', 'task-dashboard'))
 
         # Legacy c7a7db0 child updater predates v1.3.0 retired_skill_digests; archive pre-v1.3.0 retired dirs before Hop 1.
         for _retired_slug in ('carik-guided-goal', 'goal'):
@@ -265,7 +265,7 @@ class UpdateCarikTest(unittest.TestCase):
         check = subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--check'], cwd=child,
                                capture_output=True, text=True)
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-        self.assertIn('project=107', check.stdout)
+        self.assertIn('project=110', check.stdout)
         self.assertIn('errors=0', check.stdout)
         self.assertTrue(all((backup / '.agents/skills' / slug / 'SKILL.md').is_file() for slug in kw_excluded))
         self.assertFalse((backup / '.agents/skills/restate-goal/SKILL.md').exists())
@@ -318,7 +318,7 @@ class UpdateCarikTest(unittest.TestCase):
         skills = self.target / '.agents/skills'
         names = {p.parent.name for p in skills.glob('*/SKILL.md')}
         self.assertEqual(names, set(json.loads((skills / 'manifest.json').read_bytes())['harness_owned']))
-        self.assertEqual(len(names), 107)
+        self.assertEqual(len(names), 110)
         self.assertIn('guided-goal', names)
         self.assertIn('restate-goal', names)
         self.assertFalse(names.intersection('catch-up plain-language reframe-problem sharpen-brief test-premise'.split()))
@@ -1813,13 +1813,13 @@ class UpdateCarikTest(unittest.TestCase):
         self.assertIn("alpha", rel_meta["upstream_skills"])
         self.assertNotIn("orca-bots", rel_meta["upstream_skills"])
 
-        # Verify live repository public manifest remains isolated with retired: ["carik-guided-goal", "goal"] and 40 skills
+        # Verify live repository public manifest remains isolated with retired: ["carik-guided-goal", "goal"] and 43 skills
         repo_root = Path(__file__).resolve().parents[4]
         public_manifest = repo_root / "work/build/carik-source/.agents/skills/manifest.json"
         if public_manifest.is_file():
             pub_data = json.loads(public_manifest.read_text(encoding="utf-8"))
             self.assertEqual(pub_data.get("retired"), ["carik-guided-goal", "goal"])
-            self.assertEqual(len(pub_data.get("harness_owned", {})), 40)
+            self.assertEqual(len(pub_data.get("harness_owned", {})), 43)
             self.assertIn("subagents-management", pub_data.get("harness_owned", {}))
             self.assertIn("pane-management", pub_data.get("harness_owned", {}))
             self.assertNotIn("orca-bots", pub_data.get("harness_owned", {}))

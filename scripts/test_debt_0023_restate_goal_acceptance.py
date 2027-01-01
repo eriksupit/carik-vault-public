@@ -211,7 +211,7 @@ class TestDebt0023RestateGoalAcceptance(unittest.TestCase):
             factory_copy / plugin_rel,
         )
 
-    def _spawn_100_baseline_app_build(self, clean_source: Path, target: Path) -> None:
+    def _spawn_100_baseline_app_build(self, clean_source: Path, target: Path) -> bool:
         has_36aa684 = (
             (ROOT / ".git").exists()
             and shutil.which("git") is not None
@@ -277,6 +277,7 @@ class TestDebt0023RestateGoalAcceptance(unittest.TestCase):
             capture_output=True,
             text=True,
         )
+        return has_36aa684
 
     def test_public_zip_and_cowork_plugin_sterility_and_oq1_verbatim(self) -> None:
         sync_skills = _load_sync_skills_module(ROOT)
@@ -324,7 +325,7 @@ class TestDebt0023RestateGoalAcceptance(unittest.TestCase):
                     for token in FORBIDDEN_HOST_TOOL_BYTES:
                         self.assertNotIn(token, content, f"{label} leaked host-tool byte {token!r} in {entry.filename}")
 
-    def test_app_build_108_spawn_coexistence_clean_room_and_upgrade(self) -> None:
+    def test_app_build_spawn_coexistence_clean_room_and_upgrade(self) -> None:
         clean_source = self._build_clean_source("app-build-factory")
         spawned = self.tmp / "app-build-spawn"
         ok, msg = spawn_vault.spawn_vault(
@@ -336,7 +337,7 @@ class TestDebt0023RestateGoalAcceptance(unittest.TestCase):
         self.assertTrue(ok, msg)
 
         child_skills = {p.parent.name for p in (spawned / ".agents/skills").glob("*/SKILL.md")}
-        self.assertEqual(len(child_skills), 107)
+        self.assertEqual(len(child_skills), 110)
         self.assertIn("restate-goal", child_skills)
         self.assertIn("in-your-own-words", child_skills)
 
@@ -359,9 +360,9 @@ class TestDebt0023RestateGoalAcceptance(unittest.TestCase):
         updater = candidate_src / ".agents/skills/update-carik/scripts/update_carik.py"
 
         child_100 = self.tmp / "app-build-100-upgrade"
-        self._spawn_100_baseline_app_build(clean_source, child_100)
+        has_36aa684 = self._spawn_100_baseline_app_build(clean_source, child_100)
         pre_skills = {p.parent.name for p in (child_100 / ".agents/skills").glob("*/SKILL.md")}
-        self.assertEqual(len(pre_skills), 107)
+        self.assertEqual(len(pre_skills), 107 if has_36aa684 else 109)
         self.assertNotIn("restate-goal", pre_skills)
         iyow_before = (child_100 / ".agents/skills/in-your-own-words/SKILL.md").read_bytes()
 
@@ -394,7 +395,7 @@ class TestDebt0023RestateGoalAcceptance(unittest.TestCase):
         )
         self.assertEqual(applied["status"], "applied", applied)
         post_skills = {p.parent.name for p in (child_100 / ".agents/skills").glob("*/SKILL.md")}
-        self.assertEqual(len(post_skills), 107)
+        self.assertEqual(len(post_skills), 110)
         self.assertIn("restate-goal", post_skills)
         self.assertFalse(any("restate-goal" in item for item in applied.get("retired_to_backup", [])))
         self.assertEqual((child_100 / ".agents/skills/in-your-own-words/SKILL.md").read_bytes(), iyow_before)

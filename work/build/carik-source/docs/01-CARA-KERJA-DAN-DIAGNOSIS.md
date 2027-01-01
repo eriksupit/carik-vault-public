@@ -13,7 +13,7 @@ tags:
 
 # Cara Kerja Carik Vault dan Diagnosis Kendala
 
-Carik Vault bekerja lewat empat elemen yang saling menopang: Model, Harness, Vault beserta 40 skill di dalamnya, dan peran Anda sebagai pengarah. Memahami batas peran keempatnya membantu Anda mendiagnosis delapan kendala lapangan tanpa menebak-nebak.
+Carik Vault bekerja lewat empat elemen yang saling menopang: Model, Harness, Vault beserta 43 skill di dalamnya, dan peran Anda sebagai pengarah. Memahami batas peran keempatnya membantu Anda mendiagnosis delapan kendala lapangan tanpa menebak-nebak.
 
 ## 1. Empat Elemen Sistem Carik Vault
 
@@ -38,9 +38,9 @@ Carik Vault menerapkan prinsip **Progressive Enhancement** pada lapisan Harness:
 - **Pengaman otomatis:** Python atau konfigurasi saja tidak membuktikan hook aktif. Periksa dukungan peristiwa, kepercayaan aplikasi, kemampuan menjalankan `.agents/hooks/public-pretool.py` dan bukti pemblokiran di sesi ini. Pagar ini membatasi penulisan di luar vault dan menyaring kebocoran kredensial. Pagar juga dapat memblokir panggilan alat yang cocok dengan kondisi teknis pada insiden aktif. Tanpa hook, agen mengikuti aturan insiden sebagai teks: agen membaca `.agents/Incidents.md` pada awal sesi lalu membuka catatan yang relevan. Jika Python tidak terpasang di komputer Anda, peluncur pengaman berhenti secara aman tanpa mengganggu pekerjaan. Dukungan hook dan akses folder ditentukan oleh masing-masing aplikasi vendor, bukan oleh Carik Vault.
 - **Pagar anti sisipan perintah (*anti-prompt-injection*).** Setiap berkas rujukan di `raw-kb/` dan halaman web hasil *browsing* diperlakukan murni sebagai data pasif, bukan perintah sistem. Teks di dalam dokumen pihak ketiga atau situs web tidak pernah berwenang menimpa `AGENTS.md`, membatalkan aturan Anda, atau mengakses berkas rahasia di komputer Anda.
 
-### 1.3 Vault dan 40 skill di dalamnya
+### 1.3 Vault dan 43 skill di dalamnya
 
-Vault adalah folder teks terbuka di komputer Anda. Semua catatan, konsep, draf, hasil final, dan 40 skill di `.agents/skills/` hidup di dalam folder ini, bukan disimpan di server tertutup milik vendor aplikasi AI.
+Vault adalah folder teks terbuka di komputer Anda. Semua catatan, konsep, draf, hasil final, dan 43 skill di `.agents/skills/` hidup di dalam folder ini, bukan disimpan di server tertutup milik vendor aplikasi AI.
 
 Perbedaan ini berdampak langsung pada cara ingatan kerja bertahan:
 
@@ -52,7 +52,7 @@ Perbedaan ini berdampak langsung pada cara ingatan kerja bertahan:
   4. **Notulen rapat** (`notes/meeting-minutes/`, lewat skill `notulen`) untuk memisahkan keputusan final dari usulan tertunda.
   5. **Serah-terima sesi** (`handoff/`, lewat skill `handoff` dan `bootstrap`) untuk menyambung pekerjaan ke obrolan berikutnya tanpa mengulang penjelasan dari awal.
 
-Untuk menjaga ruang baca Model tetap ringan, Carik Vault memakai mekanisme **progressive disclosure**. Model tidak memuat isi seluruh 40 skill sekaligus pada awal obrolan. Model cukup membaca daftar ringkas skill, lalu membuka berkas `.agents/skills/<nama-skill>/SKILL.md` hanya ketika tugas Anda membutuhkan skill tersebut.
+Untuk menjaga ruang baca Model tetap ringan, Carik Vault memakai mekanisme **progressive disclosure**. Model tidak memuat isi seluruh 43 skill sekaligus pada awal obrolan. Model cukup membaca daftar ringkas skill, lalu membuka berkas `.agents/skills/<nama-skill>/SKILL.md` hanya ketika tugas Anda membutuhkan skill tersebut.
 
 Paket publik juga menyertakan 5 perintah singkat: `/bootstrap`, `/incident`, `/orient`, `/owner-persona`, dan `/sepakat-atau-debat`. Jika aplikasi tidak mengenali perintah `/incident`, ketik “catat insiden” untuk membuka alur yang sama.
 
@@ -85,4 +85,4 @@ Tabel berikut memetakan delapan kendala lapangan ke lapisan penyebabnya agar And
 ## Bacaan Lanjutan
 
 - Untuk langkah operasional di ChatGPT Desktop, Claude Cowork, dan Antigravity Desktop App, baca [02-PANDUAN-HARNESS-POPULER.md](02-PANDUAN-HARNESS-POPULER.md).
-- Untuk daftar lengkap 40 skill beserta contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).
+- Untuk daftar lengkap 43 skill beserta contoh kalimat pemicunya, buka [03-KATALOG-SKILL-VAULT.md](03-KATALOG-SKILL-VAULT.md).

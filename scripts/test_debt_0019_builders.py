@@ -60,7 +60,12 @@ class Builders(unittest.TestCase):
                 skills = {n.removeprefix(prefix+'skills/').split('/')[0] for n in z.namelist()
                           if n.startswith(prefix+'skills/') and n.endswith('/SKILL.md')}
                 self.assertEqual(skills, set(json.loads((a / SPEC).read_bytes())['skills']))
-                self.assertEqual(len(skills), 40)
+                self.assertEqual(len(skills), 43)
+                self.assertEqual(len(z.namelist()), len(set(z.namelist())))
+                for slug in ('discuss', 'create-presentation', 'task-dashboard'):
+                    source = a if slug == 'task-dashboard' else a / 'work/build/carik-source'
+                    member = f'skills/{slug}/SKILL.md'
+                    self.assertEqual(z.read(prefix + member), (source / '.agents' / member).read_bytes())
                 self.assertIn('pane-management', skills)
                 self.assertIn('subagents-management', skills)
                 if archive == PUBLIC:
@@ -94,7 +99,8 @@ class Builders(unittest.TestCase):
         digest = assemble_carik.public_release_digest
         self.assertEqual(digest(package, meta), meta['release_digest'])
         self.assertNotEqual(digest(package, dict(meta, protected_user_paths=['different'])), meta['release_digest'])
-        for rel in ('.agents/skills/guided-goal/SKILL.md', 'SCOPE.md', 'AGENTS.md',
+        for rel in ('.agents/skills/discuss/SKILL.md', '.agents/skills/create-presentation/SKILL.md',
+                    '.agents/skills/task-dashboard/SKILL.md', '.agents/skills/guided-goal/SKILL.md', 'SCOPE.md', 'AGENTS.md',
                     '.agents/ontology/system/skills/catalog.yaml',
                     '.agents/ontology/system/governance/rules.yaml'):
             path = package / rel
@@ -111,7 +117,8 @@ class Builders(unittest.TestCase):
         def identity():
             return spawn_vault.profile_release_metadata(root, 'app-build', manifest, digests, '2026-12-18')['release_digest']
         original = identity()
-        for rel in ('.agents/skills/guided-goal/SKILL.md', 'profiles/app-build/templates/.agents/Debt.md',
+        for rel in ('.agents/skills/discuss/SKILL.md', '.agents/skills/create-presentation/SKILL.md',
+                    '.agents/skills/task-dashboard/SKILL.md', '.agents/skills/guided-goal/SKILL.md', 'profiles/app-build/templates/.agents/Debt.md',
                     'profiles/app-build/vendor/skills/bro/SKILL.md',
                     '.agents/ontology/system/governance/rules.yaml'):
             path = root / rel

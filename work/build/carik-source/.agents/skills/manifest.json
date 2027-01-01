@@ -220,6 +220,24 @@
       "live_data": [],
       "category": "knowledge-work"
     },
+    "discuss": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work"
+    },
+    "create-presentation": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work"
+    },
+    "task-dashboard": {
+      "generated": "universal",
+      "publish_user": false,
+      "live_data": [],
+      "category": "knowledge-work"
+    },
     "simplify": {
       "generated": "universal",
       "publish_user": false,

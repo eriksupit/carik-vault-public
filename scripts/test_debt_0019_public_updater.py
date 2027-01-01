@@ -92,7 +92,7 @@ class Contract(unittest.TestCase):
         old = run(ROOT, 'git', 'show', '8c91d75:' + BUILD + release.VAULT).stdout
         self.assertEqual(hashlib.sha256(old).hexdigest(), '117a5becc7c883b0f3f932d8fb4ac9ed734df485af98d824b8ef78b6eddd1d69')
         incoming = read(self.public / META)
-        self.assertEqual(incoming['release_version'], '1.3.2')
+        self.assertEqual(incoming['release_version'], '1.4.0')
         hooks = ('.agents/hooks.json', '.claude/settings.json', '.codex/hooks.json')
         fit = (self.public / '.agents/skills/harness-aware/SKILL.md').read_text()
         self.assertIn('Legacy or customized commands are present', fit)
@@ -115,7 +115,7 @@ class Contract(unittest.TestCase):
                         before = {p: (child / p).read_bytes() for p in (*hooks, META)}
                         args = [py, '-B', mod.__file__, '--target', str(child), '--source', str(self.repo / BUILD / release.VAULT)]
                         preview = json.loads(run(ROOT, *args).stdout)
-                        self.assertEqual((preview['status'], preview['prior_version'], preview['incoming_version']), ('dry-run', '1.3.1', '1.3.2'))
+                        self.assertEqual((preview['status'], preview['prior_version'], preview['incoming_version']), ('dry-run', '1.3.1', '1.4.0'))
                         self.assertEqual(preview['release_digest'], incoming['release_digest'])
                         eligible = hooks[1:] if protected else hooks
                         self.assertEqual(hooks[0] in preview['protected_skips'], protected)
@@ -126,7 +126,7 @@ class Contract(unittest.TestCase):
                         digest = json.loads(run(ROOT, *args).stdout)['plan_digest']
                         self.assertEqual(digest, preview['plan_digest'])
                         result = json.loads(run(ROOT, *args, '--apply', '--plan-digest', digest).stdout)
-                        self.assertEqual((result['status'], result['post_version']), ('applied', '1.3.2'))
+                        self.assertEqual((result['status'], result['post_version']), ('applied', '1.4.0'))
                         backup = child / result['backup_dir']
                         for p in ('added.txt', 'replaced.json'):
                             self.assertTrue((backup / p).is_file())
@@ -141,6 +141,140 @@ class Contract(unittest.TestCase):
                         if not protected and mod is self.mods[1]:
                             subprocess.run([py, '-B', '.agents/hooks/test_public_pretool.py', '-k', 'proposal2_live'],
                                            cwd=ROOT, env=dict(os.environ, P2_CHILD=str(child)), check=True)
+
+    def test_new_skills_upgrade(self):
+        old = run(ROOT, 'git', 'show', '379b63d:' + BUILD + release.VAULT).stdout
+        self.assertEqual(hashlib.sha256(old).hexdigest(), '137302bfc8206c10cd5dc567e63c27587ecd5a0308a3ad4b7620754b263e59e4')
+        prior = self.base / 'prior-source'
+        release.clean_export(ROOT, prior, '379b63d')
+        app = self.base / 'prior-app'
+        run(prior, sys.executable, '-B', 'scripts/spawn_vault.py', '--profile', 'app-build',
+            '--target', str(app), '--allow-external')
+        for mod in self.mods:
+            self.assertEqual(Path(mod.__file__).read_bytes(),
+                             ((ROOT if mod.FACTORY else ROOT / BUILD / 'carik-source') / UPDATER).read_bytes())
+            for profile in ('public', 'app-build'):
+                cases = ('clean', 'protected', 'collision', 'rollback', 'owner-edit')
+                if profile == 'app-build' and not mod.FACTORY:
+                    cases = ('unsupported',)
+                for case in cases:
+                    with self.subTest(updater=mod.__file__, profile=profile, case=case), tempfile.TemporaryDirectory(dir=self.base) as tmp:
+                        if profile == 'public':
+                            with zipfile.ZipFile(io.BytesIO(old)) as archive:
+                                archive.extractall(tmp)
+                            child = Path(tmp) / 'carik-vault'
+                            source, reference = self.repo / BUILD / release.VAULT, self.public
+                        else:
+                            child = shutil.copytree(app, Path(tmp) / 'child')
+                            source, reference = self.repo, self.child
+                        self.check_upgrade(mod, child, source, reference, case)
+
+    def check_upgrade(self, mod, child, source, reference, case):
+        prior, incoming = read(child / META), read(reference / META)
+        public = prior['profile'] == 'public'
+        self.assertEqual((prior['release_version'], len(prior['upstream_skills'])), ('1.3.2', 40 if public else 107))
+        additions = {f'.agents/skills/{slug}/SKILL.md' for slug in ('discuss', 'create-presentation', 'task-dashboard')}
+        protected = '.agents/ontology/system/skills/catalog.yaml'
+        owners = ['notes/keep.md', '.agents/sessions/test-scratchpad.md', '.agents/sessions/test-task-dashboard.html',
+                  'work/drafts/test-presentation.html', 'AGENTS.md']
+        for rel in owners:
+            path = child / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open('a') as file:
+                file.write('Owner note\n')
+        rules = ['AGENTS.md'] if public else []
+        if case == 'protected':
+            rules.append(protected)
+            owners.append(protected)
+        if rules:
+            (child / '.agents/update-protect.txt').write_text('\n'.join(rules) + '\n')
+            owners.append('.agents/update-protect.txt')
+        if case == 'collision':
+            local = child / '.agents/skills/discuss'
+            local.mkdir()
+            (local / 'sentinel').write_text('local')
+
+        def snapshot():
+            return {p.relative_to(child).as_posix(): (p.stat().st_mode, p.read_bytes())
+                    for p in child.rglob('*') if p.is_file() and p.name != '.update.lock'
+                    and not p.relative_to(child).as_posix().startswith('work/archive/update-backup-')}
+
+        def cli(*extra, rc=0):
+            args = [sys.executable, '-B', mod.__file__, '--target', str(child)]
+            if '--recover-rollback' not in extra:
+                args.extend(['--source', str(source)])
+            proc = subprocess.run([*args, *extra], capture_output=True)
+            result = json.loads(proc.stdout)
+            self.assertEqual(proc.returncode, rc, result.get('reason'))
+            return result
+
+        before = snapshot()
+        if case in ('unsupported', 'collision'):
+            result = cli(rc=1)
+            self.assertEqual(result['status'], 'rejected')
+            self.assertIn('profile-mismatch' if case == 'unsupported' else '.agents/skills/discuss/', result['reason'])
+            self.assertEqual(snapshot(), before)
+            self.assertFalse(list(child.glob('work/archive/update-backup-*')))
+            return
+        preview = cli('--diff-protected')
+        self.assertIn('AGENTS.md', preview['protected_diffs'])
+        self.assertEqual((preview['status'], preview['prior_version'], preview['incoming_version']), ('dry-run', '1.3.2', '1.4.0'))
+        self.assertEqual(preview['release_digest'], incoming['release_digest'])
+        self.assertTrue(additions <= set(preview['added']))
+        self.assertEqual(protected in preview['protected_skips'], case == 'protected')
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(cli('--apply', '--plan-digest', '0'*64, rc=1)['reason'], 'plan-drift-rejected')
+        self.assertFalse(list(child.glob('work/archive/update-backup-*')))
+        self.assertEqual(snapshot(), before)
+        digest = cli()['plan_digest']
+        self.assertEqual(digest, preview['plan_digest'])
+        if case in ('rollback', 'owner-edit'):
+            class Crash(BaseException): pass
+            atomic = mod.atomic
+
+            def interrupt(path, data, mode=0o600):
+                if path == child / META:
+                    raise Crash()
+                atomic(path, data, mode)
+
+            with patch.object(mod, 'atomic', interrupt), self.assertRaises(Crash):
+                mod.run_update(child, source, False, None, True, plan_digest=digest)
+            self.assertTrue((child / mod.JOURNAL).is_file())
+            self.assertEqual(cli(rc=1)['reason'], 'interrupted-update-detected')
+            if case == 'owner-edit':
+                edited = child / '.agents/skills/discuss/SKILL.md'
+                edited.write_text('Owner edit')
+                self.assertEqual(cli('--recover-rollback', rc=1)['reason'], 'recovery-conflict-owner-edit')
+                self.assertTrue((child / mod.JOURNAL).is_file())
+                self.assertEqual(edited.read_text(), 'Owner edit')
+            else:
+                self.assertEqual(cli('--recover-rollback')['status'], 'rolled_back')
+                self.assertFalse((child / mod.JOURNAL).exists())
+                self.assertEqual(snapshot(), before)
+            return
+        result = cli('--apply', '--plan-digest', digest)
+        self.assertEqual((result['status'], result['post_version']), ('applied', '1.4.0'))
+        backup = child / result['backup_dir']
+        self.assertTrue(additions <= set((backup / 'added.txt').read_text().splitlines()))
+        self.assertEqual((backup / META).read_bytes(), before[META][1])
+        self.assertTrue(read(backup / 'replaced.json'))
+        after = snapshot()
+        for rel in owners:
+            self.assertEqual(after[rel], before[rel], rel)
+        for rel in additions:
+            self.assertEqual(after[rel][1], (reference / rel).read_bytes())
+        installed = read(child / META)
+        self.assertEqual(installed['release_digest'], incoming['release_digest'])
+        self.assertEqual(installed['upstream_skills'], incoming['upstream_skills'])
+        self.assertEqual(len(installed['upstream_skills']), 43 if public else 110)
+        self.assertEqual(sorted(p.parent.name for p in (child / '.agents/skills').glob('*/SKILL.md')), installed['upstream_skills'])
+        if case == 'clean':
+            for path in (reference / '.agents/ontology/system').rglob('*.yaml'):
+                self.assertEqual((child / path.relative_to(reference)).read_bytes(), path.read_bytes())
+        repeat = cli()
+        self.assertFalse(repeat['added'] or repeat['updated'])
+        self.assertIn('AGENTS.md', repeat['control_files_with_upstream_changes'])
+        self.assertEqual(protected in repeat['protected_skips'], case == 'protected')
 
     def fixture(self,module,app=False):
         tmp = tempfile.TemporaryDirectory(dir=self.base)

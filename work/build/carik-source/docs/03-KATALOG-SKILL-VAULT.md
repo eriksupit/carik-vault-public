@@ -1,5 +1,5 @@
 ---
-title: Katalog Lengkap 40 Skill Carik Vault dan Cara Pakainya
+title: Katalog Lengkap 43 Skill Carik Vault dan Cara Pakainya
 date: 2026-11-26
 updated: 2026-12-05
 type: guide
@@ -10,17 +10,18 @@ tags:
   - carik-vault
 ---
 
-# Katalog Lengkap 40 Skill Carik Vault dan Cara Pakainya
+# Katalog Lengkap 43 Skill Carik Vault dan Cara Pakainya
 
 Cara memanggil skill bergantung pada aplikasi. Di Codex Desktop, ketik `$guided-goal` dan pilih **Project**. Di Claude Code Desktop, minta `harness-aware fit`, setujui salinan lokal setelah memeriksanya, lalu coba `/guided-goal` di sesi baru. Di Claude Cowork, pemilik dapat mengunggah ZIP plugin lewat **Plugins → Add → Upload plugin**. Di ChatGPT Work, gunakan Codex Desktop atau minta AI membaca `.agents/skills/guided-goal/SKILL.md` secara langsung. Lihat panduan aplikasi untuk langkah lengkap.
 
-Carik menyediakan 40 skill. Pembagian 37 panduan berbasis teks dan 3 panduan yang memerlukan alat lokal (`pdf-read`, `pdf-ocr`, `pane-management`) hanya menggambarkan alur utama. Misalnya, Anda bisa memeriksa versi Carik lewat teks, tetapi perlu alat untuk membuat pratinjau pembaruan.
+Carik menyediakan 43 skill. Pembagian 40 panduan berbasis teks dan 3 panduan yang memerlukan alat lokal (`pdf-read`, `pdf-ocr`, `pane-management`) hanya menggambarkan alur utama. Misalnya, Anda bisa memeriksa versi Carik lewat teks, tetapi perlu alat untuk membuat pratinjau pembaruan.
 
 ## Syarat tiap kegiatan
 
 | Kegiatan | Yang perlu diperiksa sebelum mulai |
 | --- | --- |
 | Membuka vault, `/orient`, membaca, menulis dan melanjutkan sesi | Cukup akses berkas sesuai kegiatan. Tidak perlu Python, Git, terminal atau Obsidian. Di Windows native gunakan teks saja, sekalipun Python tersedia. Periksa WSL sebagai lingkungan terpisah. |
+| Diskusi, presentasi dan dasbor | Agen perlu izin membaca dan menulis berkas teks. Gunakan peramban untuk membuka atau mencetak HTML. Alat daftar tugas tidak wajib. |
 | Delegasi | Tier 2 perlu persetujuan dan alat untuk memulai, memantau, mengarahkan serta menghentikan agen. Tanpa itu, jalankan peran bergiliran. Tier 1 perlu izin, macOS Herdr CLI, Python, `jq`, `sandbox-exec` dan pembatasan oleh Reference Monitor yang terbukti berjalan. |
 | Memeriksa versi | Baca `.agents/carik-release.json` dan `CHANGELOG.md` bila tersedia. ZIP v1.3.1 tidak memuat riwayat perubahan. Laporkan kekosongan itu atau gunakan catatan rilis dari pemilik. ZIP di `work/inbox/` hanya bahan masukan, seperti rilis GitHub yang diizinkan. |
 | Memperbarui | Bahkan pratinjau perlu lingkungan POSIX yang didukung, Python yang bisa dijalankan dan program pembaruan yang sudah diverifikasi keasliannya. Vault Git juga perlu Git yang berfungsi. Periksa sumber, versi, perubahan dan pengecualian. Terapkan hanya dengan persetujuan atas pratinjau itu, `--plan-digest` yang cocok dan cadangan. Jika syarat belum lengkap, laporkan versi dan tunda. Jangan menimpa vault secara manual. |
@@ -37,7 +38,7 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **`[Berkala]`:** skill yang Anda picu saat menghadapi kebutuhan khusus seperti mengolah PDF, membuat diagram, mencadangkan vault, atau memperbarui Carik.
 - **`[Otomatis / Koreksi Agen]`:** skill disiplin penalaran dan pencatatan yang umumnya dijalankan agen di latar belakang, atau Anda picu saat ingin mengoreksi ketelitian agen.
 
-## Kelompok 1: Kerja Harian (12 Skill)
+## Kelompok 1: Kerja Harian (15 Skill)
 
 ### 1. `guided-goal` `[Harian]`
 - **Fungsi:** Mewawancarai Anda satu pertanyaan per giliran untuk mengubah ide yang masih kabur menjadi tujuan kerja yang terukur tanpa langsung menulis berkas.
@@ -100,150 +101,165 @@ Setiap skill di bawah diberi satu dari tiga label tingkat pakai:
 - **Kapan dipakai:** Saat memulai sesi atau berganti aplikasi. Gunakan `fit` jika ingin memeriksa dan menyesuaikan vault dengan aplikasi itu.
 - **Contoh kalimat pemicu:** `"Cek harness: aplikasi apa ini?"` atau `"Jalankan harness-aware fit dan tunjukkan usulan perubahannya."`
 
+### 13. `discuss` `[Harian]`
+- **Fungsi:** Mencatat pilihan, alasan, dan perubahan pendapat sejak awal diskusi di `.agents/sessions/YYYY-MM-DD--<topik>-scratchpad.md`. Di akhir diskusi, agen merumuskan tujuan dan cara memeriksa hasilnya.
+- **Kapan dipakai:** Saat Anda ingin menimbang beberapa gagasan. Izin mencatat belum berarti izin menjalankan keputusan.
+- **Contoh kalimat pemicu:** "Mari kita bahas pilihan jadwal pelatihan."
+
+### 14. `create-presentation` `[Harian]`
+- **Fungsi:** Menyusun slide beserta sumbernya dalam satu berkas `work/drafts/YYYY-MM-DD--<topik>-presentation.html` yang bisa Anda buka tanpa internet.
+- **Kapan dipakai:** Saat Anda perlu memaparkan gagasan, bukan membagikan laporan. Setujui kerangka, tampilan, dan lokasi berkas sebelum agen menulis. Periksa pratinjau sebelum menyimpan PDF.
+- **Contoh kalimat pemicu:** "Buat presentasi untuk rapat pengurus."
+
+### 15. `task-dashboard` `[Harian]`
+- **Fungsi:** Menampilkan tujuan, status pekerjaan, bukti, dan riwayat perubahan di `.agents/sessions/YYYY-MM-DD--<id-sesi>-task-dashboard.html`.
+- **Kapan dipakai:** Minta tampilan ini setelah menyetujui tujuan sesi. Agen memperbarui berkas saat ada perkembangan. Tekan **Reload** di peramban untuk melihatnya. Untuk menyimpan daftar tugas, gunakan `split-task`.
+- **Contoh kalimat pemicu:** "Tampilkan perkembangan pekerjaan sesi ini di dasbor."
+
 ## Kelompok 2: Tuas Penalaran Inti (5 Skill)
 
-### 13. `clarify` `[Otomatis / Koreksi Agen]`
+### 16. `clarify` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Menghentikan penulisan berkas ketika ada kalimat rancu, konteks kurang, atau tafsir ganda, lalu mengajukan pertanyaan penentu sebelum bertindak.
 - **Kapan dipakai:** Saat Anda ingin memastikan agen tidak menebak-nebak instruksi yang masih belum lengkap.
 - **Contoh kalimat pemicu:** `"Jangan menebak, klarifikasi dulu bagian yang masih rancu sebelum mulai menulis."`
 
-### 14. `brave` `[Otomatis / Koreksi Agen]`
+### 17. `brave` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Mendorong agen menuntaskan pekerjaan berulang kali hingga syarat selesai terpenuhi tanpa jalan pintas atau tambalan setengah jadi, mengelompokkan hambatan (mandiri, eksternal, atau khusus pemilik dengan eskalasi 4 bagian), serta menyinkronkan `### Adaptive TODO` yang disetujui.
 - **Kapan dipakai:** Saat tugas bertahap mulai melebar atau perlu beberapa putaran hingga syarat selesai benar-benar tuntas.
 - **Contoh kalimat pemicu:** `"Kerjakan sampai tuntas tanpa jalan pintas sampai seluruh bagiannya selesai."` atau `"Jangan berhenti sampai syarat selesai terpenuhi."`
 
-### 15. `confidence` `[Otomatis / Koreksi Agen]`
+### 18. `confidence` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Memastikan agen hanya menyampaikan klaim atau rencana substantif berdasarkan rubrik bukti primer yang terverifikasi (berhenti dan menyebut celah bila tak ada cek sah yang tersisa).
 - **Kapan dipakai:** Saat Anda ingin menguji apakah angka, fakta, atau kesimpulan agen benar-benar ditopang bukti.
 - **Contoh kalimat pemicu:** `"Kamu yakin dengan angka ini? Cek lagi datanya dari berkas sumber."`
 
-### 16. `recommend` `[Otomatis / Koreksi Agen]`
+### 19. `recommend` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Menyaring pilihan lewat perbandingan kelebihan, risiko, dan kecocokan, lalu menutup pada satu rekomendasi terbaik tanpa melempar menu opsi yang membingungkan.
 - **Kapan dipakai:** Saat Anda punya dua atau lebih pilihan dan butuh satu keputusan terbaik beserta alasannya.
 - **Contoh kalimat pemicu:** `"Dari dua pendekatan ini, pilihkan yang terbaik dan jelaskan alasannya."`
 
-### 17. `simplify` `[Otomatis / Koreksi Agen]`
+### 20. `simplify` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Memilih perubahan atau struktur paling sederhana yang tetap lengkap tanpa membuang syarat penting maupun verifikasi.
 - **Kapan dipakai:** Saat rancangan, dokumen, atau alur yang disusun agen terasa terlalu rumit.
 - **Contoh kalimat pemicu:** `"Jangan bikin ribet, sederhanakan strukturnya supaya lebih ringkas."`
 
 ## Kelompok 3: Integritas dan Eksekusi (3 Skill)
 
-### 18. `anti-sycophancy` `[Otomatis / Koreksi Agen]`
+### 21. `anti-sycophancy` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Mencegah agen asal mengiyakan pendapat Anda; agen wajib memeriksa bukti primer dan berani menyanggah bila ada premis yang keliru.
 - **Kapan dipakai:** Saat Anda ingin masukan jujur atas gagasan, rencana, atau draf Anda.
 - **Contoh kalimat pemicu:** `"Jangan asal setuju, cek dulu buktinya dan beri penilaian jujur atas rencana ini."`
 
-### 19. `define-goal` `[Harian]`
+### 22. `define-goal` `[Harian]`
 - **Fungsi:** Merumuskan blok `## Goal Contract` di awal percakapan (plus `### Adaptive TODO` terpisah bila butuh 3 langkah atau lebih) berisi tujuan, syarat selesai, cara evaluasi, dan hal di luar cakupan sebelum pekerjaan dimulai.
 - **Kapan dipakai:** Sebelum memulai tugas besar atau multi-langkah agar arah kerja tidak melenceng.
 - **Contoh kalimat pemicu:** `"Tentukan goal dulu sebelum kita mulai menulis laporan ini."`
 
-### 20. `debate` `[Berkala]`
+### 23. `debate` `[Berkala]`
 - **Fungsi:** Menggelar evaluasi multi-perspektif dengan sudut pandang kritis (red-team) untuk menguji keputusan strategis atau memecah kebuntuan setelah kesalahan berulang.
 - **Kapan dipakai:** Saat menghadapi keputusan berisiko tinggi atau ketika dua kali perbaikan tetap gagal.
 - **Contoh kalimat pemicu:** `"Gelar forum debat untuk menguji rencana ini dari berbagai sudut pandang."`
 
 ## Kelompok 4: Kontinuitas Sesi Bebas-Python (6 Skill)
 
-### 21. `bootstrap` `[Harian]`
+### 24. `bootstrap` `[Harian]`
 - **Fungsi:** Melanjutkan sesi kerja dari pasangan berkas serah-terima terbaru di `handoff/`, `SCOPE.md`, `.agents/Memory.md`, dan catatan log terbaru.
 - **Kapan dipakai:** Setiap kali membuka obrolan baru untuk menyambung pekerjaan sebelumnya.
 - **Contoh kalimat pemicu:** `"Lanjutkan sesi dari handoff terbaru."`
 
-### 22. `closing` `[Harian]`
+### 25. `closing` `[Harian]`
 - **Fungsi:** Menutup sesi kerja dengan rapi: menulis rekap sesi ke `notes/`, memperbarui fakta di `.agents/Memory.md`, mencatat log sesi, menyegarkan `SCOPE.md` bila berubah, dan membuat `handoff` bila pekerjaan masih berlanjut.
 - **Kapan dipakai:** Setiap selesai sesi kerja panjang atau sebelum berpindah hari.
 - **Contoh kalimat pemicu:** `"Tutup sesi hari ini dan siapkan catatan untuk dilanjut besok."`
 
-### 23. `handoff` `[Berkala]`
+### 26. `handoff` `[Berkala]`
 - **Fungsi:** Membuat pasangan berkas serah-terima (`HANDOFF-*.md` dan `INITIAL-PROMPT-*.txt`) di folder `handoff/` tanpa bergantung pada Python.
 - **Kapan dipakai:** Saat Anda ingin khusus membuat paket serah-terima untuk obrolan baru atau berpindah aplikasi AI.
 - **Contoh kalimat pemicu:** `"Buat handoff agar pekerjaan ini bisa saya sambung di sesi berikutnya."`
 
-### 24. `session-log` `[Otomatis / Koreksi Agen]`
+### 27. `session-log` `[Otomatis / Koreksi Agen]`
 - **Fungsi:** Mencatat peristiwa penting dan posisi kerja di `.agents/Context.md` serta koreksi dan pelajaran di `.agents/Lessons.md`.
 - **Kapan dipakai:** Saat agen mulai melenceng dari jalur atau ketika Anda ingin menyegarkan konteks sesi.
 - **Contoh kalimat pemicu:** `"Refresh konteks dari log sesi terbaru agar kita kembali ke jalur."`
 
-### 25. `orient` `[Otomatis / Koreksi Agen]`
-- **Fungsi:** Menjalankan pengaturan awal terpadu 5 tugas pada kontak pertama atau saat `/orient` dipanggil: membaca 10 berkas aturan inti (40 skill publik dan alur 5 folder), memeriksa lingkungan aplikasi AI lewat `harness-aware`, mengatur identitas agen opsional di `.agents/agent-identity.md`, menjalankan `owner-persona` opsional secara aman, dan mencatat status ringkas di `.agents/Context.md`.
+### 28. `orient` `[Otomatis / Koreksi Agen]`
+- **Fungsi:** Menjalankan pengaturan awal terpadu 5 tugas pada kontak pertama atau saat `/orient` dipanggil: membaca 10 berkas aturan inti (43 skill publik dan alur 5 folder), memeriksa lingkungan aplikasi AI lewat `harness-aware`, mengatur identitas agen opsional di `.agents/agent-identity.md`, menjalankan `owner-persona` opsional secara aman, dan mencatat status ringkas di `.agents/Context.md`.
 - **Kapan dipakai:** Otomatis pada obrolan perdana di vault baru, atau saat Anda berpindah aplikasi AI, memperbarui Carik, atau ingin meninjau ulang pengaturan awal vault.
 - **Contoh kalimat pemicu:** `"/orient"` atau `"Pahami vault ini dulu lewat orientasi awal."`
 
-### 26. `scratchpad` `[Harian]`
+### 29. `scratchpad` `[Harian]`
 - **Fungsi:** Menjaga catatan diskusi hidup di `.agents/sessions/YYYY-MM-DD--<topik>-scratchpad.md` ketika obrolan eksploratif meluas.
 - **Kapan dipakai:** Saat diskusi sudah berjalan beberapa putaran dan memunculkan beberapa keputusan yang saling berkaitan.
 - **Contoh kalimat pemicu:** `"Catat poin obrolan dan keputusan kita sejauh ini ke scratchpad."`
 
 ## Kelompok 5: Bahasa Indonesia dan Format Terbuka (3 Skill)
 
-### 27. `id-prose` `[Harian]`
+### 30. `id-prose` `[Harian]`
 - **Fungsi:** Meninjau secara manual dan merombak teks Bahasa Indonesia yang kaku, terasa seperti terjemahan Inggris, atau melanggar struktur S-P-O-K berdasarkan `writing-style/prose-writing-style.md`.
 - **Kapan dipakai:** Saat draf laporan, artikel, atau surat masih terasa kaku dan butuh bahasa Indonesia yang mengalir alami.
 - **Contoh kalimat pemicu:** `"Cek kalimat kaku dan bersihkan kalke pada draf ini agar bahasanya mengalir alami."`
 
-### 28. `markdown` `[Berkala]`
+### 31. `markdown` `[Berkala]`
 - **Fungsi:** Membuat dan merapikan catatan Markdown bergaya Obsidian lengkap dengan frontmatter YAML, tautan antarcatatan (`[[...]]`), kotak sorotan (*callout*), dan tag.
 - **Kapan dipakai:** Saat Anda ingin merapikan struktur dokumen panjang atau menyambungkan beberapa catatan terkait.
 - **Contoh kalimat pemicu:** `"Rapikan catatan ini dengan format Markdown yang bersih dan tambahkan tautan antarcatatan."`
 
-### 29. `canvas` `[Berkala]`
+### 32. `canvas` `[Berkala]`
 - **Fungsi:** Membuat dan menyunting peta konsep atau diagram visual berformat terbuka `.canvas` (JSON Canvas) dengan tata letak node yang rapi dan tidak tumpang tindih.
 - **Kapan dipakai:** Saat Anda ingin memetakan alur kerja, struktur gagasan, atau hubungan antartopik secara visual.
 - **Contoh kalimat pemicu:** `"Buat peta konsep format canvas dari kerangka proyek di work/concept/."`
 
 ## Kelompok 6: Media dan Dokumen (3 Skill)
 
-### 30. `pdf-read` `[Berkala]`
+### 33. `pdf-read` `[Berkala]`
 - **Fungsi:** Mendaftarkan berkas PDF di `raw-kb/` ke `raw-kb/SOURCES.md` dan mengonversinya menjadi turunan teks Markdown sebelum isinya dibaca atau dikutip. Konversi hanya setelah `pdf_ingest.py doctor` lulus dan semua syarat PDF di atas terpenuhi.
 - **Kapan dipakai:** Setiap kali Anda menaruh berkas PDF berbasis teks baru di `raw-kb/user-provided/` pada lingkungan yang memiliki `python3` dan alat PDF lokal.
 - **Contoh kalimat pemicu:** `"Baca PDF yang baru saya taruh di raw-kb/user-provided/ lalu ubah ke Markdown."`
 
-### 31. `pdf-ocr` `[Berkala]`
+### 34. `pdf-ocr` `[Berkala]`
 - **Fungsi:** Mengekstrak teks dari berkas PDF hasil pindai (gambar) yang mengembalikan status `ocr_required` atau `partial_extraction` dari `pdf-read` menjadi turunan Markdown bersumber. Ikuti syarat izin dan pemeriksaan alat OCR di atas.
 - **Kapan dipakai:** Ketika berkas PDF di `raw-kb/` ternyata hasil scan gambar sehingga ditolak `pdf-read` dengan status `ocr_required` atau `partial_extraction`.
 - **Contoh kalimat pemicu:** `"PDF ini hasil scan, tolong proses dengan OCR agar teksnya bisa dibaca."`
 
-### 32. `make-pdf` `[Berkala]`
+### 35. `make-pdf` `[Berkala]`
 - **Fungsi:** Mengubah catatan atau laporan vault menjadi PDF siap cetak A4 dengan membuat halaman visual HTML lewat `show-visual` terlebih dahulu, lalu mengekspornya ke PDF setelah Anda setujui.
 - **Kapan dipakai:** Saat hasil final di `work/drafts/` atau `work/canon/` siap dikirimkan atau dicetak sebagai dokumen PDF A4.
 - **Contoh kalimat pemicu:** `"Jadikan laporan di work/canon/ ini sebagai PDF siap cetak A4."`
 
 ## Kelompok 7: Memahami dan Merumuskan Masalah (6 Skill)
 
-### 33. `plain-language` `[Harian]`
+### 36. `plain-language` `[Harian]`
 
 Saat laporan penuh istilah teknis, minta penjelasan yang tetap memuat angka dan batasan penting: “Jelaskan dengan bahasa sederhana, tanpa jargon.”
 
-### 34. `restate-goal` `[Harian]`
+### 37. `restate-goal` `[Harian]`
 
 Sebelum agen mulai bekerja, cocokkan pemahamannya dengan maksud Anda: “Ulangi dengan bahasamu sendiri. Apa yang kamu tangkap?”
 
-### 35. `catch-up` `[Harian]`
+### 38. `catch-up` `[Harian]`
 
 Setelah jeda, periksa hasil terbaru dan keputusan yang masih menunggu Anda: “Apa yang berubah sejak pesan saya tadi?”
 
-### 36. `reframe-problem` `[Berkala]`
+### 39. `reframe-problem` `[Berkala]`
 
 Jika rumusan masalah terlalu umum, minta agen membandingkannya dengan kasus serupa di bidang lain: “Bingkai ulang masalah ini. Cari padanan konsep yang lebih tepat.”
 
-### 37. `sharpen-brief` `[Harian]`
+### 40. `sharpen-brief` `[Harian]`
 
 Perjelas ukuran keberhasilan tanpa menambah pekerjaan: “Pertajam permintaan ini, perdalam tanpa melebar.”
 
-### 38. `test-premise` `[Berkala]`
+### 41. `test-premise` `[Berkala]`
 
 Jika beberapa cara gagal, periksa anggapan yang mendasari semuanya: “Kenapa gagal berulang? Uji premisnya.”
 
 ## Kelompok 8: Delegasi Non-Coding (2 Skill)
 
-### 39. `subagents-management` `[Berkala]`
+### 42. `subagents-management` `[Berkala]`
 - **Fungsi:** Mengoordinasikan subagent bawaan aplikasi desktop/IDE (Antigravity Desktop/IDE, Claude Code CLI/tab Code secara *advisory-only*, ChatGPT Work `collaboration`, dan Orca Desktop) untuk riset dan tinjauan dokumen non-coding lewat roster yang disetujui pemilik, *Session Brief*, posisi awal independen, dan audit berkas menyeluruh tanpa Python maupun Git. Pada aplikasi yang tidak didukung (misalnya Claude Cowork atau ChatGPT Desktop standar), skill ini turun jujur ke alur berurutan Tier 3 (`enforcement_achieved = honor`, batas chat baru) tanpa mengklaim kerja multi-agen.
 - **Kapan dipakai:** Saat tugas riset atau tinjauan dokumen perlu dibagi antara pemeriksa sumber dan penulis draf pada aplikasi desktop/IDE yang didukung.
 - **Contoh kalimat pemicu:** `"Usulkan delegasi tim riset dan penyunting untuk memeriksa dokumen di raw-kb/ lalu menyusun draf di work/drafts/."`
 
-### 40. `pane-management` `[Berkala]`
+### 43. `pane-management` `[Berkala]`
 - **Fungsi:** Menjalankan tim *peer-brain* terisolasi OS (`sandbox-exec`) di macOS Herdr CLI (`omp`, `pi`, `agy`) untuk audit dokumen atau tinjauan kritis berisiko tinggi pada vault non-Git (`git_delivery: "none"`) maupun Git, dengan batas tulis terpisah dan persetujuan eksplisit pemilik sebelum peluncuran. Skill ini bersifat *Progressive Enhancement* opsional di macOS Herdr (butuh `sandbox-exec`, `python3`, `jq` dan Reference Monitor yang aktif); di luar macOS Herdr, skill mengarahkan ke `subagents-management` atau turun jujur ke alur berurutan Tier 3.
 - **Kapan dipakai:** Saat Anda memakai macOS Herdr CLI dan membutuhkan tinjauan independen berisolasi OS untuk proposal hibah, laporan penting, atau dokumen kebijakan.
 - **Contoh kalimat pemicu:** `"Siapkan pane untuk audit proposal di work/drafts/ terhadap sumber di raw-kb/."`

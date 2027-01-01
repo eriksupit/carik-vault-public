@@ -109,7 +109,7 @@ class TestDebt0022PublicDelegationAcceptance(unittest.TestCase):
                     for n in names
                     if n.startswith("carik-vault/.agents/skills/") and n.endswith("/SKILL.md")
                 }
-                self.assertEqual(len(pub_skills), 40)
+                self.assertEqual(len(pub_skills), 43)
                 self.assertIn("subagents-management", pub_skills)
                 self.assertIn("pane-management", pub_skills)
                 for excluded_skill in ("orca-bots", "skill-eval", "deepseek-runner", "branch-scope"):
@@ -186,7 +186,7 @@ class TestDebt0022PublicDelegationAcceptance(unittest.TestCase):
                         for n in pnames
                         if n.startswith("skills/") and n.endswith("/SKILL.md")
                     }
-                    self.assertEqual(len(plugin_skills), 40)
+                    self.assertEqual(len(plugin_skills), 43)
                     self.assertIn("subagents-management", plugin_skills)
                     self.assertIn("pane-management", plugin_skills)
                     self.assertFalse(any(n.startswith("skills/pane-management/scripts/") for n in pnames))
@@ -515,7 +515,7 @@ class TestDebt0022PublicDelegationAcceptance(unittest.TestCase):
             self.assertEqual(t2_ev["recommended_tier"], "tier-2-native-subagent", t2_ev)
             self.assertEqual(t2_ev["enforcement_achieved"], "advisory", t2_ev)
 
-    def test_public_ontology_projection_41_skills_9_links_and_child_upgrade(self) -> None:
+    def test_public_ontology_projection_child_upgrade(self) -> None:
         with tempfile.TemporaryDirectory(prefix="d22_ont_upg_") as tmp:
             tmp_p = Path(tmp).resolve()
             staging, zip_path = _stage_public_zip(tmp_p / "stage-build", override_release_version="1.1.0")
@@ -540,8 +540,12 @@ class TestDebt0022PublicDelegationAcceptance(unittest.TestCase):
             skill_recs = [r for r in recs if str(r.get("id", "")).startswith("sys:skills:skill:")]
             active_skill_recs = [r for r in skill_recs if r.get("review_status") != "retired"]
             retired_skill_recs = [r for r in skill_recs if r.get("review_status") == "retired"]
-            self.assertEqual(len(active_skill_recs), 40)
+            self.assertEqual(len(active_skill_recs), 43)
             self.assertEqual(len(retired_skill_recs), 2)
+            links = oc.parse_ontology_yaml((extracted / '.agents/ontology/system/skills/links.yaml').read_text())['links']
+            self.assertEqual({(link['relation'], link['to']) for link in links
+                              if link['from'] == 'sys:skills:skill:discuss'},
+                             {('requires', 'sys:skills:skill:scratchpad'), ('requires', 'sys:skills:skill:define-goal')})
 
             gov_links = oc.parse_ontology_yaml(
                 (extracted / ".agents/ontology/system/governance/links.yaml").read_text(encoding="utf-8")
@@ -581,7 +585,7 @@ class TestDebt0022PublicDelegationAcceptance(unittest.TestCase):
                 loaded_from_archive = False
 
             if not loaded_from_archive:
-                # Self-contained synthetic 1.0.1 39-skill fallback if git history is shallow
+                # Shallow history: current package minus both delegation skills.
                 child_root = child / "carik-vault"
                 shutil.copytree(extracted, child_root)
                 for slug in ("pane-management", "subagents-management"):

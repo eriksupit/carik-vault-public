@@ -43,7 +43,7 @@ Seluruh isi vault terbagi ke dalam dua zona supaya Anda tidak bingung saat membu
   - `raw-kb/` menyimpan bahan referensi asli (seperti PDF, transkrip, atau dokumen sumber di `user-provided/` dan hasil riset agen di `agent-acquired/`) beserta daftarnya di `raw-kb/SOURCES.md`.
   - `handoff/` menyimpan berkas serah-terima untuk menyambung pekerjaan pada sesi berikutnya.
 - **Zona Pendukung (referensi dan sistem di belakang layar):**
-  - `docs/` berisi pedoman user lengkap: [Cara Kerja dan Diagnosis](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md), [Panduan Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md), dan [Katalog 40 Skill](docs/03-KATALOG-SKILL-VAULT.md).
+  - `docs/` berisi pedoman user lengkap: [Cara Kerja dan Diagnosis](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md), [Panduan Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md), dan [Katalog 43 Skill](docs/03-KATALOG-SKILL-VAULT.md).
   - `writing-style/` berisi pedoman gaya penulisan prosa Bahasa Indonesia.
   - Berkas aturan di akar folder mencakup `AGENTS.md`, `WORKFLOW.md`, `SCOPE.md`, `README.md`, `CARIK-CHARTER.md`, `CREATIVE-LAW.md`, `CLAUDE.md`, serta `ATURAN-LOKAL.md` jika Anda membuat berkas aturan pribadi.
   - Folder teknis mencakup `.agents/`, `.obsidian/`, `.claude/`, `.codex/`, dan `scripts/`. Di macOS Finder, folder berawalan titik seperti `.agents/` dan `.obsidian/` tersembunyi secara bawaan (bila perlu ditampilkan, tekan `Command + Shift + .`). Di Windows File Explorer, folder berawalan titik tampil kasat mata karena Windows memakai atribut Hidden, bukan awalan titik. Anda tidak perlu membuka atau menyunting folder teknis itu secara manual karena agen AI yang membacanya.
@@ -117,4 +117,4 @@ Untuk pendalaman lebih lanjut, baca tiga berkas pedoman user di folder `docs/`:
 
 - [Cara Kerja Carik Vault dan Diagnosis Kendala](docs/01-CARA-KERJA-DAN-DIAGNOSIS.md)
 - [Panduan Memakai Carik Vault di Harness Populer](docs/02-PANDUAN-HARNESS-POPULER.md)
-- [Katalog Lengkap 40 Skill Carik Vault dan Cara Pakainya](docs/03-KATALOG-SKILL-VAULT.md)
+- [Katalog Lengkap 43 Skill Carik Vault dan Cara Pakainya](docs/03-KATALOG-SKILL-VAULT.md)
