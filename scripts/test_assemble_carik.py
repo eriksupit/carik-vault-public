@@ -1720,6 +1720,67 @@ class TestAssembleCarik(unittest.TestCase):
             for ftok in FORBIDDEN_HOST_TOOL_BYTES:
                 self.assertNotIn(ftok, raw, (slug, ftok))
 
+    def test_v1_4_2_visible_progress(self) -> None:
+        public = ROOT / 'work/build/carik-source'
+        skills = Path('.agents/skills')
+        shipped = {}
+        for slug in ('brave', 'define-goal', 'guided-goal', 'split-task'):
+            rel = skills / slug / 'SKILL.md'
+            shipped[rel] = (public if slug == 'define-goal' else ROOT) / rel
+        for path in [*shipped.values(), ROOT / skills / 'define-goal/SKILL.md']:
+            with self.subTest(skill=path):
+                text = path.read_text(encoding='utf-8')
+                self.assertEqual(re.findall(r'^## (.+)$', text, re.M),
+                                 ['Purpose', 'Procedure', 'Rules & Boundaries', 'Output & Verification'])
+                procedure = text.split('## Procedure')[1].split('## Rules & Boundaries')[0]
+                for phrase in ('### Adaptive TODO', 'Progress: D/N done', '[ ]', '[-]', '[x]', '[!]',
+                               'all steps in chat', 'start', 'block', 'resume', 'final summary', 'mirror'):
+                    self.assertIn(phrase, procedure, path)
+                self.assertIn('snapshot', text.split('## Output & Verification')[1])
+
+        for path, line in ((ROOT / 'AGENTS.md', 40), (public / 'AGENTS.md', 82),
+                           (ROOT / 'profiles/app-build/templates/AGENTS.md', 55)):
+            with self.subTest(reminder=path):
+                self.assertTrue(path.read_text(encoding='utf-8').splitlines()[line - 1].endswith(
+                    'For an approved Adaptive TODO, show the count and all steps in chat at start, every '
+                    'transition, blocker, resumption and final summary, and sync the built-in checklist if available.'))
+
+        examples = skills / 'define-goal/references/examples.md'
+        shipped[examples] = ROOT / examples
+        with self.subTest(lifecycle=examples):
+            text = shipped[examples].read_text(encoding='utf-8')
+            snapshots = text.split('\n### Adaptive TODO\n')[1:]
+            states = ('   ', '-  ', 'x- ', 'x! ', 'x- ', 'xx-', 'xxx')
+            self.assertEqual(len(snapshots), len(states))
+            for snapshot, state in zip(snapshots, states):
+                rows = snapshot.split('\n')
+                self.assertEqual(rows[0], f'Progress: {state.count("x")}/3 done')
+                labels = ['Read the figures', 'Compare the periods', 'Write the note']
+                if '!' in state:
+                    labels[1] += ' (missing comparison period)'
+                self.assertEqual(rows[1:4], [f'- [{m}] {label}' for m, label in zip(state, labels)])
+                self.assertIn(rows[4], ('', '```'))
+            for phrase in ('Without a mirror', 'hold the original at `2/3`', 'Only after approval show `2/4`'):
+                self.assertIn(phrase, text)
+
+        vendor = (b'update_steps', b'todowrite', b'update_plan', b'taskcreate', b'taskupdate')
+        self._run_assemble()
+        with tempfile.TemporaryDirectory(dir=TARGET) as tmp:
+            plugin = Path(tmp) / 'plugin.zip'
+            subprocess.run([sys.executable, '-B', 'scripts/sync-skills.py', '--build-claude-plugin',
+                            str(plugin), '--skill-set', 'public'], cwd=ROOT, check=True)
+            for archive, prefix in ((ZIP_OUT, 'carik-vault/.agents/'), (plugin, '')):
+                with self.subTest(archive=archive), zipfile.ZipFile(archive) as zf:
+                    for rel, path in shipped.items():
+                        member = prefix + rel.relative_to('.agents').as_posix()
+                        self.assertEqual(zf.read(member), path.read_bytes(), member)
+                    for member in zf.namelist():
+                        if not member.startswith(prefix + 'skills/'):
+                            continue
+                        raw = sterility_content('.agents/' + member.removeprefix(prefix), zf.read(member))
+                        for banned in FORBIDDEN_HOST_TOOL_BYTES + vendor:
+                            self.assertNotIn(banned, raw, (member, banned))
+
     def test_v1_3_1_kw_controls_contracts_sterility_and_bypass(self) -> None:
         import importlib.util
 

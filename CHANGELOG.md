@@ -18,6 +18,10 @@ This project uses strict ASCII `MAJOR.MINOR.PATCH` semantic versioning anchored 
 
 ## [Unreleased]
 
+## [1.4.2] - 2027-01-02
+
+- Adaptive TODO now shows the count and full approved list in chat when work starts, advances, stalls, resumes or finishes. The built-in checklist mirrors those updates when available. Changes to the steps still require approval.
+
 ## [1.4.1] - 2027-01-02
 
 - Both editions of `update-carik` now explicitly identify `.agents/agent-identity.md` as owner data to preserve during updates.
