@@ -140,3 +140,55 @@ clean diff.
 
 That is the whole test. Write a condition whose failure is visible, and the loop knows
 when to stop.
+
+## Worked lifecycle after a three-step contract
+
+Each block is a new chat message. Propose the first and wait. After approval, start reading. Verify the figures before comparing periods. When the comparison period is missing, show the blocker. Resume after the owner supplies it. Check the comparison before writing and verify the note before closing.
+
+```text
+### Adaptive TODO
+Progress: 0/3 done
+- [ ] Read the figures
+- [ ] Compare the periods
+- [ ] Write the note
+
+### Adaptive TODO
+Progress: 0/3 done
+- [-] Read the figures
+- [ ] Compare the periods
+- [ ] Write the note
+
+### Adaptive TODO
+Progress: 1/3 done
+- [x] Read the figures
+- [-] Compare the periods
+- [ ] Write the note
+
+### Adaptive TODO
+Progress: 1/3 done
+- [x] Read the figures
+- [!] Compare the periods (missing comparison period)
+- [ ] Write the note
+
+### Adaptive TODO
+Progress: 1/3 done
+- [x] Read the figures
+- [-] Compare the periods
+- [ ] Write the note
+
+### Adaptive TODO
+Progress: 2/3 done
+- [x] Read the figures
+- [x] Compare the periods
+- [-] Write the note
+
+### Adaptive TODO
+Progress: 3/3 done
+- [x] Read the figures
+- [x] Compare the periods
+- [x] Write the note
+```
+
+Mirror blocks two through seven when supported. Without a mirror, show exactly the same messages in chat.
+
+Revision branch: after comparison, the owner suggests a chart. Propose four steps (read, compare, chart, write) to illustrate the change. Keep the approved list and mirror unchanged: hold the original at `2/3` pending explicit approval of the revised contract and list. Only after approval show `2/4` with the chart active and the note pending. Rejection keeps the original three steps.

@@ -21,14 +21,15 @@ Break a compound owner request containing multiple tasks into a small, ordered c
    1. <verb> <concrete outcome>
    2. <verb> <concrete outcome> (waiting on: <missing info>)
    ```
-   Close declaratively naming the first step about to start.
-6. **Update progress and gate material revisions.** Mark finished steps `[x]` in chat as work completes; when saved to `work/TODO.txt`, change `[ ]` to `[X]` on this list's lines only. Any material mid-run change (adding, removing, or materially reordering steps) requires posting the updated list with a one-line reason and waiting for explicit owner approval before execution (and revising `## Goal Contract` if scope or done criteria shift). If the active host provides a built-in checklist/todo tool, mirror and keep it synchronized after approval, failing open silently to chat or optional `work/TODO.txt` when absent.
+   Close declaratively naming the first proposed step.
+6. **Track approved execution.** Reuse an existing `### Adaptive TODO` instead of starting a second list. For a shorter standalone list use the same progress format without adding a contract companion. The executor follows `brave`: show `Progress: D/N done` and all steps in chat in a new full snapshot at start, each verified completion plus next start, block, resume, correction, approved revision and final summary. Use `[ ]` pending, `[-]` active (at most one), `[x]` verified and `[!]` blocked with the reason. Count only verified rows against the approved total. Before advancing, publish the transition and sync the same built-in checklist/todo tool mirror if available. Without one, continue silently in chat; on failure reconcile from chat at the next transition. Show a proposed list and one-line reason for additions, removals or material reordering. Hold the approved list and mirror unchanged until explicit owner approval. Include a revised `## Goal Contract` if scope or completion criteria change.
 7. **Save to `work/TODO.txt` only when asked.** Append a new block at the very bottom of `work/TODO.txt` (never insert above or inside older entries):
    ```text
    [ ] Owner task — YYYY-MM-DD — <short topic>:
        [ ] <step 1>
        [ ] <step 2>
    ```
+   In this block alone keep unfinished steps `[ ]` and verified steps `[X]`. Reopen invalidated entries as `[ ]`. Never save transient markers.
 
 ## Rules & Boundaries
 
@@ -42,4 +43,4 @@ Break a compound owner request containing multiple tasks into a small, ordered c
 
 1. Every request from the owner's message appears exactly once in the numbered list, ordered by dependency and starting with a verb.
 2. If saved to `work/TODO.txt`, read back the file to confirm older entries are untouched and the new block sits at the bottom.
-3. Deliver the task list in the owner's active language and state declaratively which first step starts now.
+3. Deliver the task list in the owner's active language and state declaratively which step comes first. During execution verify each full snapshot against the approved list and any saved block.

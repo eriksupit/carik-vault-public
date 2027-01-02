@@ -34,7 +34,9 @@ class GovernanceReminderTests(unittest.TestCase):
         self.assertIn("Reference Monitor", context)
         self.assertIn("anti-passive-retreat", context)
         self.assertIn("repair-without-takeover", context)
-        self.assertIn("goal-contract-gate.py", context)
+        rule = context.split("(5)", 1)[1].split("(6)", 1)[0]
+        self.assertIn("goal-contract-gate.py", rule)
+        self.assertIn("approved Adaptive TODO: show count + steps, sync mirror on start/change/block/close", rule)
         self.assertIn("closers must be declarative statements", context)
         self.assertIn("convene debate", context)
         self.assertIn("pstack/ponytail", context)
